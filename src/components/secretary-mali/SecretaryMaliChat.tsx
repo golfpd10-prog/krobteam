@@ -94,12 +94,22 @@ type SessionSummary = {
   lastUserMessage: string | null;
 };
 
+type SessionMessageMetadata = {
+  secretary?: SecretaryInsights;
+  citations?: Citation[];
+  taskCreated?: { id: number; title: string } | null;
+  model?: string | null;
+  totalTokens?: number | null;
+  processingTimeMs?: number;
+};
+
 type SessionMessagesResponse = {
   sessionId: string;
   messages: {
     userMessage: string | null;
     aiMessage: string | null;
     createdAt: string;
+    metadata: SessionMessageMetadata | null;
   }[];
 };
 
@@ -349,10 +359,18 @@ export default function SecretaryMaliChat({
           }
 
           if (row.aiMessage) {
+            const metadata = row.metadata;
+
             rowMessages.push({
               id: createMessageId(),
               role: "mali",
               content: row.aiMessage,
+              citations: metadata?.citations,
+              secretary: metadata?.secretary,
+              taskCreated: metadata?.taskCreated ?? undefined,
+              model: metadata?.model,
+              totalTokens: metadata?.totalTokens,
+              processingTimeMs: metadata?.processingTimeMs,
             });
           }
 

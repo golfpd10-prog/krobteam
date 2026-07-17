@@ -73,6 +73,43 @@ async function getPendingApproval(
   return approvals[0] ?? null;
 }
 
+type TaskMarketingWorkflow = {
+  id: number;
+  status: string;
+  error: string | null;
+};
+
+async function getMarketingWorkflowForTask(
+  taskId: number,
+): Promise<TaskMarketingWorkflow | null> {
+  const result = await db.query<{
+    id: string;
+    status: string;
+    error: string | null;
+  }>(
+    `
+      SELECT id, status, error
+      FROM marketing_workflows
+      WHERE task_id = $1
+      ORDER BY created_at DESC
+      LIMIT 1;
+    `,
+    [taskId],
+  );
+
+  const row = result.rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    id: Number(row.id),
+    status: row.status,
+    error: row.error,
+  };
+}
+
 async function getManagers(tenantId: number): Promise<Manager[]> {
   const result = await db.query<Manager>(
     `
@@ -114,6 +151,9 @@ export default async function TaskDetailPage({
 
   const managers = await getManagers(task.tenant_id);
   const pendingApproval = await getPendingApproval(task.id);
+  const marketingWorkflow = await getMarketingWorkflowForTask(
+    task.id,
+  );
   const { visibleText: taskDescription, technicalDetails } =
     parseTaskDescription(task.description);
 
@@ -149,6 +189,53 @@ export default async function TaskDetailPage({
           {pendingApproval ? (
             <div className="mt-6">
               <ApprovalCard approval={pendingApproval} />
+            </div>
+          ) : null}
+
+          {!pendingApproval && marketingWorkflow ? (
+            <div
+              className={[
+                "mt-6 rounded-2xl border px-6 py-5",
+                marketingWorkflow.status === "rejected"
+                  ? "border-red-200 bg-red-50"
+                  : "border-emerald-200 bg-emerald-50",
+              ].join(" ")}
+            >
+              {marketingWorkflow.status === "rejected" ? (
+                <>
+                  <p className="text-sm font-bold text-red-900">
+                    ถูกปฏิเสธ — งานนี้ยังไม่ได้ดำเนินการต่อ
+                  </p>
+
+                  {marketingWorkflow.error ? (
+                    <p className="mt-2 text-sm text-red-800">
+                      เหตุผล: {marketingWorkflow.error}
+                    </p>
+                  ) : null}
+
+                  <p className="mt-3 text-xs text-red-700">
+                    ระบบยังไม่รองรับการแก้ไขอัตโนมัติจากเหตุผลนี้ในตอนนี้
+                    — หากต้องการให้ทีมดำเนินการต่อ กรุณาฝากคำขอใหม่กับมะลิ
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm font-bold text-emerald-900">
+                  งานนี้ผูกกับ Marketing Workflow —
+                  ดูผลงานที่สร้างจริงได้ที่นี่
+                </p>
+              )}
+
+              <Link
+                href={`/marketing/workflows/${marketingWorkflow.id}`}
+                className={[
+                  "mt-3 inline-block text-sm font-bold underline",
+                  marketingWorkflow.status === "rejected"
+                    ? "text-red-900 hover:text-red-950"
+                    : "text-emerald-800 hover:text-emerald-950",
+                ].join(" ")}
+              >
+                ดูรายละเอียด Marketing Workflow →
+              </Link>
             </div>
           ) : null}
 

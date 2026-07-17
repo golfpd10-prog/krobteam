@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import ApprovalCard from "@/components/tasks/ApprovalCard";
 import TaskStatusBadge, {
@@ -17,6 +17,12 @@ type TaskStatusCardProps = {
   initialTitle: string;
 };
 
+type TaskMarketingWorkflow = {
+  id: number;
+  status: string;
+  error: string | null;
+};
+
 type TaskStatusResponse = {
   task: {
     id: number;
@@ -25,6 +31,7 @@ type TaskStatusResponse = {
     status: TaskStatus;
   };
   pendingApproval: WorkflowApproval | null;
+  marketingWorkflow: TaskMarketingWorkflow | null;
 };
 
 export default function TaskStatusCard({
@@ -35,6 +42,11 @@ export default function TaskStatusCard({
   const [status, setStatus] = useState<TaskStatus>("open");
   const [pendingApproval, setPendingApproval] =
     useState<WorkflowApproval | null>(null);
+  const [marketingWorkflow, setMarketingWorkflow] =
+    useState<TaskMarketingWorkflow | null>(null);
+
+  const isDecisionPendingRef = useRef(false);
+  const pollNowRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     let isCancelled = false;
@@ -59,7 +71,21 @@ export default function TaskStatusCard({
         setTitle(body.task.title);
         setStatus(body.task.status);
 
-        setPendingApproval(body.pendingApproval);
+        // While an Approve/Reject request is in flight, the approval row
+        // can already flip out of 'pending' server-side well before that
+        // request resolves -- if this poll drops pendingApproval to null
+        // in the meantime, ApprovalCard (and its in-flight fetch) unmounts
+        // and the Owner never sees the result. Keep the card up until the
+        // decision itself settles.
+        setPendingApproval((current) =>
+          isDecisionPendingRef.current &&
+          body.pendingApproval === null &&
+          current !== null
+            ? current
+            : body.pendingApproval,
+        );
+
+        setMarketingWorkflow(body.marketingWorkflow);
 
         if (!TERMINAL_STATUSES.includes(body.task.status)) {
           timeoutId = setTimeout(poll, POLL_INTERVAL_MS);
@@ -70,6 +96,14 @@ export default function TaskStatusCard({
         }
       }
     }
+
+    pollNowRef.current = () => {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+
+      void poll();
+    };
 
     void poll();
 
@@ -82,10 +116,49 @@ export default function TaskStatusCard({
     };
   }, [taskId]);
 
+  function handleDecisionPendingChange(pending: boolean) {
+    isDecisionPendingRef.current = pending;
+
+    if (!pending) {
+      pollNowRef.current();
+    }
+  }
+
   if (pendingApproval) {
     return (
       <div className="mt-4">
-        <ApprovalCard approval={pendingApproval} />
+        <ApprovalCard
+          approval={pendingApproval}
+          onDecisionPendingChange={handleDecisionPendingChange}
+        />
+      </div>
+    );
+  }
+
+  if (marketingWorkflow?.status === "rejected") {
+    return (
+      <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+        <p className="text-sm font-bold text-red-900">
+          ถูกปฏิเสธ — {title}
+        </p>
+
+        {marketingWorkflow.error ? (
+          <p className="mt-1 text-sm text-red-800">
+            เหตุผล: {marketingWorkflow.error}
+          </p>
+        ) : null}
+
+        <p className="mt-2 text-xs text-red-700">
+          ระบบยังไม่รองรับการแก้ไขอัตโนมัติจากเหตุผลนี้ในตอนนี้ —
+          หากต้องการให้ทีมดำเนินการต่อ กรุณาฝากคำขอใหม่กับมะลิ
+        </p>
+
+        <Link
+          href={`/tasks/${taskId}`}
+          className="mt-2 inline-block text-sm font-bold text-red-900 underline hover:text-red-950"
+        >
+          ดูรายละเอียด →
+        </Link>
       </div>
     );
   }

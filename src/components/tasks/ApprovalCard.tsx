@@ -16,6 +16,8 @@ import type { MarketingWorkflowStepResult } from "@/lib/marketing-workflow";
 
 type ApprovalCardProps = {
   approval: WorkflowApproval;
+  onDecisionPendingChange?: (pending: boolean) => void;
+  onDecided?: () => void;
 };
 
 type RequestPayload = {
@@ -46,7 +48,11 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
-export default function ApprovalCard({ approval }: ApprovalCardProps) {
+export default function ApprovalCard({
+  approval,
+  onDecisionPendingChange,
+  onDecided,
+}: ApprovalCardProps) {
   const [showTechnical, setShowTechnical] = useState(false);
 
   const payload = isRequestPayload(approval.requestPayload)
@@ -120,6 +126,8 @@ export default function ApprovalCard({ approval }: ApprovalCardProps) {
         <ApprovalActions
           approvalId={approval.id}
           tenantId={approval.tenantId}
+          onDecisionPendingChange={onDecisionPendingChange}
+          onDecided={onDecided}
         />
 
         <div>

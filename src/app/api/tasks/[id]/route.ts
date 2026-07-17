@@ -18,6 +18,12 @@ type TaskRow = {
   updated_at: string;
 };
 
+type MarketingWorkflowRow = {
+  id: string;
+  status: string;
+  error: string | null;
+};
+
 type PageProps = {
   params: Promise<{
     id: string;
@@ -81,6 +87,21 @@ export async function GET(
       limit: 1,
     });
 
+    const marketingWorkflowResult =
+      await db.query<MarketingWorkflowRow>(
+        `
+          SELECT id, status, error
+          FROM marketing_workflows
+          WHERE task_id = $1
+          ORDER BY created_at DESC
+          LIMIT 1;
+        `,
+        [taskId],
+      );
+
+    const marketingWorkflowRow =
+      marketingWorkflowResult.rows[0] ?? null;
+
     return NextResponse.json({
       task: {
         id: Number(row.id),
@@ -90,6 +111,13 @@ export async function GET(
         updatedAt: row.updated_at,
       },
       pendingApproval: pendingApprovals[0] ?? null,
+      marketingWorkflow: marketingWorkflowRow
+        ? {
+            id: Number(marketingWorkflowRow.id),
+            status: marketingWorkflowRow.status,
+            error: marketingWorkflowRow.error,
+          }
+        : null,
     });
   } catch (error) {
     console.error("Task detail GET API error:", error);

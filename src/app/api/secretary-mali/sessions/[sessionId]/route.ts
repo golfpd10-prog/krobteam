@@ -15,6 +15,7 @@ type MessageRow = {
   user_message: string | null;
   ai_message: string | null;
   created_at: string;
+  metadata: unknown | null;
 };
 
 function parsePositiveInteger(
@@ -79,7 +80,8 @@ export async function GET(
         SELECT
           user_message,
           ai_message,
-          created_at
+          created_at,
+          metadata
         FROM message_logs
         WHERE session_id = $1::uuid
           AND user_id = $2
@@ -110,6 +112,7 @@ export async function GET(
         userMessage: row.user_message,
         aiMessage: row.ai_message,
         createdAt: row.created_at,
+        metadata: row.metadata,
       })),
     });
   } catch (error) {

@@ -6,11 +6,15 @@ import { useState } from "react";
 type ApprovalActionsProps = {
   approvalId: number;
   tenantId: number;
+  onDecisionPendingChange?: (pending: boolean) => void;
+  onDecided?: () => void;
 };
 
 export default function ApprovalActions({
   approvalId,
   tenantId,
+  onDecisionPendingChange,
+  onDecided,
 }: ApprovalActionsProps) {
   const router = useRouter();
 
@@ -26,6 +30,7 @@ export default function ApprovalActions({
   async function handleApprove() {
     setError(null);
     setIsApproving(true);
+    onDecisionPendingChange?.(true);
 
     try {
       const response = await fetch(
@@ -52,6 +57,7 @@ export default function ApprovalActions({
         );
       }
 
+      onDecided?.();
       router.refresh();
     } catch (caughtError) {
       setError(
@@ -61,6 +67,7 @@ export default function ApprovalActions({
       );
     } finally {
       setIsApproving(false);
+      onDecisionPendingChange?.(false);
     }
   }
 
@@ -73,6 +80,7 @@ export default function ApprovalActions({
     }
 
     setIsRejecting(true);
+    onDecisionPendingChange?.(true);
 
     try {
       const response = await fetch(
@@ -104,6 +112,7 @@ export default function ApprovalActions({
 
       setIsRejectFormOpen(false);
       setDecisionNote("");
+      onDecided?.();
       router.refresh();
     } catch (caughtError) {
       setError(
@@ -113,6 +122,7 @@ export default function ApprovalActions({
       );
     } finally {
       setIsRejecting(false);
+      onDecisionPendingChange?.(false);
     }
   }
 

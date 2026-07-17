@@ -996,6 +996,30 @@ export async function POST(request: NextRequest) {
     const finalCitations =
       departmentRouting !== null ? [] : citations;
 
+    const finalSecretary = {
+      persona: "มะลิ",
+      intent: secretaryCompletion.intent,
+      suggestedManager: finalSuggestedManager,
+      suggestedAction: finalSuggestedAction,
+      requiresApproval: secretaryCompletion.requiresApproval,
+      summary: finalSummary,
+    };
+
+    const processingTimeMs = Date.now() - startedAt;
+
+    // Persisted alongside the plain-text ai_message so that resuming a
+    // Session from history (GET /secretary-mali/sessions/[sessionId]) can
+    // reconstruct the same rich task card (Approve/Reject, content
+    // preview) the Owner saw live, instead of falling back to bare text.
+    const messageMetadata = {
+      secretary: finalSecretary,
+      citations: finalCitations,
+      taskCreated,
+      model: completion.model,
+      totalTokens: completion.usage.totalTokens,
+      processingTimeMs,
+    };
+
     if (!transactionActive) {
       await client.query("BEGIN");
       transactionActive = true;
@@ -1010,7 +1034,8 @@ export async function POST(request: NextRequest) {
           user_message,
           ai_message,
           created_at,
-          tenant_id
+          tenant_id,
+          metadata
         )
         VALUES (
           $1::uuid,
@@ -1019,7 +1044,8 @@ export async function POST(request: NextRequest) {
           $4,
           $5,
           NOW(),
-          $6
+          $6,
+          $7::jsonb
         );
       `,
       [
@@ -1029,6 +1055,7 @@ export async function POST(request: NextRequest) {
         question,
         finalAnswer,
         tenant.tenant_id,
+        JSON.stringify(messageMetadata),
       ],
     );
 
@@ -1076,15 +1103,7 @@ export async function POST(request: NextRequest) {
       historyCount: history.length,
       resultCount: searchResult.resultCount,
       citations: finalCitations,
-      secretary: {
-        persona: "มะลิ",
-        intent: secretaryCompletion.intent,
-        suggestedManager: finalSuggestedManager,
-        suggestedAction: finalSuggestedAction,
-        requiresApproval:
-          secretaryCompletion.requiresApproval,
-        summary: finalSummary,
-      },
+      secretary: finalSecretary,
       taskCreated,
       marketingManagerAnalysis,
       marketingWorkflow,
@@ -1096,7 +1115,7 @@ export async function POST(request: NextRequest) {
           completion.usage.completionTokens,
         totalTokens: completion.usage.totalTokens,
       },
-      processingTimeMs: Date.now() - startedAt,
+      processingTimeMs,
     });
   } catch (error) {
     if (transactionActive) {

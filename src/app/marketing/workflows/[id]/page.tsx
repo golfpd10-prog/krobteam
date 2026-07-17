@@ -7,6 +7,7 @@ import {
   ImagePlanPreview,
   VideoPlanPreview,
 } from "@/components/marketing/ContentOutputPreview";
+import DownloadContentButton from "@/components/marketing/DownloadContentButton";
 import StepTechnicalOutput from "@/components/marketing/StepTechnicalOutput";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
@@ -406,13 +407,26 @@ export default async function MarketingWorkflowDetailPage({
           </section>
 
           <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-200 px-6 py-5">
-              <h2 className="text-lg font-bold text-slate-950">
-                ผลงานและการเผยแพร่
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                เนื้อหา/รูป/วิดีโอที่ AI สร้างจริงสำหรับ Workflow นี้
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-6 py-5">
+              <div>
+                <h2 className="text-lg font-bold text-slate-950">
+                  ผลงานและการเผยแพร่
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  เนื้อหา/รูป/วิดีโอที่ AI สร้างจริงสำหรับ Workflow นี้
+                </p>
+              </div>
+
+              <DownloadContentButton
+                taskTitle={task.title}
+                workflowId={workflow.id}
+                contentWriter={contentWriterResult}
+                imageCreator={imageCreatorResult}
+                videoCreator={videoCreatorResult}
+                publishTarget={
+                  strategyBrief?.channelStrategy ?? null
+                }
+              />
             </div>
 
             <div className="space-y-6 px-6 py-5">

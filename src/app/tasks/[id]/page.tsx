@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import ApprovalCard from "@/components/tasks/ApprovalCard";
 import MainLayout from "@/components/layout/MainLayout";
+import DownloadContentButton from "@/components/marketing/DownloadContentButton";
 import ManagerAssignControl from "@/components/tasks/ManagerAssignControl";
 import type { Manager } from "@/components/tasks/ManagerPicker";
 import TaskStatusBadge, {
@@ -12,8 +13,16 @@ import TaskStatusControl from "@/components/tasks/TaskStatusControl";
 import TaskTechnicalDetails from "@/components/tasks/TaskTechnicalDetails";
 import PageHeader from "@/components/ui/PageHeader";
 import { listApprovals, type WorkflowApproval } from "@/lib/approvals";
+import type { ContentWriterOutput } from "@/lib/content-writer";
 import { db } from "@/lib/db";
+import type { ImageCreatorOutput } from "@/lib/image-creator";
+import {
+  getLatestCompletedStepOutput,
+  getStrategyBrief,
+} from "@/lib/marketing-content-preview";
+import { getMarketingWorkflowById } from "@/lib/marketing-workflow-store";
 import { parseTaskDescription } from "@/lib/task-description";
+import type { VideoCreatorOutput } from "@/lib/video-creator";
 
 export const dynamic = "force-dynamic";
 
@@ -110,6 +119,41 @@ async function getMarketingWorkflowForTask(
   };
 }
 
+type MarketingWorkflowContent = {
+  contentWriter: { employeeName: string; output: ContentWriterOutput } | null;
+  imageCreator: { employeeName: string; output: ImageCreatorOutput } | null;
+  videoCreator: { employeeName: string; output: VideoCreatorOutput } | null;
+  publishTarget: string | null;
+};
+
+async function getMarketingWorkflowContent(
+  workflowId: number,
+): Promise<MarketingWorkflowContent | null> {
+  const workflowWithSteps = await getMarketingWorkflowById(workflowId);
+
+  if (!workflowWithSteps) {
+    return null;
+  }
+
+  const { steps } = workflowWithSteps;
+
+  return {
+    contentWriter: getLatestCompletedStepOutput<ContentWriterOutput>(
+      steps,
+      "content_writer",
+    ),
+    imageCreator: getLatestCompletedStepOutput<ImageCreatorOutput>(
+      steps,
+      "image_creator",
+    ),
+    videoCreator: getLatestCompletedStepOutput<VideoCreatorOutput>(
+      steps,
+      "video_creator",
+    ),
+    publishTarget: getStrategyBrief(steps)?.channelStrategy ?? null,
+  };
+}
+
 async function getManagers(tenantId: number): Promise<Manager[]> {
   const result = await db.query<Manager>(
     `
@@ -154,6 +198,13 @@ export default async function TaskDetailPage({
   const marketingWorkflow = await getMarketingWorkflowForTask(
     task.id,
   );
+  const marketingWorkflowContent = marketingWorkflow
+    ? await getMarketingWorkflowContent(marketingWorkflow.id)
+    : null;
+  const hasDownloadableContent =
+    marketingWorkflowContent?.contentWriter ||
+    marketingWorkflowContent?.imageCreator ||
+    marketingWorkflowContent?.videoCreator;
   const { visibleText: taskDescription, technicalDetails } =
     parseTaskDescription(task.description);
 
@@ -225,17 +276,30 @@ export default async function TaskDetailPage({
                 </p>
               )}
 
-              <Link
-                href={`/marketing/workflows/${marketingWorkflow.id}`}
-                className={[
-                  "mt-3 inline-block text-sm font-bold underline",
-                  marketingWorkflow.status === "rejected"
-                    ? "text-red-900 hover:text-red-950"
-                    : "text-emerald-800 hover:text-emerald-950",
-                ].join(" ")}
-              >
-                ดูรายละเอียด Marketing Workflow →
-              </Link>
+              <div className="mt-3 flex flex-wrap items-center gap-4">
+                <Link
+                  href={`/marketing/workflows/${marketingWorkflow.id}`}
+                  className={[
+                    "text-sm font-bold underline",
+                    marketingWorkflow.status === "rejected"
+                      ? "text-red-900 hover:text-red-950"
+                      : "text-emerald-800 hover:text-emerald-950",
+                  ].join(" ")}
+                >
+                  ดูรายละเอียด Marketing Workflow →
+                </Link>
+
+                {hasDownloadableContent && marketingWorkflowContent ? (
+                  <DownloadContentButton
+                    taskTitle={task.title}
+                    workflowId={marketingWorkflow.id}
+                    contentWriter={marketingWorkflowContent.contentWriter}
+                    imageCreator={marketingWorkflowContent.imageCreator}
+                    videoCreator={marketingWorkflowContent.videoCreator}
+                    publishTarget={marketingWorkflowContent.publishTarget}
+                  />
+                ) : null}
+              </div>
             </div>
           ) : null}
 

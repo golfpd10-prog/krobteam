@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import MainLayout from "@/components/layout/MainLayout";
@@ -62,18 +63,6 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-function formatDate(value: string | null): string {
-  if (!value) {
-    return "—";
-  }
-
-  return new Intl.DateTimeFormat("th-TH", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Bangkok",
-  }).format(new Date(value));
-}
-
 function formatDuration(seconds: number | null): string {
   if (seconds === null || Number.isNaN(seconds)) {
     return "—";
@@ -98,21 +87,8 @@ function formatDuration(seconds: number | null): string {
   return `${hours}h ${minutes}m`;
 }
 
-function formatCurrentStep(
-  workflow: MarketingWorkflowRow,
-): string {
-  if (workflow.currentStep <= 0) {
-    return `รอเริ่ม (0/${workflow.totalSteps})`;
-  }
-
-  const stepLabel = `${workflow.currentStep}/${workflow.totalSteps}`;
-
-  return workflow.currentStepTitle
-    ? `${stepLabel} · ${workflow.currentStepTitle}`
-    : stepLabel;
-}
-
 export default function MarketingDashboardPage() {
+  const router = useRouter();
   const [dashboardData, setDashboardData] =
     useState<MarketingDashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -267,23 +243,7 @@ export default function MarketingDashboardPage() {
                       </th>
 
                       <th className="px-6 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Tenant
-                      </th>
-
-                      <th className="px-6 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-700">
                         Workflow Status
-                      </th>
-
-                      <th className="px-6 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Current Step
-                      </th>
-
-                      <th className="px-6 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Started
-                      </th>
-
-                      <th className="px-6 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Finished
                       </th>
 
                       <th className="px-6 py-3 text-left text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -297,64 +257,63 @@ export default function MarketingDashboardPage() {
                   </thead>
 
                   <tbody className="divide-y divide-slate-200 bg-white">
-                    {workflows.map((workflow) => (
-                      <tr
-                        key={workflow.id}
-                        className="transition-colors hover:bg-emerald-50/50"
-                      >
-                        <td className="px-6 py-4">
-                          <Link
-                            href={`/marketing/workflows/${workflow.id}`}
-                            className="text-sm font-bold text-slate-950 hover:text-emerald-700"
-                          >
-                            {workflow.taskTitle}
-                          </Link>
-                        </td>
+                    {workflows.map((workflow) => {
+                      const detailHref = `/marketing/workflows/${workflow.id}`;
 
-                        <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-slate-800">
-                          {workflow.tenantName}
-                        </td>
-
-                        <td className="whitespace-nowrap px-6 py-4">
-                          <StatusBadge
-                            status={STATUS_LABELS[workflow.status]}
-                          />
-                        </td>
-
-                        <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-slate-800">
-                          {formatCurrentStep(workflow)}
-                        </td>
-
-                        <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-slate-700">
-                          {formatDate(workflow.startedAt)}
-                        </td>
-
-                        <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-slate-700">
-                          {formatDate(workflow.completedAt)}
-                        </td>
-
-                        <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-slate-700">
-                          {formatDuration(
-                            workflow.processingTimeSeconds,
-                          )}
-                        </td>
-
-                        <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold">
-                          {workflow.pendingApprovalId ? (
-                            <Link
-                              href={`/approvals/${workflow.pendingApprovalId}`}
-                              className="text-amber-700 hover:text-amber-900"
-                            >
-                              View Approval →
-                            </Link>
-                          ) : (
-                            <span className="text-slate-400">
-                              —
+                      return (
+                        <tr
+                          key={workflow.id}
+                          tabIndex={0}
+                          role="link"
+                          aria-label={`View workflow: ${workflow.taskTitle}`}
+                          onClick={() => router.push(detailHref)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              router.push(detailHref);
+                            }
+                          }}
+                          className="cursor-pointer transition-colors hover:bg-emerald-50/50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-500"
+                        >
+                          <td className="px-6 py-4">
+                            <span className="text-sm font-bold text-slate-950">
+                              {workflow.taskTitle}
                             </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+
+                          <td className="whitespace-nowrap px-6 py-4">
+                            <StatusBadge
+                              status={STATUS_LABELS[workflow.status]}
+                            />
+                          </td>
+
+                          <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-slate-700">
+                            {formatDuration(
+                              workflow.processingTimeSeconds,
+                            )}
+                          </td>
+
+                          <td
+                            className="whitespace-nowrap px-6 py-4 text-sm font-semibold"
+                            onClick={(event) =>
+                              event.stopPropagation()
+                            }
+                          >
+                            {workflow.pendingApprovalId ? (
+                              <Link
+                                href={`/approvals/${workflow.pendingApprovalId}`}
+                                className="text-amber-700 hover:text-amber-900"
+                              >
+                                View Approval →
+                              </Link>
+                            ) : (
+                              <span className="text-slate-400">
+                                —
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

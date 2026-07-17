@@ -2,14 +2,24 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import MainLayout from "@/components/layout/MainLayout";
+import {
+  ContentPreview,
+  ImagePlanPreview,
+  VideoPlanPreview,
+} from "@/components/marketing/ContentOutputPreview";
+import StepTechnicalOutput from "@/components/marketing/StepTechnicalOutput";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { listApprovals } from "@/lib/approvals";
+import type { ContentStrategistStrategyBrief } from "@/lib/content-strategist";
+import type { ContentWriterOutput } from "@/lib/content-writer";
 import { db } from "@/lib/db";
+import type { ImageCreatorOutput } from "@/lib/image-creator";
 import {
   getMarketingWorkflowById,
   type StoredMarketingWorkflowStep,
 } from "@/lib/marketing-workflow-store";
+import type { VideoCreatorOutput } from "@/lib/video-creator";
 
 export const dynamic = "force-dynamic";
 
@@ -119,12 +129,55 @@ function formatDuration(
   return `${hours}h ${minutes}m`;
 }
 
-function formatOutput(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "— ยังไม่มีผลลัพธ์ —";
+function getLatestCompletedStepOutput<T>(
+  steps: StoredMarketingWorkflowStep[],
+  employeeKey: string,
+): { employeeName: string; output: T } | null {
+  const completedSteps = steps.filter(
+    (step) =>
+      step.status === "completed" &&
+      step.employeeKey === employeeKey &&
+      typeof step.outputJson === "object" &&
+      step.outputJson !== null,
+  );
+
+  const latest = completedSteps[completedSteps.length - 1];
+
+  if (!latest) {
+    return null;
   }
 
-  return JSON.stringify(value, null, 2);
+  const wrapped = latest.outputJson as { output?: T };
+
+  if (!wrapped.output) {
+    return null;
+  }
+
+  return { employeeName: latest.employeeName, output: wrapped.output };
+}
+
+function getStrategyBrief(
+  steps: StoredMarketingWorkflowStep[],
+): ContentStrategistStrategyBrief | null {
+  const completedSteps = steps.filter(
+    (step) =>
+      step.status === "completed" &&
+      step.employeeKey === "content_strategist" &&
+      typeof step.outputJson === "object" &&
+      step.outputJson !== null,
+  );
+
+  const latest = completedSteps[completedSteps.length - 1];
+
+  if (!latest) {
+    return null;
+  }
+
+  const result = latest.outputJson as {
+    strategyBrief?: ContentStrategistStrategyBrief;
+  };
+
+  return result.strategyBrief ?? null;
 }
 
 function StepCard({
@@ -192,15 +245,7 @@ function StepCard({
         </p>
       ) : null}
 
-      <div className="mt-4">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          Agent Output
-        </p>
-
-        <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-slate-950 px-4 py-3 text-xs leading-5 text-emerald-300">
-          {formatOutput(step.outputJson)}
-        </pre>
-      </div>
+      <StepTechnicalOutput outputJson={step.outputJson} />
     </article>
   );
 }
@@ -245,6 +290,31 @@ export default async function MarketingWorkflowDetailPage({
     workflow.startedAt,
     workflow.completedAt,
   );
+
+  const contentWriterResult =
+    getLatestCompletedStepOutput<ContentWriterOutput>(
+      steps,
+      "content_writer",
+    );
+
+  const imageCreatorResult =
+    getLatestCompletedStepOutput<ImageCreatorOutput>(
+      steps,
+      "image_creator",
+    );
+
+  const videoCreatorResult =
+    getLatestCompletedStepOutput<VideoCreatorOutput>(
+      steps,
+      "video_creator",
+    );
+
+  const hasContentPreview =
+    contentWriterResult ||
+    imageCreatorResult ||
+    videoCreatorResult;
+
+  const strategyBrief = getStrategyBrief(steps);
 
   return (
     <MainLayout>
@@ -333,6 +403,81 @@ export default async function MarketingWorkflowDetailPage({
                 </p>
               </div>
             ) : null}
+          </section>
+
+          <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-200 px-6 py-5">
+              <h2 className="text-lg font-bold text-slate-950">
+                ผลงานและการเผยแพร่
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                เนื้อหา/รูป/วิดีโอที่ AI สร้างจริงสำหรับ Workflow นี้
+              </p>
+            </div>
+
+            <div className="space-y-6 px-6 py-5">
+              {hasContentPreview ? (
+                <div className="space-y-5">
+                  {contentWriterResult ? (
+                    <ContentPreview
+                      employeeName={
+                        contentWriterResult.employeeName
+                      }
+                      output={contentWriterResult.output}
+                    />
+                  ) : null}
+
+                  {imageCreatorResult ? (
+                    <ImagePlanPreview
+                      employeeName={
+                        imageCreatorResult.employeeName
+                      }
+                      output={imageCreatorResult.output}
+                    />
+                  ) : null}
+
+                  {videoCreatorResult ? (
+                    <VideoPlanPreview
+                      employeeName={
+                        videoCreatorResult.employeeName
+                      }
+                      output={videoCreatorResult.output}
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-600">
+                  ยังไม่มีผลงานให้แสดงตัวอย่าง
+                </p>
+              )}
+
+              <div className="grid gap-4 border-t border-slate-200 pt-5 sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Publish Target
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">
+                    {strategyBrief?.channelStrategy ??
+                      "ยังไม่มีข้อมูล Publish Target"}
+                  </dd>
+                  <p className="mt-1 text-xs text-slate-400">
+                    * มาจากแผนช่องทางของ Content Strategist —
+                    ระบบยังไม่เชื่อมต่อการโพสต์จริงไปยังเพจโซเชียล
+                  </p>
+                </div>
+
+                <div className="flex items-start sm:justify-end">
+                  <button
+                    type="button"
+                    disabled
+                    title="ยังไม่มีระบบ Analytics เชื่อมต่อ"
+                    className="inline-flex min-h-11 cursor-not-allowed items-center justify-center rounded-xl border border-slate-300 bg-slate-100 px-5 py-2.5 text-sm font-bold text-slate-500"
+                  >
+                    ดูผลตอบรับ
+                  </button>
+                </div>
+              </div>
+            </div>
           </section>
 
           <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

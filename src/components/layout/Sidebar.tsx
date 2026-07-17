@@ -1,0 +1,136 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const navigationItems = [
+  {
+    label: "Dashboard",
+    shortLabel: "DB",
+    href: "/",
+  },
+  {
+    label: "Secretary Mali",
+    shortLabel: "ML",
+    href: "/secretary-mali",
+  },
+  {
+    label: "Tasks",
+    shortLabel: "TK",
+    href: "/tasks",
+  },
+  {
+    label: "Marketing",
+    shortLabel: "MK",
+    href: "/marketing",
+  },
+  {
+    label: "Approvals",
+    shortLabel: "AP",
+    href: "/approvals",
+  },
+  {
+    label: "Tenants",
+    shortLabel: "TN",
+    href: "/tenants",
+  },
+  {
+    label: "Customers",
+    shortLabel: "CU",
+    href: "/customers",
+  },
+  {
+    label: "Conversations",
+    shortLabel: "CV",
+    href: "/conversations",
+  },
+  {
+    label: "Knowledge Base",
+    shortLabel: "KB",
+    href: "/knowledge-bases",
+  },
+  {
+    label: "Knowledge Assistant",
+    shortLabel: "AI",
+    href: "/knowledge-assistant",
+  },
+  {
+    label: "Analytics",
+    shortLabel: "AN",
+    href: "/analytics",
+  },
+];
+
+export default function Sidebar() {
+  const pathname = usePathname();
+
+  return (
+    <aside className="flex min-h-screen w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-100">
+      <div className="flex h-16 items-center border-b border-slate-800 px-6">
+        <div>
+          <p className="text-lg font-bold tracking-tight">
+            Goblin AI
+          </p>
+
+          <p className="text-xs text-slate-400">
+            Web Admin
+          </p>
+        </div>
+      </div>
+
+      <nav
+        aria-label="Main navigation"
+        className="flex flex-1 flex-col gap-1 px-3 py-5"
+      >
+        {navigationItems.map((item) => {
+          const isActive =
+            item.href === "/"
+              ? pathname === "/"
+              : pathname === item.href ||
+                pathname.startsWith(
+                  `${item.href}/`,
+                );
+
+          return (
+            <Link
+              key={item.label}
+              href={item.href}
+              className={[
+                "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-100",
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "flex h-8 w-8 items-center justify-center rounded-md text-[10px] font-bold",
+                  isActive
+                    ? "bg-emerald-500 text-slate-950"
+                    : "bg-slate-800 text-slate-300",
+                ].join(" ")}
+              >
+                {item.shortLabel}
+              </span>
+
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-slate-800 px-4 py-4">
+        <div className="rounded-lg bg-slate-900 px-3 py-3">
+          <p className="text-sm font-medium text-slate-200">
+            System Status
+          </p>
+
+          <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            All systems operational
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}

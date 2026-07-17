@@ -1,0 +1,4 @@
+src/lib/chunk.ts
+src/lib/db.ts
+src/lib/openai.ts
+src/lib/semantic-search.ts

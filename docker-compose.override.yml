@@ -1,0 +1,5 @@
+services:
+  goblin-web-admin:
+    env_file:
+      - .env.openai
+

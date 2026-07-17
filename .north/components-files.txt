@@ -1,0 +1,10 @@
+src/components/dashboard/Dashboard.tsx
+src/components/knowledge-assistant/KnowledgeAssistantSearch.tsx
+src/components/knowledge/UploadDocumentForm.tsx
+src/components/layout/MainLayout.tsx
+src/components/layout/Sidebar.tsx
+src/components/layout/Topbar.tsx
+src/components/ui/ChannelAvatar.tsx
+src/components/ui/PageHeader.tsx
+src/components/ui/StatCard.tsx
+src/components/ui/StatusBadge.tsx

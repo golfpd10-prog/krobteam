@@ -1,0 +1,989 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-14T06:08:04.455699+00:00",
+  "project": {
+    "name": "goblin-web-admin-frontend",
+    "version": "0.1.0",
+    "dependencies": {
+      "mammoth": "^1.12.0",
+      "next": "16.2.10",
+      "openai": "^6.46.0",
+      "pdf-parse": "^2.4.5",
+      "pg": "^8.22.0",
+      "react": "19.2.4",
+      "react-dom": "19.2.4"
+    },
+    "devDependencies": {
+      "@tailwindcss/postcss": "^4",
+      "@types/node": "^20",
+      "@types/pg": "^8.20.0",
+      "@types/react": "^19",
+      "@types/react-dom": "^19",
+      "eslint": "^9",
+      "eslint-config-next": "16.2.10",
+      "tailwindcss": "^4",
+      "typescript": "^5"
+    },
+    "scripts": {
+      "dev": "next dev",
+      "build": "next build",
+      "start": "next start",
+      "lint": "eslint"
+    }
+  },
+  "summary": {
+    "projectFileCount": 44,
+    "sourceFileCount": 38,
+    "pageCount": 10,
+    "apiRouteCount": 9,
+    "componentCount": 10,
+    "databaseTableCount": 14
+  },
+  "pages": [
+    {
+      "route": "/",
+      "file": "src/app/page.tsx"
+    },
+    {
+      "route": "/conversations",
+      "file": "src/app/conversations/page.tsx"
+    },
+    {
+      "route": "/customers",
+      "file": "src/app/customers/page.tsx"
+    },
+    {
+      "route": "/knowledge-assistant",
+      "file": "src/app/knowledge-assistant/page.tsx"
+    },
+    {
+      "route": "/knowledge-bases",
+      "file": "src/app/knowledge-bases/page.tsx"
+    },
+    {
+      "route": "/knowledge-bases/[id]",
+      "file": "src/app/knowledge-bases/[id]/page.tsx"
+    },
+    {
+      "route": "/knowledge-bases/[id]/documents/[documentId]",
+      "file": "src/app/knowledge-bases/[id]/documents/[documentId]/page.tsx"
+    },
+    {
+      "route": "/knowledge-bases/[id]/documents/[documentId]/chunks",
+      "file": "src/app/knowledge-bases/[id]/documents/[documentId]/chunks/page.tsx"
+    },
+    {
+      "route": "/knowledge-bases/[id]/upload",
+      "file": "src/app/knowledge-bases/[id]/upload/page.tsx"
+    },
+    {
+      "route": "/tenants",
+      "file": "src/app/tenants/page.tsx"
+    }
+  ],
+  "apiRoutes": [
+    {
+      "route": "/api/company-brain/chat",
+      "file": "src/app/api/company-brain/chat/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "databaseTables": [
+        "message_logs",
+        "sessions",
+        "tenants"
+      ]
+    },
+    {
+      "route": "/api/conversations",
+      "file": "src/app/api/conversations/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "databaseTables": [
+        "message_logs"
+      ]
+    },
+    {
+      "route": "/api/customers",
+      "file": "src/app/api/customers/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "databaseTables": [
+        "message_logs",
+        "message_summary",
+        "session_summary",
+        "sessions"
+      ]
+    },
+    {
+      "route": "/api/dashboard",
+      "file": "src/app/api/dashboard/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "databaseTables": [
+        "knowledge_bases",
+        "message_logs",
+        "sessions",
+        "tenants"
+      ]
+    },
+    {
+      "route": "/api/knowledge-assistant",
+      "file": "src/app/api/knowledge-assistant/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "databaseTables": []
+    },
+    {
+      "route": "/api/knowledge-bases",
+      "file": "src/app/api/knowledge-bases/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "route": "/api/knowledge-bases/[id]/documents/upload",
+      "file": "src/app/api/knowledge-bases/[id]/documents/upload/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "route": "/api/knowledge-bases/search",
+      "file": "src/app/api/knowledge-bases/search/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "databaseTables": []
+    },
+    {
+      "route": "/api/tenants",
+      "file": "src/app/api/tenants/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "databaseTables": [
+        "tenants"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "file": "src/components/dashboard/Dashboard.tsx",
+      "exportedFunctions": [
+        "Dashboard"
+      ],
+      "imports": [
+        "react"
+      ]
+    },
+    {
+      "file": "src/components/knowledge-assistant/KnowledgeAssistantSearch.tsx",
+      "exportedFunctions": [
+        "KnowledgeAssistantSearch"
+      ],
+      "imports": [
+        "react"
+      ]
+    },
+    {
+      "file": "src/components/knowledge/UploadDocumentForm.tsx",
+      "exportedFunctions": [
+        "UploadDocumentForm"
+      ],
+      "imports": [
+        "next/navigation",
+        "react"
+      ]
+    },
+    {
+      "file": "src/components/layout/MainLayout.tsx",
+      "exportedFunctions": [
+        "MainLayout"
+      ],
+      "imports": [
+        "./Sidebar",
+        "./Topbar",
+        "react"
+      ]
+    },
+    {
+      "file": "src/components/layout/Sidebar.tsx",
+      "exportedFunctions": [
+        "Sidebar"
+      ],
+      "imports": [
+        "next/link",
+        "next/navigation"
+      ]
+    },
+    {
+      "file": "src/components/layout/Topbar.tsx",
+      "exportedFunctions": [
+        "Topbar"
+      ],
+      "imports": []
+    },
+    {
+      "file": "src/components/ui/ChannelAvatar.tsx",
+      "exportedFunctions": [
+        "ChannelAvatar"
+      ],
+      "imports": []
+    },
+    {
+      "file": "src/components/ui/PageHeader.tsx",
+      "exportedFunctions": [
+        "PageHeader"
+      ],
+      "imports": []
+    },
+    {
+      "file": "src/components/ui/StatCard.tsx",
+      "exportedFunctions": [
+        "StatCard"
+      ],
+      "imports": []
+    },
+    {
+      "file": "src/components/ui/StatusBadge.tsx",
+      "exportedFunctions": [
+        "StatusBadge"
+      ],
+      "imports": []
+    }
+  ],
+  "coreLibraries": [
+    "src/lib/chunk.ts",
+    "src/lib/db.ts",
+    "src/lib/openai.ts",
+    "src/lib/semantic-search.ts"
+  ],
+  "databaseTables": [
+    "combined_candidates",
+    "hybrid_scores",
+    "knowledge_bases",
+    "knowledge_chunks",
+    "knowledge_documents",
+    "message_logs",
+    "message_summary",
+    "raw_scores",
+    "search_input",
+    "session_summary",
+    "sessions",
+    "tenants",
+    "text_candidates",
+    "vector_candidates"
+  ],
+  "environmentVariables": [
+    "APP_URL",
+    "DB_HOST",
+    "DB_NAME",
+    "DB_PASSWORD",
+    "DB_PORT",
+    "DB_USER",
+    "NEXT_PUBLIC_APP_URL",
+    "NODE_ENV",
+    "OPENAI_API_KEY",
+    "OPENAI_CHAT_MODEL"
+  ],
+  "files": [
+    {
+      "path": "eslint.config.mjs",
+      "sizeBytes": 465,
+      "lineCount": 18,
+      "imports": [
+        "eslint-config-next/core-web-vitals",
+        "eslint-config-next/typescript",
+        "eslint/config"
+      ],
+      "exportedFunctions": [],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "next-env.d.ts",
+      "sizeBytes": 247,
+      "lineCount": 6,
+      "imports": [
+        "./.next/types/routes.d.ts"
+      ],
+      "exportedFunctions": [],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "next.config.ts",
+      "sizeBytes": 133,
+      "lineCount": 7,
+      "imports": [
+        "next"
+      ],
+      "exportedFunctions": [],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "postcss.config.mjs",
+      "sizeBytes": 94,
+      "lineCount": 7,
+      "imports": [],
+      "exportedFunctions": [],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/api/company-brain/chat/route.ts",
+      "sizeBytes": 15311,
+      "lineCount": 687,
+      "imports": [
+        "@/lib/db",
+        "@/lib/openai",
+        "@/lib/semantic-search",
+        "next/server",
+        "node:crypto",
+        "pg"
+      ],
+      "exportedFunctions": [
+        "POST"
+      ],
+      "exportedConstants": [
+        "dynamic",
+        "runtime"
+      ],
+      "environmentVariables": [
+        "OPENAI_CHAT_MODEL"
+      ],
+      "databaseTables": [
+        "message_logs",
+        "sessions",
+        "tenants"
+      ]
+    },
+    {
+      "path": "src/app/api/conversations/route.ts",
+      "sizeBytes": 1080,
+      "lineCount": 51,
+      "imports": [
+        "@/lib/db",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "GET"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "message_logs"
+      ]
+    },
+    {
+      "path": "src/app/api/customers/route.ts",
+      "sizeBytes": 2122,
+      "lineCount": 75,
+      "imports": [
+        "@/lib/db",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "GET"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "message_logs",
+        "message_summary",
+        "session_summary",
+        "sessions"
+      ]
+    },
+    {
+      "path": "src/app/api/dashboard/route.ts",
+      "sizeBytes": 1070,
+      "lineCount": 47,
+      "imports": [
+        "@/lib/db",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "GET"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "message_logs",
+        "sessions",
+        "tenants"
+      ]
+    },
+    {
+      "path": "src/app/api/knowledge-assistant/route.ts",
+      "sizeBytes": 8977,
+      "lineCount": 364,
+      "imports": [
+        "@/lib/openai",
+        "@/lib/semantic-search",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "POST"
+      ],
+      "exportedConstants": [
+        "dynamic",
+        "runtime"
+      ],
+      "environmentVariables": [
+        "OPENAI_CHAT_MODEL"
+      ],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/api/knowledge-bases/[id]/documents/upload/route.ts",
+      "sizeBytes": 12871,
+      "lineCount": 632,
+      "imports": [
+        "@/lib/chunk",
+        "@/lib/db",
+        "@/lib/openai",
+        "mammoth",
+        "next/server",
+        "pdf-parse",
+        "pg"
+      ],
+      "exportedFunctions": [
+        "POST"
+      ],
+      "exportedConstants": [
+        "dynamic",
+        "runtime"
+      ],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/api/knowledge-bases/route.ts",
+      "sizeBytes": 934,
+      "lineCount": 46,
+      "imports": [
+        "@/lib/db",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "GET"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/api/knowledge-bases/search/route.ts",
+      "sizeBytes": 3513,
+      "lineCount": 172,
+      "imports": [
+        "@/lib/semantic-search",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "POST"
+      ],
+      "exportedConstants": [
+        "dynamic",
+        "runtime"
+      ],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/api/tenants/route.ts",
+      "sizeBytes": 511,
+      "lineCount": 26,
+      "imports": [
+        "@/lib/db",
+        "next/server"
+      ],
+      "exportedFunctions": [
+        "GET"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "tenants"
+      ]
+    },
+    {
+      "path": "src/app/conversations/page.tsx",
+      "sizeBytes": 7763,
+      "lineCount": 230,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/components/ui/ChannelAvatar",
+        "@/components/ui/PageHeader",
+        "@/components/ui/StatCard"
+      ],
+      "exportedFunctions": [
+        "ConversationsPage"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [
+        "APP_URL",
+        "NEXT_PUBLIC_APP_URL"
+      ],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/customers/page.tsx",
+      "sizeBytes": 7746,
+      "lineCount": 226,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/components/ui/ChannelAvatar",
+        "@/components/ui/PageHeader",
+        "@/components/ui/StatCard",
+        "@/components/ui/StatusBadge"
+      ],
+      "exportedFunctions": [
+        "CustomersPage"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [
+        "APP_URL",
+        "NEXT_PUBLIC_APP_URL"
+      ],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/knowledge-assistant/page.tsx",
+      "sizeBytes": 2773,
+      "lineCount": 105,
+      "imports": [
+        "@/components/knowledge-assistant/KnowledgeAssistantSearch",
+        "@/components/layout/MainLayout",
+        "@/components/ui/PageHeader",
+        "@/lib/db"
+      ],
+      "exportedFunctions": [
+        "KnowledgeAssistantPage"
+      ],
+      "exportedConstants": [
+        "dynamic"
+      ],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/knowledge-bases/[id]/documents/[documentId]/chunks/page.tsx",
+      "sizeBytes": 16875,
+      "lineCount": 556,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/lib/db",
+        "next/link",
+        "next/navigation"
+      ],
+      "exportedFunctions": [
+        "KnowledgeDocumentChunksPage"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/knowledge-bases/[id]/documents/[documentId]/page.tsx",
+      "sizeBytes": 18487,
+      "lineCount": 575,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/lib/db",
+        "next/link",
+        "next/navigation"
+      ],
+      "exportedFunctions": [
+        "KnowledgeDocumentDetailPage"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/knowledge-bases/[id]/page.tsx",
+      "sizeBytes": 9496,
+      "lineCount": 302,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/components/ui/PageHeader",
+        "@/components/ui/StatCard",
+        "@/components/ui/StatusBadge",
+        "@/lib/db",
+        "next/link",
+        "next/navigation"
+      ],
+      "exportedFunctions": [
+        "KnowledgeBaseDetailPage"
+      ],
+      "exportedConstants": [
+        "dynamic"
+      ],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/knowledge-bases/[id]/upload/page.tsx",
+      "sizeBytes": 2609,
+      "lineCount": 99,
+      "imports": [
+        "@/components/knowledge/UploadDocumentForm",
+        "@/components/layout/MainLayout",
+        "@/lib/db",
+        "next/link",
+        "next/navigation"
+      ],
+      "exportedFunctions": [
+        "UploadDocumentPage"
+      ],
+      "exportedConstants": [
+        "dynamic"
+      ],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases"
+      ]
+    },
+    {
+      "path": "src/app/knowledge-bases/page.tsx",
+      "sizeBytes": 6966,
+      "lineCount": 206,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/components/ui/PageHeader",
+        "@/components/ui/StatCard",
+        "@/components/ui/StatusBadge",
+        "@/lib/db",
+        "next/link"
+      ],
+      "exportedFunctions": [
+        "KnowledgeBasesPage"
+      ],
+      "exportedConstants": [
+        "dynamic"
+      ],
+      "environmentVariables": [],
+      "databaseTables": [
+        "knowledge_bases",
+        "knowledge_chunks",
+        "knowledge_documents"
+      ]
+    },
+    {
+      "path": "src/app/layout.tsx",
+      "sizeBytes": 719,
+      "lineCount": 33,
+      "imports": [
+        "./globals.css",
+        "next",
+        "next/font/google"
+      ],
+      "exportedFunctions": [
+        "RootLayout"
+      ],
+      "exportedConstants": [
+        "metadata"
+      ],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/page.tsx",
+      "sizeBytes": 221,
+      "lineCount": 10,
+      "imports": [
+        "@/components/dashboard/Dashboard",
+        "@/components/layout/MainLayout"
+      ],
+      "exportedFunctions": [
+        "Home"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/app/tenants/page.tsx",
+      "sizeBytes": 5230,
+      "lineCount": 161,
+      "imports": [
+        "@/components/layout/MainLayout",
+        "@/components/ui/PageHeader",
+        "@/components/ui/StatCard",
+        "@/components/ui/StatusBadge",
+        "@/lib/db"
+      ],
+      "exportedFunctions": [
+        "TenantsPage"
+      ],
+      "exportedConstants": [
+        "dynamic"
+      ],
+      "environmentVariables": [],
+      "databaseTables": [
+        "tenants"
+      ]
+    },
+    {
+      "path": "src/components/dashboard/Dashboard.tsx",
+      "sizeBytes": 11809,
+      "lineCount": 371,
+      "imports": [
+        "react"
+      ],
+      "exportedFunctions": [
+        "Dashboard"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/knowledge/UploadDocumentForm.tsx",
+      "sizeBytes": 6695,
+      "lineCount": 209,
+      "imports": [
+        "next/navigation",
+        "react"
+      ],
+      "exportedFunctions": [
+        "UploadDocumentForm"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/knowledge-assistant/KnowledgeAssistantSearch.tsx",
+      "sizeBytes": 19248,
+      "lineCount": 602,
+      "imports": [
+        "react"
+      ],
+      "exportedFunctions": [
+        "KnowledgeAssistantSearch"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/layout/MainLayout.tsx",
+      "sizeBytes": 509,
+      "lineCount": 24,
+      "imports": [
+        "./Sidebar",
+        "./Topbar",
+        "react"
+      ],
+      "exportedFunctions": [
+        "MainLayout"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/layout/Sidebar.tsx",
+      "sizeBytes": 2948,
+      "lineCount": 115,
+      "imports": [
+        "next/link",
+        "next/navigation"
+      ],
+      "exportedFunctions": [
+        "Sidebar"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/layout/Topbar.tsx",
+      "sizeBytes": 877,
+      "lineCount": 31,
+      "imports": [],
+      "exportedFunctions": [
+        "Topbar"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/ui/ChannelAvatar.tsx",
+      "sizeBytes": 1535,
+      "lineCount": 73,
+      "imports": [],
+      "exportedFunctions": [
+        "ChannelAvatar"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/ui/PageHeader.tsx",
+      "sizeBytes": 613,
+      "lineCount": 31,
+      "imports": [],
+      "exportedFunctions": [
+        "PageHeader"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/ui/StatCard.tsx",
+      "sizeBytes": 687,
+      "lineCount": 32,
+      "imports": [],
+      "exportedFunctions": [
+        "StatCard"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/components/ui/StatusBadge.tsx",
+      "sizeBytes": 784,
+      "lineCount": 36,
+      "imports": [],
+      "exportedFunctions": [
+        "StatusBadge"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/lib/chunk.ts",
+      "sizeBytes": 4917,
+      "lineCount": 253,
+      "imports": [],
+      "exportedFunctions": [
+        "chunkText"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": []
+    },
+    {
+      "path": "src/lib/db.ts",
+      "sizeBytes": 408,
+      "lineCount": 19,
+      "imports": [
+        "pg"
+      ],
+      "exportedFunctions": [],
+      "exportedConstants": [
+        "db"
+      ],
+      "environmentVariables": [
+        "DB_HOST",
+        "DB_NAME",
+        "DB_PASSWORD",
+        "DB_PORT",
+        "DB_USER",
+        "NODE_ENV"
+      ],
+      "databaseTables": []
+    },
+    {
+      "path": "src/lib/openai.ts",
+      "sizeBytes": 3973,
+      "lineCount": 171,
+      "imports": [
+        "openai"
+      ],
+      "exportedFunctions": [
+        "embeddingToVectorSql",
+        "generateEmbeddings",
+        "getOpenAIClient"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [
+        "OPENAI_API_KEY"
+      ],
+      "databaseTables": []
+    },
+    {
+      "path": "src/lib/semantic-search.ts",
+      "sizeBytes": 8976,
+      "lineCount": 414,
+      "imports": [
+        "@/lib/db",
+        "@/lib/openai"
+      ],
+      "exportedFunctions": [
+        "semanticSearch"
+      ],
+      "exportedConstants": [],
+      "environmentVariables": [],
+      "databaseTables": [
+        "combined_candidates",
+        "hybrid_scores",
+        "knowledge_chunks",
+        "knowledge_documents",
+        "raw_scores",
+        "search_input",
+        "text_candidates",
+        "vector_candidates"
+      ]
+    }
+  ],
+  "git": {
+    "available": false,
+    "branch": null,
+    "status": null
+  }
+}

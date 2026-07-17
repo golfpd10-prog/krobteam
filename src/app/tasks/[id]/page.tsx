@@ -13,6 +13,7 @@ import TaskStatusControl from "@/components/tasks/TaskStatusControl";
 import TaskTechnicalDetails from "@/components/tasks/TaskTechnicalDetails";
 import PageHeader from "@/components/ui/PageHeader";
 import { listApprovals, type WorkflowApproval } from "@/lib/approvals";
+import { getContentItemsForWorkflow } from "@/lib/content-items-store";
 import type { ContentWriterOutput } from "@/lib/content-writer";
 import { db } from "@/lib/db";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
@@ -137,11 +138,40 @@ async function getMarketingWorkflowContent(
 
   const { steps } = workflowWithSteps;
 
-  return {
-    contentWriter: getLatestCompletedStepOutput<ContentWriterOutput>(
+  const contentWriterFromStep =
+    getLatestCompletedStepOutput<ContentWriterOutput>(
       steps,
       "content_writer",
-    ),
+    );
+
+  // content_items is the live, per-item-revisable source of truth --
+  // downloads should reflect it, not the one-time step snapshot.
+  const contentItems = await getContentItemsForWorkflow(workflowId);
+
+  const contentWriter =
+    contentItems.length > 0
+      ? {
+          employeeName:
+            contentWriterFromStep?.employeeName ?? "Content Writer",
+          output: {
+            ...(contentWriterFromStep?.output ?? {
+              writingDirection: "",
+              brandVoiceApproach: "",
+              imageHandoffNotes: [],
+              videoHandoffNotes: [],
+              publisherReviewNotes: [],
+              assumptions: [],
+              missingInformation: [],
+            }),
+            contentItems: contentItems.map(
+              (item) => item.contentJson,
+            ),
+          },
+        }
+      : contentWriterFromStep;
+
+  return {
+    contentWriter,
     imageCreator: getLatestCompletedStepOutput<ImageCreatorOutput>(
       steps,
       "image_creator",

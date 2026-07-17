@@ -7,12 +7,14 @@ import {
   ImagePlanPreview,
   VideoPlanPreview,
 } from "@/components/marketing/ContentOutputPreview";
+import ContentItemsPreview from "@/components/marketing/ContentItemsPreview";
 import DownloadContentButton from "@/components/marketing/DownloadContentButton";
 import StepTechnicalOutput from "@/components/marketing/StepTechnicalOutput";
 import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { listApprovals } from "@/lib/approvals";
 import type { ContentWriterOutput } from "@/lib/content-writer";
+import { getContentItemsForWorkflow } from "@/lib/content-items-store";
 import { db } from "@/lib/db";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
 import {
@@ -262,10 +264,41 @@ export default async function MarketingWorkflowDetailPage({
       "video_creator",
     );
 
+  // content_items is the live, per-item-revisable source of truth;
+  // contentWriterResult (the original step blob) is only a fallback for
+  // Workflows created before that table existed.
+  const contentItems =
+    await getContentItemsForWorkflow(workflowId);
+
   const hasContentPreview =
+    contentItems.length > 0 ||
     contentWriterResult ||
     imageCreatorResult ||
     videoCreatorResult;
+
+  // Downloads should reflect the live (possibly revised) content, not the
+  // one-time snapshot captured when Content Writer originally ran.
+  const downloadableContentWriter =
+    contentItems.length > 0
+      ? {
+          employeeName:
+            contentWriterResult?.employeeName ?? "Content Writer",
+          output: {
+            ...(contentWriterResult?.output ?? {
+              writingDirection: "",
+              brandVoiceApproach: "",
+              imageHandoffNotes: [],
+              videoHandoffNotes: [],
+              publisherReviewNotes: [],
+              assumptions: [],
+              missingInformation: [],
+            }),
+            contentItems: contentItems.map(
+              (item) => item.contentJson,
+            ),
+          },
+        }
+      : contentWriterResult;
 
   const strategyBrief = getStrategyBrief(steps);
 
@@ -372,7 +405,7 @@ export default async function MarketingWorkflowDetailPage({
               <DownloadContentButton
                 taskTitle={task.title}
                 workflowId={workflow.id}
-                contentWriter={contentWriterResult}
+                contentWriter={downloadableContentWriter}
                 imageCreator={imageCreatorResult}
                 videoCreator={videoCreatorResult}
                 publishTarget={
@@ -384,7 +417,16 @@ export default async function MarketingWorkflowDetailPage({
             <div className="space-y-6 px-6 py-5">
               {hasContentPreview ? (
                 <div className="space-y-5">
-                  {contentWriterResult ? (
+                  {contentItems.length > 0 ? (
+                    <ContentItemsPreview
+                      workflowId={workflow.id}
+                      employeeName={
+                        contentWriterResult?.employeeName ??
+                        "Content Writer"
+                      }
+                      items={contentItems}
+                    />
+                  ) : contentWriterResult ? (
                     <ContentPreview
                       employeeName={
                         contentWriterResult.employeeName

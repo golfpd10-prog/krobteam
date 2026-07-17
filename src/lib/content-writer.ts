@@ -83,6 +83,55 @@ export type ContentWriterResult = {
   };
 };
 
+const CONTENT_ITEM_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    sequence: {
+      type: "integer",
+    },
+    title: {
+      type: "string",
+    },
+    funnelStage: {
+      type: "string",
+    },
+    contentPillar: {
+      type: "string",
+    },
+    format: {
+      type: "string",
+    },
+    hook: {
+      type: "string",
+    },
+    caption: {
+      type: "string",
+    },
+    callToAction: {
+      type: "string",
+    },
+    imageDirection: {
+      type: ["string", "null"],
+    },
+    videoDirection: {
+      type: ["string", "null"],
+    },
+  },
+  required: [
+    "sequence",
+    "title",
+    "funnelStage",
+    "contentPillar",
+    "format",
+    "hook",
+    "caption",
+    "callToAction",
+    "imageDirection",
+    "videoDirection",
+  ],
+  additionalProperties: false,
+} as const;
+
 const CONTENT_WRITER_RESPONSE_SCHEMA = {
   type: "object",
   properties: {
@@ -94,54 +143,7 @@ const CONTENT_WRITER_RESPONSE_SCHEMA = {
     },
     contentItems: {
       type: "array",
-      items: {
-        type: "object",
-        properties: {
-          sequence: {
-            type: "integer",
-          },
-          title: {
-            type: "string",
-          },
-          funnelStage: {
-            type: "string",
-          },
-          contentPillar: {
-            type: "string",
-          },
-          format: {
-            type: "string",
-          },
-          hook: {
-            type: "string",
-          },
-          caption: {
-            type: "string",
-          },
-          callToAction: {
-            type: "string",
-          },
-          imageDirection: {
-            type: ["string", "null"],
-          },
-          videoDirection: {
-            type: ["string", "null"],
-          },
-        },
-        required: [
-          "sequence",
-          "title",
-          "funnelStage",
-          "contentPillar",
-          "format",
-          "hook",
-          "caption",
-          "callToAction",
-          "imageDirection",
-          "videoDirection",
-        ],
-        additionalProperties: false,
-      },
+      items: CONTENT_ITEM_JSON_SCHEMA,
     },
     imageHandoffNotes: {
       type: "array",
@@ -184,6 +186,15 @@ const CONTENT_WRITER_RESPONSE_SCHEMA = {
     "assumptions",
     "missingInformation",
   ],
+  additionalProperties: false,
+} as const;
+
+const REVISE_CONTENT_ITEM_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    revisedItem: CONTENT_ITEM_JSON_SCHEMA,
+  },
+  required: ["revisedItem"],
   additionalProperties: false,
 } as const;
 
@@ -276,6 +287,75 @@ function parseStringArray(
   );
 }
 
+function parseContentItem(
+  rawItem: unknown,
+  fieldPrefix: string,
+): ContentWriterItem {
+  if (
+    typeof rawItem !== "object" ||
+    rawItem === null
+  ) {
+    throw new Error(
+      `Content Writer ${fieldPrefix} was invalid`,
+    );
+  }
+
+  const item = rawItem as Record<string, unknown>;
+
+  const sequence =
+    typeof item.sequence === "number" &&
+    Number.isSafeInteger(item.sequence) &&
+    item.sequence > 0
+      ? item.sequence
+      : null;
+
+  if (sequence === null) {
+    throw new Error(
+      `Content Writer ${fieldPrefix}.sequence was invalid`,
+    );
+  }
+
+  return {
+    sequence,
+    title: parseString(
+      item.title,
+      `${fieldPrefix}.title`,
+    ),
+    funnelStage: parseString(
+      item.funnelStage,
+      `${fieldPrefix}.funnelStage`,
+    ),
+    contentPillar: parseString(
+      item.contentPillar,
+      `${fieldPrefix}.contentPillar`,
+    ),
+    format: parseString(
+      item.format,
+      `${fieldPrefix}.format`,
+    ),
+    hook: parseString(
+      item.hook,
+      `${fieldPrefix}.hook`,
+    ),
+    caption: parseString(
+      item.caption,
+      `${fieldPrefix}.caption`,
+    ),
+    callToAction: parseString(
+      item.callToAction,
+      `${fieldPrefix}.callToAction`,
+    ),
+    imageDirection: parseNullableString(
+      item.imageDirection,
+      `${fieldPrefix}.imageDirection`,
+    ),
+    videoDirection: parseNullableString(
+      item.videoDirection,
+      `${fieldPrefix}.videoDirection`,
+    ),
+  };
+}
+
 function parseContentWriterResponse(
   raw: string,
 ): ContentWriterOutput {
@@ -309,72 +389,11 @@ function parseContentWriterResponse(
 
   const contentItems =
     candidate.contentItems.map(
-      (rawItem, index): ContentWriterItem => {
-        if (
-          typeof rawItem !== "object" ||
-          rawItem === null
-        ) {
-          throw new Error(
-            `Content Writer contentItems[${index}] was invalid`,
-          );
-        }
-
-        const item =
-          rawItem as Record<string, unknown>;
-
-        const sequence =
-          typeof item.sequence === "number" &&
-          Number.isSafeInteger(item.sequence) &&
-          item.sequence > 0
-            ? item.sequence
-            : null;
-
-        if (sequence === null) {
-          throw new Error(
-            `Content Writer contentItems[${index}].sequence was invalid`,
-          );
-        }
-
-        return {
-          sequence,
-          title: parseString(
-            item.title,
-            `contentItems[${index}].title`,
-          ),
-          funnelStage: parseString(
-            item.funnelStage,
-            `contentItems[${index}].funnelStage`,
-          ),
-          contentPillar: parseString(
-            item.contentPillar,
-            `contentItems[${index}].contentPillar`,
-          ),
-          format: parseString(
-            item.format,
-            `contentItems[${index}].format`,
-          ),
-          hook: parseString(
-            item.hook,
-            `contentItems[${index}].hook`,
-          ),
-          caption: parseString(
-            item.caption,
-            `contentItems[${index}].caption`,
-          ),
-          callToAction: parseString(
-            item.callToAction,
-            `contentItems[${index}].callToAction`,
-          ),
-          imageDirection: parseNullableString(
-            item.imageDirection,
-            `contentItems[${index}].imageDirection`,
-          ),
-          videoDirection: parseNullableString(
-            item.videoDirection,
-            `contentItems[${index}].videoDirection`,
-          ),
-        };
-      },
+      (rawItem, index): ContentWriterItem =>
+        parseContentItem(
+          rawItem,
+          `contentItems[${index}]`,
+        ),
     );
 
   if (contentItems.length === 0) {
@@ -574,6 +593,188 @@ export async function runContentWriter(
         searchResult.results,
       ),
     },
+    generation: {
+      model: completion.model,
+      promptTokens: completion.usage.promptTokens,
+      completionTokens:
+        completion.usage.completionTokens,
+      totalTokens: completion.usage.totalTokens,
+    },
+  };
+}
+
+function parseReviseContentItemResponse(
+  raw: string,
+  expectedSequence: number,
+): ContentWriterItem {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      "Content Writer did not return valid JSON for the revision",
+    );
+  }
+
+  if (
+    typeof parsed !== "object" ||
+    parsed === null
+  ) {
+    throw new Error(
+      "Content Writer revision response was not an object",
+    );
+  }
+
+  const candidate =
+    parsed as Record<string, unknown>;
+
+  const revisedItem = parseContentItem(
+    candidate.revisedItem,
+    "revisedItem",
+  );
+
+  // The sequence identifies which row in content_items this overwrites --
+  // trust the caller's target, not whatever the model echoed back, so a
+  // model slip can't silently retarget a different item.
+  return { ...revisedItem, sequence: expectedSequence };
+}
+
+export type ReviseContentItemInput = {
+  tenantId: number;
+  requestText: string;
+  managerAnalysis: MarketingManagerAnalysis;
+  strategyBrief: ContentStrategistStrategyBrief;
+  targetItem: ContentWriterItem;
+  siblingItems: ContentWriterItem[];
+  revisionNote: string;
+};
+
+export type ReviseContentItemResult = {
+  item: ContentWriterItem;
+  generation: {
+    model: string;
+    promptTokens: number | null;
+    completionTokens: number | null;
+    totalTokens: number | null;
+  };
+};
+
+/**
+ * Revises exactly one Content Item in place, using the sibling items only
+ * as consistency context -- the Owner asked to fix one piece, not
+ * regenerate the whole batch, so the other items must come back
+ * byte-for-byte unrelated to whatever this call returns (callers should
+ * only persist `item`, never touch the siblings).
+ */
+export async function reviseContentItem(
+  input: ReviseContentItemInput,
+): Promise<ReviseContentItemResult> {
+  const employee = getMarketingEmployee(
+    "content_writer",
+  );
+
+  if (!employee.active) {
+    throw new Error(
+      "Content Writer is inactive",
+    );
+  }
+
+  const model =
+    process.env.CONTENT_WRITER_MODEL?.trim() ||
+    process.env.OPENAI_CHAT_MODEL?.trim() ||
+    DEFAULT_MODEL;
+
+  const completion =
+    await routeChatCompletion({
+      tenantId: input.tenantId,
+      departmentKey: "marketing",
+      employeeKey: "content_writer",
+      model,
+      temperature: 0.4,
+      responseFormat: {
+        type: "json_schema",
+        jsonSchema: {
+          name: "content_writer_revision",
+          strict: true,
+          schema:
+            REVISE_CONTENT_ITEM_RESPONSE_SCHEMA,
+        },
+      },
+      messages: [
+        {
+          role: "system",
+          content: [
+            "คุณคือ Content Writer ของ Marketing Department ใน Goblin AI",
+            "Owner ขอให้แก้ไข Content Item เพียง 1 ชิ้นจากชุดที่คุณเคยเขียนไว้แล้ว",
+            "",
+            "กฎสำคัญ:",
+            "- แก้ไขเฉพาะ Content Item ที่ระบุเท่านั้น ห้ามเปลี่ยน sequence",
+            "- ใช้ Content Item อื่นในชุดเดียวกันเป็น context เพื่อรักษาความสอดคล้องของน้ำเสียงและทิศทาง แต่ห้ามคัดลอกหรือเปลี่ยนแปลงชิ้นอื่น",
+            "- ทำตามคำขอแก้ไขของ Owner ให้ตรงประเด็นที่สุด",
+            "- ใช้ Strategy Brief เป็นกรอบหลักเช่นเดิม ห้ามแต่งข้อมูลสินค้า ราคา โปรโมชั่น หรือคุณสมบัติที่ไม่มีข้อมูลรองรับ",
+            "- ทุก Content Item ต้องมี Hook, Caption และ Call To Action",
+            "- imageDirection และ videoDirection เป็นเพียงทิศทาง ไม่ใช่ Prompt ฉบับสมบูรณ์",
+            "- ห้ามเปิดเผย AI Model หรือ Provider",
+            "- ตอบเป็นภาษาไทย",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: [
+            "Original Owner Request:",
+            input.requestText,
+            "",
+            "Manager Analysis:",
+            JSON.stringify(
+              input.managerAnalysis,
+              null,
+              2,
+            ),
+            "",
+            "Strategy Brief:",
+            JSON.stringify(
+              input.strategyBrief,
+              null,
+              2,
+            ),
+            "",
+            "Content Item ที่ต้องแก้ไข:",
+            JSON.stringify(
+              input.targetItem,
+              null,
+              2,
+            ),
+            "",
+            "Content Item อื่นในชุดเดียวกัน (context เท่านั้น ห้ามแก้ไข):",
+            JSON.stringify(
+              input.siblingItems,
+              null,
+              2,
+            ),
+            "",
+            "คำขอแก้ไขจาก Owner:",
+            input.revisionNote,
+          ].join("\n"),
+        },
+      ],
+    });
+
+  const rawContent = completion.content?.trim();
+
+  if (!rawContent) {
+    throw new Error(
+      "Content Writer did not return a revision",
+    );
+  }
+
+  const item = parseReviseContentItemResponse(
+    rawContent,
+    input.targetItem.sequence,
+  );
+
+  return {
+    item,
     generation: {
       model: completion.model,
       promptTokens: completion.usage.promptTokens,

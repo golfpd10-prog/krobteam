@@ -2,6 +2,7 @@ import {
   checkWorkflowApprovalStatus,
   createApprovalRequest,
 } from "@/lib/approvals";
+import { createContentItems } from "@/lib/content-items-store";
 import {
   runContentStrategist,
   type ContentStrategistStrategyBrief,
@@ -697,6 +698,16 @@ async function runExecutionPlanSteps(
           "completed",
           result,
         );
+
+        // Seeds one addressable row per item so a later per-item revision
+        // request can target/overwrite just that row instead of the whole
+        // output_json blob.
+        await createContentItems({
+          workflowId,
+          taskId,
+          tenantId,
+          items: result.output.contentItems,
+        });
       } catch (error) {
         stepResult = createStepResult(
           executionStep,

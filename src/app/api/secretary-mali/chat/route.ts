@@ -427,7 +427,42 @@ function buildRoutingAcknowledgement(
     { status: "routed" }
   >,
 ): string {
-  return `รับทราบค่ะ มะลิได้ส่งคำขอนี้ไปยังฝ่าย ${routerResult.department} และมอบหมายให้คุณ ${routerResult.managerName} เรียบร้อยแล้วค่ะ Owner สามารถติดตามความคืบหน้าได้จากหน้า Tasks ค่ะ`;
+  return `ได้ค่ะบอส มะลิส่งงานนี้ให้คุณ${routerResult.managerName}ที่ฝ่าย${routerResult.department}จัดการต่อให้แล้วนะคะ ติดตามความคืบหน้าได้ที่หน้า Tasks ค่ะ`;
+}
+
+/**
+ * Content item sequence numbers from the most recent completed Content
+ * Writer step -- used to phrase the Owner-facing summary the way a real
+ * secretary would ("Content 5 ชิ้นที่สั่งค่ะ 1, 2, 3, 4, 5 ค่ะ") instead of
+ * a bare step count. Returns null when no Content Writer output exists yet
+ * so callers can fall back to a generic phrase.
+ */
+function getContentItemSequences(
+  steps: MarketingWorkflowResult["steps"],
+): number[] | null {
+  const contentWriterStep = [...steps]
+    .reverse()
+    .find(
+      (step) =>
+        step.assignedEmployeeKey === "content_writer" &&
+        step.status === "completed" &&
+        typeof step.output === "object" &&
+        step.output !== null,
+    );
+
+  if (!contentWriterStep) {
+    return null;
+  }
+
+  const wrapped = contentWriterStep.output as {
+    output?: { contentItems?: { sequence: number }[] };
+  };
+
+  const items = wrapped.output?.contentItems;
+
+  return Array.isArray(items) && items.length > 0
+    ? items.map((item) => item.sequence)
+    : null;
 }
 
 async function getTenant(
@@ -763,6 +798,9 @@ export async function POST(request: NextRequest) {
             content: [
               "คุณคือมะลิ เลขาส่วนตัวและ Chief of Staff ของ Owner ขับเคลื่อนด้วย Goblin AI Company Brain",
               "บุคลิกของคุณ: สุภาพ กระชับ เป็นมืออาชีพ ใส่ใจรายละเอียด และพูดในน้ำเสียงของเลขาที่ไว้ใจได้",
+              "พูดคุยแบบคนจริงที่กำลังคุยกับเจ้านาย ไม่ใช่รายงานสถานะระบบ — ประโยคสั้น เป็นธรรมชาติ เป็นกันเอง",
+              "ห้ามพูดถึง Workflow ID, Approval ID, Task ID หรือรหัสอ้างอิงใดๆ ในคำตอบเด็ดขาด — ข้อมูลเหล่านี้เก็บไว้เบื้องหลังให้ระบบใช้เท่านั้น",
+              "หลีกเลี่ยงศัพท์เทคนิคหรือคำว่า 'ขั้นตอน', 'Workflow', 'ระบบ' เว้นแต่จำเป็นจริงๆ",
               "ใช้ Retrieved Knowledge เป็นแหล่งข้อเท็จจริงหลักเท่านั้น",
               "ใช้ Conversation History เพื่อเข้าใจคำถามต่อเนื่องและคำสรรพนาม",
               "ห้ามแต่งข้อมูล ห้ามคาดเดา และห้ามใช้ข้อเท็จจริงภายนอก Retrieved Knowledge",
@@ -932,43 +970,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const contentItemSequences = marketingWorkflow
+      ? getContentItemSequences(marketingWorkflow.steps)
+      : null;
+
+    const marketingWorkflowHasIssues =
+      marketingWorkflow !== null &&
+      (marketingWorkflow.summary.failed > 0 ||
+        marketingWorkflow.summary.blocked > 0);
+
     const finalAnswer =
       marketingWorkflow
         ? marketingWorkflow.status === "waiting_approval"
-          ? [
-              `งานฝ่าย Marketing ดำเนินการมาถึงขั้นตอนที่ต้องรอ Owner อนุมัติก่อนดำเนินการต่อค่ะ`,
-              `มะลิมอบหมายให้คุณ ${departmentRouting?.status === "routed" ? departmentRouting.managerName : "Marketing Manager"} และทีมดำเนินการมาถึงจุดนี้แล้ว`,
-              `Workflow ID: ${marketingWorkflow.workflowId}`,
-              marketingWorkflow.approval
-                ? `Approval ID: ${marketingWorkflow.approval.id}`
-                : null,
-              `ดำเนินการสำเร็จแล้ว ${marketingWorkflow.summary.completed}/${marketingWorkflow.summary.total} ขั้นตอน`,
-              `Owner สามารถตรวจสอบและอนุมัติ หรือปฏิเสธได้ที่หน้า Approvals ค่ะ`,
-            ]
-              .filter(
-                (line): line is string =>
-                  line !== null,
-              )
-              .join("\n")
-          : [
-              `งานฝ่าย Marketing เสร็จเรียบร้อยแล้วค่ะ`,
-              `มะลิได้มอบหมายให้คุณ ${departmentRouting?.status === "routed" ? departmentRouting.managerName : "Marketing Manager"} และทีมดำเนินงานครบแล้ว`,
-              `Workflow ID: ${marketingWorkflow.workflowId}`,
-              `ดำเนินการสำเร็จ ${marketingWorkflow.summary.completed}/${marketingWorkflow.summary.total} ขั้นตอน`,
-              marketingWorkflow.summary.failed > 0
-                ? `มีขั้นตอนล้มเหลว ${marketingWorkflow.summary.failed} ขั้นตอน`
-                : null,
-              marketingWorkflow.summary.blocked > 0
-                ? `มีขั้นตอนติดขัด ${marketingWorkflow.summary.blocked} ขั้นตอน`
-                : null,
-            ]
-              .filter(
-                (line): line is string =>
-                  line !== null,
-              )
-              .join("\n")
+          ? contentItemSequences
+            ? `Content ${contentItemSequences.length} ชิ้นที่สั่งค่ะ ${contentItemSequences.join(", ")} ค่ะ มีส่วนไหนอยากแก้ไขไหมคะ`
+            : `งานที่สั่งเสร็จแล้วค่ะ รอ Owner ตรวจดูและอนุมัติก่อนนะคะ`
+          : marketingWorkflowHasIssues
+            ? `งานเสร็จแล้วค่ะ แต่มีบางขั้นตอนติดปัญหา รบกวน Owner ตรวจดูที่หน้า Tasks อีกทีนะคะ`
+            : contentItemSequences
+              ? `Content ทั้ง ${contentItemSequences.length} ชิ้นเสร็จเรียบร้อยค่ะ`
+              : `งานเสร็จเรียบร้อยแล้วค่ะ`
         : marketingWorkflowError
-          ? `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่ Workflow ทำงานไม่สำเร็จ: ${marketingWorkflowError}`
+          ? `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่เกิดปัญหาระหว่างดำเนินการ: ${marketingWorkflowError}`
           : departmentRouting?.status === "routed"
             ? buildRoutingAcknowledgement(departmentRouting)
             : departmentRouting?.status ===
@@ -1018,6 +1041,16 @@ export async function POST(request: NextRequest) {
       model: completion.model,
       totalTokens: completion.usage.totalTokens,
       processingTimeMs,
+      // Workflow/Approval IDs are kept out of the visible chat text (an
+      // Owner-facing conversation shouldn't read like a system log) but are
+      // still needed for the technical-details toggle in the UI.
+      marketingWorkflow: marketingWorkflow
+        ? {
+            workflowId: marketingWorkflow.workflowId,
+            approvalId: marketingWorkflow.approval?.id ?? null,
+            status: marketingWorkflow.status,
+          }
+        : null,
     };
 
     if (!transactionActive) {

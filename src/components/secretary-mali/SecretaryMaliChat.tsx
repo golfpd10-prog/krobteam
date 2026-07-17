@@ -40,6 +40,12 @@ type SecretaryInsights = {
   summary: string;
 };
 
+type MarketingWorkflowMeta = {
+  workflowId: number;
+  approvalId: number | null;
+  status: string;
+};
+
 type SecretaryMaliResponse = {
   sessionId: string;
   question: string;
@@ -53,6 +59,14 @@ type SecretaryMaliResponse = {
     totalTokens: number | null;
   };
   processingTimeMs: number;
+  // The API's full Marketing Workflow result carries a lot more (steps,
+  // summary, requestText, ...) -- only the fields the chat UI actually
+  // reads are declared here.
+  marketingWorkflow?: {
+    workflowId: number;
+    status: string;
+    approval: { id: number; status: string } | null;
+  } | null;
 };
 
 type ErrorResponse = {
@@ -70,6 +84,8 @@ type Message = {
   totalTokens?: number | null;
   processingTimeMs?: number;
   taskCreated?: { id: number; title: string };
+  marketingWorkflow?: MarketingWorkflowMeta | null;
+  isAck?: boolean;
 };
 
 const INTENT_LABELS: Record<SecretaryIntent, string> = {
@@ -101,6 +117,7 @@ type SessionMessageMetadata = {
   model?: string | null;
   totalTokens?: number | null;
   processingTimeMs?: number;
+  marketingWorkflow?: MarketingWorkflowMeta | null;
 };
 
 type SessionMessagesResponse = {
@@ -202,6 +219,61 @@ function TaskDraftAction({
     >
       Create Task from this
     </button>
+  );
+}
+
+function MarketingWorkflowTechnicalDetails({
+  marketingWorkflow,
+}: {
+  marketingWorkflow: MarketingWorkflowMeta;
+}) {
+  const [showTechnical, setShowTechnical] = useState(false);
+
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-3">
+      <button
+        type="button"
+        onClick={() => setShowTechnical((current) => !current)}
+        className="text-xs font-bold text-slate-500 underline decoration-dotted underline-offset-4 hover:text-slate-700"
+      >
+        {showTechnical
+          ? "ซ่อนรายละเอียดทางเทคนิค"
+          : "ดูรายละเอียดทางเทคนิค"}
+      </button>
+
+      {showTechnical ? (
+        <dl className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div>
+            <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Workflow ID
+            </dt>
+            <dd className="mt-1 text-sm text-slate-800">
+              {marketingWorkflow.workflowId}
+            </dd>
+          </div>
+
+          {marketingWorkflow.approvalId !== null ? (
+            <div>
+              <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Approval ID
+              </dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {marketingWorkflow.approvalId}
+              </dd>
+            </div>
+          ) : null}
+
+          <div>
+            <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Status
+            </dt>
+            <dd className="mt-1 text-sm text-slate-800">
+              {marketingWorkflow.status}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+    </div>
   );
 }
 
@@ -371,6 +443,7 @@ export default function SecretaryMaliChat({
               model: metadata?.model,
               totalTokens: metadata?.totalTokens,
               processingTimeMs: metadata?.processingTimeMs,
+              marketingWorkflow: metadata?.marketingWorkflow,
             });
           }
 
@@ -434,9 +507,20 @@ export default function SecretaryMaliChat({
       content: question,
     };
 
+    // Owner sees an immediate reply instead of silence while the request
+    // (which can take minutes for a Marketing Workflow) is in flight -- a
+    // real secretary acknowledges before going to check on something.
+    const ackMessage: Message = {
+      id: createMessageId(),
+      role: "mali",
+      content: "ได้ค่ะบอส มะลิดำเนินการให้ค่ะ",
+      isAck: true,
+    };
+
     setMessages((current) => [
       ...current,
       ownerMessage,
+      ackMessage,
     ]);
 
     setInput("");
@@ -498,6 +582,14 @@ export default function SecretaryMaliChat({
             result.generation.totalTokens,
           processingTimeMs:
             result.processingTimeMs,
+          marketingWorkflow: result.marketingWorkflow
+            ? {
+                workflowId: result.marketingWorkflow.workflowId,
+                approvalId:
+                  result.marketingWorkflow.approval?.id ?? null,
+                status: result.marketingWorkflow.status,
+              }
+            : undefined,
         },
       ]);
 
@@ -506,7 +598,8 @@ export default function SecretaryMaliChat({
       setMessages((current) =>
         current.filter(
           (message) =>
-            message.id !== ownerMessage.id,
+            message.id !== ownerMessage.id &&
+            message.id !== ackMessage.id,
         ),
       );
 
@@ -821,6 +914,12 @@ export default function SecretaryMaliChat({
                       handleTaskCreated(message.id, task)
                     }
                   />
+
+                  {message.marketingWorkflow ? (
+                    <MarketingWorkflowTechnicalDetails
+                      marketingWorkflow={message.marketingWorkflow}
+                    />
+                  ) : null}
 
                   {message.citations?.length ? (
                     <div className="mt-5 space-y-2 border-t border-slate-200 pt-4">

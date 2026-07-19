@@ -151,6 +151,7 @@ export default async function TasksPage() {
                         <td className="px-6 py-4">
                           <Link
                             href={`/tasks/${task.id}`}
+                            prefetch={false}
                             className="text-sm font-bold text-slate-950 hover:text-emerald-700"
                           >
                             {task.title}

@@ -21,6 +21,32 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Owner Mode design tokens -- copied verbatim from
+     docs/owner-mode-mockup-v3.html's :root so every /app/* component built
+     against the mockup can use matching bg-owner-NAME and text-owner-NAME
+     utilities instead of re-guessing colors. Not used outside /app/* -- the
+     Admin side keeps its existing slate/emerald Tailwind defaults untouched. */
+  --color-owner-brand: #1f9d6b;
+  --color-owner-brand-dark: #167a52;
+  --color-owner-brand-soft: #e6f5ee;
+  --color-owner-surface: #fcfcfb;
+  --color-owner-plane: #f4f4f1;
+  --color-owner-sidebar: #14161a;
+  --color-owner-sidebar-soft: #8b8d94;
+  --color-owner-ink: #0b0b0b;
+  --color-owner-ink-2: #52514e;
+  --color-owner-muted: #898781;
+  --color-owner-border: rgba(11, 11, 11, 0.1);
+  --color-owner-grid: #e1e0d9;
+  --color-owner-good: #0ca30c;
+  --color-owner-good-bg: #e7f7e6;
+  --color-owner-warning: #c98500;
+  --color-owner-warning-bg: #fff4dd;
+  --color-owner-serious: #c1552f;
+  --color-owner-serious-bg: #fdeae1;
+  --color-owner-critical: #d03b3b;
+  --color-owner-critical-bg: #fbe7e7;
 }
 
 * {

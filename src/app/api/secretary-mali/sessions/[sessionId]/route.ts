@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
+import {
+  resolveAuthorizedTenantId,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 const SECRETARY_MALI_USER_ID = "secretary-mali-owner";
 const SECRETARY_MALI_CHANNEL = "secretary_mali";
@@ -44,6 +48,30 @@ function isValidSessionId(value: string): boolean {
   );
 }
 
+// Mirrors the redaction in POST /api/secretary-mali/chat -- the chat UI
+// already hides these fields from render for an Owner session, but a
+// resumed session's stored metadata is a live, inspectable network
+// response regardless of what the calling UI renders.
+const OWNER_REDACTED_METADATA_KEYS = new Set([
+  "model",
+  "totalTokens",
+  "processingTimeMs",
+  "marketingWorkflow",
+  "citations",
+]);
+
+function redactMetadataForOwner(metadata: unknown): unknown {
+  if (typeof metadata !== "object" || metadata === null) {
+    return metadata;
+  }
+
+  return Object.fromEntries(
+    Object.entries(metadata as Record<string, unknown>).filter(
+      ([key]) => !OWNER_REDACTED_METADATA_KEYS.has(key),
+    ),
+  );
+}
+
 export async function GET(
   request: NextRequest,
   { params }: PageProps,
@@ -61,18 +89,27 @@ export async function GET(
       );
     }
 
-    const tenantId = parsePositiveInteger(
+    const requestedTenantId = parsePositiveInteger(
       request.nextUrl.searchParams.get("tenantId"),
     );
 
-    if (tenantId === null) {
-      return NextResponse.json(
-        {
-          error: "Validation error",
-          message: "tenantId must be a positive integer",
-        },
-        { status: 400 },
+    let tenantId: number;
+    let isOwnerSession: boolean;
+
+    try {
+      const resolved = await resolveAuthorizedTenantId(
+        requestedTenantId,
       );
+      tenantId = resolved.tenantId;
+      isOwnerSession = resolved.user.role === "owner";
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     const result = await db.query<MessageRow>(
@@ -112,7 +149,9 @@ export async function GET(
         userMessage: row.user_message,
         aiMessage: row.ai_message,
         createdAt: row.created_at,
-        metadata: row.metadata,
+        metadata: isOwnerSession
+          ? redactMetadataForOwner(row.metadata)
+          : row.metadata,
       })),
     });
   } catch (error) {

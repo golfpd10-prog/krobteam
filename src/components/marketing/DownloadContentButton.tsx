@@ -6,7 +6,19 @@ import type { VideoCreatorOutput } from "@/lib/video-creator";
 
 type DownloadContentButtonProps = {
   taskTitle: string;
-  workflowId: number;
+  taskId: number;
+  // Admin-only: the file's filename is always taskId-based (meaningful to
+  // everyone), but the "Marketing Workflow ID" line in the exported text is
+  // opt-in -- Owner call sites simply omit this prop rather than relying on
+  // hideTechnicalDetails to blank an otherwise-present value.
+  workflowId?: number;
+  // Owner call sites pass content already run through
+  // redactMarketingWorkflowContentForOwner (see marketing-content-preview.ts)
+  // -- employeeName/funnelStage/etc. arrive blanked, not just hidden here.
+  // hideTechnicalDetails additionally drops the now-empty labels/clauses
+  // from the exported text instead of rendering them as "(...)" or trailing
+  // colons with nothing after them.
+  hideTechnicalDetails?: boolean;
   contentWriter: { employeeName: string; output: ContentWriterOutput } | null;
   imageCreator: { employeeName: string; output: ImageCreatorOutput } | null;
   videoCreator: { employeeName: string; output: VideoCreatorOutput } | null;
@@ -14,22 +26,34 @@ type DownloadContentButtonProps = {
 };
 
 function buildExportText(props: DownloadContentButtonProps): string {
-  const lines: string[] = [
-    `เนื้อหาที่ AI สร้าง — ${props.taskTitle}`,
-    `Marketing Workflow ID: ${props.workflowId}`,
-    "",
-  ];
+  const lines: string[] = [`เนื้อหาที่ AI สร้าง — ${props.taskTitle}`];
+
+  if (props.workflowId !== undefined && !props.hideTechnicalDetails) {
+    lines.push(`Marketing Workflow ID: ${props.workflowId}`);
+  }
+
+  lines.push("");
 
   if (props.contentWriter) {
-    lines.push(
-      `=== เนื้อหา/แคปชั่น (${props.contentWriter.employeeName}) ===`,
-      "",
-    );
+    const heading =
+      !props.hideTechnicalDetails && props.contentWriter.employeeName
+        ? `=== เนื้อหา/แคปชั่น (${props.contentWriter.employeeName}) ===`
+        : "=== เนื้อหา/แคปชั่น ===";
+
+    lines.push(heading, "");
 
     for (const item of props.contentWriter.output.contentItems) {
+      lines.push(`${item.sequence}. ${item.title}`);
+
+      if (item.format && !(props.hideTechnicalDetails && !item.funnelStage)) {
+        lines.push(
+          item.funnelStage
+            ? `รูปแบบ: ${item.format} · ขั้นตอน: ${item.funnelStage}`
+            : `รูปแบบ: ${item.format}`,
+        );
+      }
+
       lines.push(
-        `${item.sequence}. ${item.title}`,
-        `รูปแบบ: ${item.format} · ขั้นตอน: ${item.funnelStage}`,
         `Hook: ${item.hook}`,
         "Caption:",
         item.caption,
@@ -40,10 +64,12 @@ function buildExportText(props: DownloadContentButtonProps): string {
   }
 
   if (props.imageCreator) {
-    lines.push(
-      `=== แผนสร้างภาพ (${props.imageCreator.employeeName}) ===`,
-      "",
-    );
+    const heading =
+      !props.hideTechnicalDetails && props.imageCreator.employeeName
+        ? `=== แผนสร้างภาพ (${props.imageCreator.employeeName}) ===`
+        : "=== แผนสร้างภาพ ===";
+
+    lines.push(heading, "");
 
     for (const asset of props.imageCreator.output.assets) {
       lines.push(
@@ -56,10 +82,12 @@ function buildExportText(props: DownloadContentButtonProps): string {
   }
 
   if (props.videoCreator) {
-    lines.push(
-      `=== แผนสร้างวิดีโอ (${props.videoCreator.employeeName}) ===`,
-      "",
-    );
+    const heading =
+      !props.hideTechnicalDetails && props.videoCreator.employeeName
+        ? `=== แผนสร้างวิดีโอ (${props.videoCreator.employeeName}) ===`
+        : "=== แผนสร้างวิดีโอ ===";
+
+    lines.push(heading, "");
 
     for (const asset of props.videoCreator.output.assets) {
       lines.push(
@@ -95,7 +123,7 @@ export default function DownloadContentButton(
 
     const link = document.createElement("a");
     link.href = url;
-    link.download = `marketing-workflow-${props.workflowId}-content.txt`;
+    link.download = `content-task-${props.taskId}.txt`;
     link.click();
 
     URL.revokeObjectURL(url);

@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { ApprovalError, approveApprovalRequest } from "@/lib/approvals";
+import { getContentItemsForWorkflow } from "@/lib/content-items-store";
 import { getMarketingWorkflowById } from "@/lib/marketing-workflow-store";
 import {
   runMarketingWorkflow,
   type MarketingWorkflowResult,
 } from "@/lib/marketing-workflow";
+import {
+  resolveAuthorizedTenantId,
+  TenantScopeError,
+} from "@/lib/owner-scope";
+import { appendFileDeliveryMessage } from "@/lib/secretary-mali-chat-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -93,6 +99,34 @@ async function resumeGatedWorkflow(
         marketingWorkflow.workflow.knowledgeBaseId,
     });
 
+    // Once the resumed run actually finishes (not gated on another
+    // approval), tell the Owner in the Secretary Mali chat that a
+    // downloadable file is ready -- persisted server-side so it survives a
+    // reload, unlike the chat's own optimistic append of this same message.
+    if (
+      workflow.status === "completed" ||
+      workflow.status === "completed_with_errors"
+    ) {
+      try {
+        const contentItems = await getContentItemsForWorkflow(
+          workflow.workflowId,
+        );
+
+        await appendFileDeliveryMessage({
+          taskId: workflow.taskId,
+          contentItemCount: contentItems.length,
+        });
+      } catch (deliveryError) {
+        // A failure to post the chat message must not fail the Approve
+        // request itself -- the Task and its content already exist and are
+        // reachable from /tasks/{id} regardless.
+        console.error(
+          "Failed to persist file-delivery chat message:",
+          deliveryError,
+        );
+      }
+    }
+
     return {
       resumed: true,
       workflow,
@@ -143,26 +177,37 @@ export async function POST(
       body = {};
     }
 
-    const tenantId = parsePositiveInteger(
+    const requestedTenantId = parsePositiveInteger(
       body.tenantId,
     );
 
-    if (tenantId === null) {
-      return NextResponse.json(
-        {
-          error: "Validation error",
-          message:
-            "tenantId must be a positive integer",
-        },
-        { status: 400 },
+    // An Owner session can never be trusted to supply its own tenantId --
+    // that would let a tampered request approve another tenant's content.
+    // Admins keep today's behavior (client-supplied tenantId, unrestricted).
+    let tenantId: number;
+    let sessionUserEmail: string | null;
+
+    try {
+      const resolved = await resolveAuthorizedTenantId(
+        requestedTenantId,
       );
+      tenantId = resolved.tenantId;
+      sessionUserEmail = resolved.user.email;
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     const decisionBy =
       typeof body.decisionBy === "string" &&
       body.decisionBy.trim()
         ? body.decisionBy.trim()
-        : "Owner";
+        : (sessionUserEmail ?? "Owner");
 
     const decisionNote =
       typeof body.decisionNote === "string" &&

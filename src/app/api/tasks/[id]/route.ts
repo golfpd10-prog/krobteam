@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { listApprovals } from "@/lib/approvals";
+import { listApprovals, redactApprovalForOwner } from "@/lib/approvals";
+import {
+  getContentItemsForWorkflow,
+  redactContentItemsForOwner,
+  type StoredContentItem,
+} from "@/lib/content-items-store";
 import { db } from "@/lib/db";
+import {
+  assertTenantAccessible,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 type TaskStatus =
   | "open"
@@ -81,6 +90,24 @@ export async function GET(
       );
     }
 
+    let sessionUser;
+
+    try {
+      sessionUser = await assertTenantAccessible(
+        Number(row.tenant_id),
+      );
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        // An Owner probing another tenant's task id sees "not found", not
+        // "forbidden" -- don't confirm the id exists at all.
+        return NextResponse.json(
+          { error: "Task not found" },
+          { status: 404 },
+        );
+      }
+      throw scopeError;
+    }
+
     const pendingApprovals = await listApprovals({
       taskId,
       status: "pending",
@@ -102,6 +129,30 @@ export async function GET(
     const marketingWorkflowRow =
       marketingWorkflowResult.rows[0] ?? null;
 
+    // The chat's ApprovalCard needs the live, per-item-revisable rows (not
+    // the one-time step snapshot) to show the same "ขอแก้ไข" UI /tasks/{id}
+    // has -- piggybacking on this already-polled endpoint avoids a second
+    // poll loop just for content items.
+    const rawContentItems: StoredContentItem[] = marketingWorkflowRow
+      ? await getContentItemsForWorkflow(Number(marketingWorkflowRow.id))
+      : [];
+
+    // Same redaction rationale as pendingApproval below -- a live polled
+    // response, not just a render choice.
+    const contentItems =
+      sessionUser.role === "owner"
+        ? redactContentItemsForOwner(rawContentItems)
+        : rawContentItems;
+
+    // Redact for Owner sessions -- this response reaches the browser as a
+    // live, inspectable network call regardless of what the calling UI
+    // chooses to render, so hiding it client-side isn't enough.
+    const pendingApproval = pendingApprovals[0]
+      ? sessionUser.role === "owner"
+        ? redactApprovalForOwner(pendingApprovals[0])
+        : pendingApprovals[0]
+      : null;
+
     return NextResponse.json({
       task: {
         id: Number(row.id),
@@ -110,12 +161,13 @@ export async function GET(
         status: row.status,
         updatedAt: row.updated_at,
       },
-      pendingApproval: pendingApprovals[0] ?? null,
+      pendingApproval,
       marketingWorkflow: marketingWorkflowRow
         ? {
             id: Number(marketingWorkflowRow.id),
             status: marketingWorkflowRow.status,
             error: marketingWorkflowRow.error,
+            contentItems,
           }
         : null,
     });

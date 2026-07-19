@@ -21,6 +21,30 @@ export type StoredContentItem = {
   updatedAt: string;
 };
 
+/**
+ * Strips internal AI-generation fields (funnelStage, contentPillar,
+ * imageDirection, videoDirection) from each item's contentJson before it
+ * reaches an Owner session's browser -- ContentItemsPreview is a Client
+ * Component, so passing the raw StoredContentItem[] ships these fields via
+ * RSC props even where nothing renders them. Keeps sequence/title/format/
+ * hook/caption/callToAction, which is everything the Owner-facing preview
+ * and revise flow actually use.
+ */
+export function redactContentItemsForOwner(
+  items: StoredContentItem[],
+): StoredContentItem[] {
+  return items.map((item) => ({
+    ...item,
+    contentJson: {
+      ...item.contentJson,
+      funnelStage: "",
+      contentPillar: "",
+      imageDirection: null,
+      videoDirection: null,
+    },
+  }));
+}
+
 type ContentItemRow = {
   id: string;
   workflow_id: string;

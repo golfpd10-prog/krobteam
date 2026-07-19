@@ -17,6 +17,10 @@ import {
   runMarketingWorkflow,
   type MarketingWorkflowResult,
 } from "@/lib/marketing-workflow";
+import {
+  resolveAuthorizedTenantId,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 import { routeChatCompletion } from "@/lib/provider-router";
 import {
   semanticSearch,
@@ -426,8 +430,14 @@ function buildRoutingAcknowledgement(
     DepartmentRouterResult,
     { status: "routed" }
   >,
+  isOwnerSession: boolean,
 ): string {
-  return `ได้ค่ะบอส มะลิส่งงานนี้ให้คุณ${routerResult.managerName}ที่ฝ่าย${routerResult.department}จัดการต่อให้แล้วนะคะ ติดตามความคืบหน้าได้ที่หน้า Tasks ค่ะ`;
+  // managerName is an internal AI staff codename (e.g. "Khaohom") -- never
+  // spoken to an Owner. department ("Marketing") is already a plain team
+  // name, safe to keep.
+  return isOwnerSession
+    ? `ได้ค่ะบอส มะลิส่งงานนี้ให้ฝ่าย${routerResult.department}จัดการต่อให้แล้วนะคะ ติดตามความคืบหน้าได้ที่หน้างานค่ะ`
+    : `ได้ค่ะบอส มะลิส่งงานนี้ให้คุณ${routerResult.managerName}ที่ฝ่าย${routerResult.department}จัดการต่อให้แล้วนะคะ ติดตามความคืบหน้าได้ที่หน้า Tasks ค่ะ`;
 }
 
 /**
@@ -649,20 +659,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const tenantId =
+    const requestedTenantId =
       parsePositiveInteger(body.tenantId);
 
-    if (tenantId === null) {
-      return NextResponse.json(
-        {
-          error: "Validation error",
-          message:
-            "tenantId must be a positive integer",
-        },
-        {
-          status: 400,
-        },
+    // An Owner session can never be trusted to supply its own tenantId --
+    // it's forced to the session's tenant instead (see src/lib/owner-scope.ts).
+    let tenantId: number;
+    let isOwnerSession: boolean;
+
+    try {
+      const resolved = await resolveAuthorizedTenantId(
+        requestedTenantId,
       );
+      tenantId = resolved.tenantId;
+      isOwnerSession = resolved.user.role === "owner";
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     const knowledgeBaseId =
@@ -760,6 +778,7 @@ export async function POST(request: NextRequest) {
       tenantId,
       knowledgeBaseId,
       topK,
+      excludeInternalOnly: isOwnerSession,
     });
 
     const citations = createCitations(
@@ -813,6 +832,11 @@ export async function POST(request: NextRequest) {
               "suggestedAction ต้องเป็นขั้นตอนที่ชัดเจนและนำไปปฏิบัติได้ หรือ null หากไม่มีการดำเนินการที่ชัดเจน",
               "requiresApproval เป็น true เฉพาะเมื่อคำขอเกี่ยวข้องกับการอนุมัติ การใช้จ่าย สัญญา หรือการตัดสินใจที่มีผลผูกพันซึ่งควรผ่าน Owner ก่อน",
               "summary ต้องกระชับไม่เกิน 2 ประโยค สำหรับ Owner ที่ไม่มีเวลาอ่านคำตอบเต็ม",
+              ...(isOwnerSession
+                ? [
+                    "คุณกำลังคุยกับ Owner โดยตรง (ไม่ใช่ทีมงาน Goblin AI) — ห้ามเปิดเผยชื่อเล่น/รหัสพนักงานภายในของทีม Goblin AI (เช่นชื่อบุคคลที่ใช้แทน Manager/AI staff แต่ละตำแหน่ง) หรือโครงสร้างทีมภายในของ Goblin AI แม้จะปรากฏใน Retrieved Knowledge ก็ตาม — หากคำถามเกี่ยวกับเรื่องนี้ ให้ตอบทั่วไปแค่ว่ามีทีมงาน Goblin AI ดูแลอยู่ โดยไม่ระบุชื่อ",
+                  ]
+                : []),
             ].join("\n"),
           },
           {
@@ -883,9 +907,10 @@ export async function POST(request: NextRequest) {
             title,
             description,
             manager_id,
-            source
+            source,
+            session_id
           )
-          VALUES ($1, $2, $3, $4, 'secretary_mali')
+          VALUES ($1, $2, $3, $4, 'secretary_mali', $5::uuid)
           RETURNING id, title;
         `,
         [
@@ -893,6 +918,7 @@ export async function POST(request: NextRequest) {
           taskTitle,
           taskDescription,
           departmentRouting.managerId,
+          sessionId,
         ],
       );
 
@@ -991,9 +1017,14 @@ export async function POST(request: NextRequest) {
               ? `Content ทั้ง ${contentItemSequences.length} ชิ้นเสร็จเรียบร้อยค่ะ`
               : `งานเสร็จเรียบร้อยแล้วค่ะ`
         : marketingWorkflowError
-          ? `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่เกิดปัญหาระหว่างดำเนินการ: ${marketingWorkflowError}`
+          ? isOwnerSession
+            ? `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่เกิดปัญหาระหว่างดำเนินการ ลองใหม่อีกครั้ง หรือรอสักครู่แล้วเช็คที่หน้า Tasks นะคะ`
+            : `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่เกิดปัญหาระหว่างดำเนินการ: ${marketingWorkflowError}`
           : departmentRouting?.status === "routed"
-            ? buildRoutingAcknowledgement(departmentRouting)
+            ? buildRoutingAcknowledgement(
+                departmentRouting,
+                isOwnerSession,
+              )
             : departmentRouting?.status ===
                 "needs_clarification"
               ? departmentRouting.clarifyingQuestion
@@ -1004,9 +1035,16 @@ export async function POST(request: NextRequest) {
         ? finalAnswer
         : secretaryCompletion.summary;
 
+    // departmentRouting.managerName is an internal AI staff codename (e.g.
+    // "Khaohom") -- never surfaced to an Owner session. The other branch
+    // (secretaryCompletion.suggestedManager) comes from the tenant's own
+    // Retrieved Knowledge documents, which an Owner is obviously allowed to
+    // see, so it's left alone.
     const finalSuggestedManager =
       departmentRouting?.status === "routed"
-        ? departmentRouting.managerName
+        ? isOwnerSession
+          ? null
+          : departmentRouting.managerName
         : departmentRouting !== null
           ? null
           : secretaryCompletion.suggestedManager;
@@ -1122,6 +1160,27 @@ export async function POST(request: NextRequest) {
     await client.query("COMMIT");
     transactionActive = false;
 
+    // The chat UI only ever reads marketingWorkflow.{workflowId,status,
+    // approval.id/status} and generation.{model,totalTokens} -- the rest
+    // (full step trace, manager analysis reasoning, token breakdown) is
+    // internal detail that must not reach an Owner session's network
+    // response, not just be hidden from render (a hidden UI element still
+    // ships its backing data to the browser).
+    const responseMarketingWorkflow =
+      isOwnerSession && marketingWorkflow
+        ? {
+            // Internal Marketing Workflow/Approval row IDs -- Admin-only,
+            // same rationale as elsewhere in this route (the chat UI's
+            // technical-details panel is the only consumer, and it's
+            // already hidden for Owner sessions, but the network response
+            // itself must not carry the value regardless of what the UI
+            // chooses to render).
+            workflowId: null,
+            status: marketingWorkflow.status,
+            approval: null,
+          }
+        : marketingWorkflow;
+
     return NextResponse.json({
       sessionId,
       question,
@@ -1135,20 +1194,39 @@ export async function POST(request: NextRequest) {
       topK,
       historyCount: history.length,
       resultCount: searchResult.resultCount,
-      citations: finalCitations,
+      // Raw document chunks/scores are internal Knowledge Base detail --
+      // same redaction rationale as marketingManagerAnalysis/generation
+      // below, not just hidden from render (see SecretaryMaliChat's
+      // hideTechnicalDetails).
+      citations: isOwnerSession ? [] : finalCitations,
       secretary: finalSecretary,
       taskCreated,
-      marketingManagerAnalysis,
-      marketingWorkflow,
-      marketingWorkflowError,
-      generation: {
-        model: completion.model,
-        promptTokens: completion.usage.promptTokens,
-        completionTokens:
-          completion.usage.completionTokens,
-        totalTokens: completion.usage.totalTokens,
-      },
-      processingTimeMs,
+      marketingManagerAnalysis: isOwnerSession
+        ? null
+        : marketingManagerAnalysis,
+      marketingWorkflow: responseMarketingWorkflow,
+      // Raw exception message may contain a workflowId / internal system
+      // phrasing (e.g. "Marketing Workflow 23 is already running") -- no
+      // client component reads this field, but an unused response field
+      // still ships to the browser, so it must be redacted here too.
+      marketingWorkflowError: isOwnerSession
+        ? null
+        : marketingWorkflowError,
+      generation: isOwnerSession
+        ? {
+            model: null,
+            promptTokens: null,
+            completionTokens: null,
+            totalTokens: null,
+          }
+        : {
+            model: completion.model,
+            promptTokens: completion.usage.promptTokens,
+            completionTokens:
+              completion.usage.completionTokens,
+            totalTokens: completion.usage.totalTokens,
+          },
+      processingTimeMs: isOwnerSession ? 0 : processingTimeMs,
     });
   } catch (error) {
     if (transactionActive) {

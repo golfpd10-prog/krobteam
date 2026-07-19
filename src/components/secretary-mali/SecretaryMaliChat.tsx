@@ -9,8 +9,13 @@ import {
 } from "react";
 
 import type { SecretaryKnowledgeBase } from "@/app/secretary-mali/page";
+import ChatAttachments from "@/components/secretary-mali/ChatAttachments";
+import ChatDownloadCard from "@/components/secretary-mali/ChatDownloadCard";
 import TaskDraftPanel from "@/components/tasks/TaskDraftPanel";
-import TaskStatusCard from "@/components/tasks/TaskStatusCard";
+import TaskStatusCard, {
+  type ChatAppendedMessage,
+} from "@/components/tasks/TaskStatusCard";
+import type { ChatAttachment } from "@/lib/chat-attachments";
 
 type Citation = {
   citationNumber: number;
@@ -41,7 +46,9 @@ type SecretaryInsights = {
 };
 
 type MarketingWorkflowMeta = {
-  workflowId: number;
+  // null for Owner sessions (the API route omits it) -- Admin still gets
+  // the real Marketing Workflow ID.
+  workflowId: number | null;
   approvalId: number | null;
   status: string;
 };
@@ -63,7 +70,7 @@ type SecretaryMaliResponse = {
   // summary, requestText, ...) -- only the fields the chat UI actually
   // reads are declared here.
   marketingWorkflow?: {
-    workflowId: number;
+    workflowId: number | null;
     status: string;
     approval: { id: number; status: string } | null;
   } | null;
@@ -86,6 +93,8 @@ type Message = {
   taskCreated?: { id: number; title: string };
   marketingWorkflow?: MarketingWorkflowMeta | null;
   isAck?: boolean;
+  download?: { taskId: number; taskTitle: string };
+  attachments?: ChatAttachment[];
 };
 
 const INTENT_LABELS: Record<SecretaryIntent, string> = {
@@ -100,6 +109,18 @@ const INTENT_LABELS: Record<SecretaryIntent, string> = {
 
 type SecretaryMaliChatProps = {
   knowledgeBases: SecretaryKnowledgeBase[];
+  // Owner-facing surfaces (/app/*) must not leak model name/token
+  // count/processing time, nor the Workflow/Approval ID toggle -- Admin
+  // keeps seeing both, so this defaults to false rather than being forked
+  // into a separate component.
+  hideTechnicalDetails?: boolean;
+  // "widget" (Owner Mode redesign) drops the session-history sidebar, the
+  // มะลิ name/avatar header, and the Knowledge Base picker -- that chrome
+  // now lives in OwnerChatWidget's drawer shell, and a shop has one
+  // Knowledge Base in practice so auto-selecting the first one loses no
+  // real functionality. Everything else (ask/answer, approve-in-chat,
+  // downloads, attachments) is unchanged -- same component, same state.
+  variant?: "page" | "widget";
 };
 
 type SessionSummary = {
@@ -118,6 +139,12 @@ type SessionMessageMetadata = {
   totalTokens?: number | null;
   processingTimeMs?: number;
   marketingWorkflow?: MarketingWorkflowMeta | null;
+  // Present on assistant-only turns written by the backend outside the
+  // normal question/answer flow (e.g. approve-triggered file delivery) --
+  // see appendFileDeliveryMessage.
+  type?: "file_delivery";
+  download?: { taskId: number; taskTitle: string } | null;
+  attachments?: ChatAttachment[];
 };
 
 type SessionMessagesResponse = {
@@ -163,16 +190,20 @@ function TaskDraftAction({
   message,
   tenant,
   isDrafting,
+  hideTechnicalDetails,
   onOpenDraft,
   onCancelDraft,
   onCreated,
+  onAppendMessage,
 }: {
   message: Message;
   tenant: { tenantId: number; tenantName: string } | null;
   isDrafting: boolean;
+  hideTechnicalDetails?: boolean;
   onOpenDraft: () => void;
   onCancelDraft: () => void;
   onCreated: (task: { id: number; title: string }) => void;
+  onAppendMessage: (message: ChatAppendedMessage) => void;
 }) {
   if (
     message.role !== "mali" ||
@@ -187,6 +218,8 @@ function TaskDraftAction({
       <TaskStatusCard
         taskId={message.taskCreated.id}
         initialTitle={message.taskCreated.title}
+        onAppendMessage={onAppendMessage}
+        hideTechnicalDetails={hideTechnicalDetails}
       />
     );
   }
@@ -243,14 +276,16 @@ function MarketingWorkflowTechnicalDetails({
 
       {showTechnical ? (
         <dl className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <div>
-            <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Workflow ID
-            </dt>
-            <dd className="mt-1 text-sm text-slate-800">
-              {marketingWorkflow.workflowId}
-            </dd>
-          </div>
+          {marketingWorkflow.workflowId !== null ? (
+            <div>
+              <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Workflow ID
+              </dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {marketingWorkflow.workflowId}
+              </dd>
+            </div>
+          ) : null}
 
           {marketingWorkflow.approvalId !== null ? (
             <div>
@@ -279,7 +314,10 @@ function MarketingWorkflowTechnicalDetails({
 
 export default function SecretaryMaliChat({
   knowledgeBases,
+  hideTechnicalDetails,
+  variant = "page",
 }: SecretaryMaliChatProps) {
+  const isWidget = variant === "widget";
   const [knowledgeBaseId, setKnowledgeBaseId] =
     useState(
       knowledgeBases[0]
@@ -444,6 +482,8 @@ export default function SecretaryMaliChat({
               totalTokens: metadata?.totalTokens,
               processingTimeMs: metadata?.processingTimeMs,
               marketingWorkflow: metadata?.marketingWorkflow,
+              download: metadata?.download ?? undefined,
+              attachments: metadata?.attachments,
             });
           }
 
@@ -480,6 +520,21 @@ export default function SecretaryMaliChat({
     setDraftMessageId((current) =>
       current === messageId ? null : current,
     );
+  }
+
+  function handleAppendMaliMessage(
+    appended: ChatAppendedMessage,
+  ) {
+    setMessages((current) => [
+      ...current,
+      {
+        id: createMessageId(),
+        role: "mali",
+        content: appended.content,
+        download: appended.download,
+        attachments: appended.attachments,
+      },
+    ]);
   }
 
   async function handleSubmit(
@@ -631,7 +686,14 @@ export default function SecretaryMaliChat({
   }
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+    <div
+      className={
+        isWidget
+          ? "flex h-full min-h-0 flex-col"
+          : "flex flex-col gap-6 lg:flex-row lg:items-start"
+      }
+    >
+      {isWidget ? null : (
       <aside className="w-full shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:w-72">
         <div className="border-b border-slate-200 px-5 py-4">
           <h3 className="text-sm font-bold text-slate-950">
@@ -683,8 +745,16 @@ export default function SecretaryMaliChat({
           )}
         </div>
       </aside>
+      )}
 
-      <section className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section
+        className={
+          isWidget
+            ? "flex min-h-0 flex-1 flex-col"
+            : "min-w-0 flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        }
+      >
+      {isWidget ? null : (
       <header className="border-b border-slate-200 px-6 py-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex items-center gap-4">
@@ -717,7 +787,9 @@ export default function SecretaryMaliChat({
           </button>
         </div>
       </header>
+      )}
 
+      {isWidget ? null : (
       <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
         <label
           htmlFor="mali-knowledge-base"
@@ -771,8 +843,15 @@ export default function SecretaryMaliChat({
           </div>
         ) : null}
       </div>
+      )}
 
-      <div className="min-h-[460px] bg-slate-100 px-4 py-6 sm:px-6">
+      <div
+        className={
+          isWidget
+            ? "flex-1 overflow-y-auto px-4 py-4"
+            : "min-h-[460px] bg-slate-100 px-4 py-6 sm:px-6"
+        }
+      >
         {messages.length === 0 ? (
           <div className="flex min-h-[400px] items-center justify-center">
             <div className="max-w-md text-center">
@@ -804,7 +883,13 @@ export default function SecretaryMaliChat({
             </div>
           </div>
         ) : (
-          <div className="mx-auto max-w-4xl space-y-6">
+          <div
+            className={
+              isWidget
+                ? "space-y-4"
+                : "mx-auto max-w-4xl space-y-6"
+            }
+          >
             {messages.map((message) => (
               <div
                 key={message.id}
@@ -847,15 +932,17 @@ export default function SecretaryMaliChat({
                       </p>
 
                       <div className="flex flex-wrap gap-2 text-[11px] font-bold text-emerald-800">
-                        <span className="rounded-full bg-white px-3 py-1 ring-1 ring-emerald-200">
-                          Intent:{" "}
-                          {
-                            INTENT_LABELS[
-                              message.secretary
-                                .intent
-                            ]
-                          }
-                        </span>
+                        {!hideTechnicalDetails ? (
+                          <span className="rounded-full bg-white px-3 py-1 ring-1 ring-emerald-200">
+                            Intent:{" "}
+                            {
+                              INTENT_LABELS[
+                                message.secretary
+                                  .intent
+                              ]
+                            }
+                          </span>
+                        ) : null}
 
                         {message.secretary
                           .suggestedManager ? (
@@ -913,15 +1000,31 @@ export default function SecretaryMaliChat({
                     onCreated={(task) =>
                       handleTaskCreated(message.id, task)
                     }
+                    onAppendMessage={handleAppendMaliMessage}
+                    hideTechnicalDetails={hideTechnicalDetails}
                   />
 
-                  {message.marketingWorkflow ? (
+                  {message.download ? (
+                    <ChatDownloadCard
+                      taskId={message.download.taskId}
+                      taskTitle={message.download.taskTitle}
+                      hideTechnicalDetails={hideTechnicalDetails}
+                    />
+                  ) : null}
+
+                  {message.attachments?.length ? (
+                    <ChatAttachments
+                      attachments={message.attachments}
+                    />
+                  ) : null}
+
+                  {message.marketingWorkflow && !hideTechnicalDetails ? (
                     <MarketingWorkflowTechnicalDetails
                       marketingWorkflow={message.marketingWorkflow}
                     />
                   ) : null}
 
-                  {message.citations?.length ? (
+                  {message.citations?.length && !hideTechnicalDetails ? (
                     <div className="mt-5 space-y-2 border-t border-slate-200 pt-4">
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Sources
@@ -966,7 +1069,7 @@ export default function SecretaryMaliChat({
                     </div>
                   ) : null}
 
-                  {message.role === "mali" ? (
+                  {message.role === "mali" && !hideTechnicalDetails ? (
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-200 pt-3 text-[11px] font-semibold text-slate-500">
                       {message.model ? (
                         <span>
@@ -1011,7 +1114,11 @@ export default function SecretaryMaliChat({
 
       <form
         onSubmit={handleSubmit}
-        className="border-t border-slate-200 p-4 sm:p-6"
+        className={
+          isWidget
+            ? "border-t border-slate-200 p-3"
+            : "border-t border-slate-200 p-4 sm:p-6"
+        }
       >
         <textarea
           value={input}
@@ -1019,7 +1126,7 @@ export default function SecretaryMaliChat({
             setInput(event.target.value)
           }
           disabled={isLoading}
-          rows={3}
+          rows={isWidget ? 2 : 3}
           maxLength={4000}
           placeholder="พิมพ์คำถามหรือคำสั่งถึงมะลิ..."
           className="w-full resize-y rounded-xl border border-slate-300 px-4 py-3 text-sm leading-6 text-slate-950 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100 disabled:bg-slate-100"

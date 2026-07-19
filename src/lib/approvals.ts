@@ -100,6 +100,31 @@ export type CheckWorkflowApprovalStatusInput = {
 };
 
 /**
+ * Strips the internal fields an Owner-facing surface must never expose --
+ * not just from the rendered UI, but from the object itself, since a React
+ * Server Component prop (or an API JSON response) still ships these values
+ * to the browser even when nothing on screen renders them. Hiding a toggle
+ * is not the same as not sending the data; this is the actual redaction.
+ */
+export function redactApprovalForOwner(
+  approval: WorkflowApproval,
+): WorkflowApproval {
+  return {
+    ...approval,
+    workflowType: "",
+    approvalType: "",
+    requestPayload: null,
+    decisionPayload: null,
+    // "Marketing Workflow Engine" / "marketing_workflow_engine" -- internal
+    // system attribution, not a person. Missed in the first redaction pass;
+    // found via a real end-to-end pending approval, not a synthetic one.
+    requestedByType: "",
+    requestedByKey: null,
+    requestedByName: null,
+  };
+}
+
+/**
  * Thrown for conditions the caller (an API route) needs to map to a
  * specific HTTP status code -- not-found, cross-tenant access, or an
  * invalid status transition (double approve/reject).

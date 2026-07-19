@@ -404,6 +404,7 @@ export default async function MarketingWorkflowDetailPage({
 
               <DownloadContentButton
                 taskTitle={task.title}
+                taskId={workflow.taskId}
                 workflowId={workflow.id}
                 contentWriter={downloadableContentWriter}
                 imageCreator={imageCreatorResult}

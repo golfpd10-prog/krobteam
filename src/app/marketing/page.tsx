@@ -301,6 +301,7 @@ export default function MarketingDashboardPage() {
                             {workflow.pendingApprovalId ? (
                               <Link
                                 href={`/approvals/${workflow.pendingApprovalId}`}
+                                prefetch={false}
                                 className="text-amber-700 hover:text-amber-900"
                               >
                                 View Approval →

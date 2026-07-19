@@ -161,6 +161,7 @@ export default async function KnowledgeBasesPage() {
                         <td className="px-6 py-4">
                           <Link
                             href={`/knowledge-bases/${knowledgeBase.id}`}
+                            prefetch={false}
                             className="text-sm font-bold text-slate-950 transition-colors hover:text-emerald-600"
                           >
                             {knowledgeBase.kb_name}

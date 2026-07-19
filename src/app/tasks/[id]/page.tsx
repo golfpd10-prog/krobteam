@@ -13,17 +13,16 @@ import TaskStatusControl from "@/components/tasks/TaskStatusControl";
 import TaskTechnicalDetails from "@/components/tasks/TaskTechnicalDetails";
 import PageHeader from "@/components/ui/PageHeader";
 import { listApprovals, type WorkflowApproval } from "@/lib/approvals";
-import { getContentItemsForWorkflow } from "@/lib/content-items-store";
-import type { ContentWriterOutput } from "@/lib/content-writer";
-import { db } from "@/lib/db";
-import type { ImageCreatorOutput } from "@/lib/image-creator";
 import {
-  getLatestCompletedStepOutput,
-  getStrategyBrief,
+  getContentItemsForWorkflow,
+  type StoredContentItem,
+} from "@/lib/content-items-store";
+import { db } from "@/lib/db";
+import {
+  getMarketingWorkflowContent,
+  getMarketingWorkflowForTask,
 } from "@/lib/marketing-content-preview";
-import { getMarketingWorkflowById } from "@/lib/marketing-workflow-store";
 import { parseTaskDescription } from "@/lib/task-description";
-import type { VideoCreatorOutput } from "@/lib/video-creator";
 
 export const dynamic = "force-dynamic";
 
@@ -83,107 +82,6 @@ async function getPendingApproval(
   return approvals[0] ?? null;
 }
 
-type TaskMarketingWorkflow = {
-  id: number;
-  status: string;
-  error: string | null;
-};
-
-async function getMarketingWorkflowForTask(
-  taskId: number,
-): Promise<TaskMarketingWorkflow | null> {
-  const result = await db.query<{
-    id: string;
-    status: string;
-    error: string | null;
-  }>(
-    `
-      SELECT id, status, error
-      FROM marketing_workflows
-      WHERE task_id = $1
-      ORDER BY created_at DESC
-      LIMIT 1;
-    `,
-    [taskId],
-  );
-
-  const row = result.rows[0];
-
-  if (!row) {
-    return null;
-  }
-
-  return {
-    id: Number(row.id),
-    status: row.status,
-    error: row.error,
-  };
-}
-
-type MarketingWorkflowContent = {
-  contentWriter: { employeeName: string; output: ContentWriterOutput } | null;
-  imageCreator: { employeeName: string; output: ImageCreatorOutput } | null;
-  videoCreator: { employeeName: string; output: VideoCreatorOutput } | null;
-  publishTarget: string | null;
-};
-
-async function getMarketingWorkflowContent(
-  workflowId: number,
-): Promise<MarketingWorkflowContent | null> {
-  const workflowWithSteps = await getMarketingWorkflowById(workflowId);
-
-  if (!workflowWithSteps) {
-    return null;
-  }
-
-  const { steps } = workflowWithSteps;
-
-  const contentWriterFromStep =
-    getLatestCompletedStepOutput<ContentWriterOutput>(
-      steps,
-      "content_writer",
-    );
-
-  // content_items is the live, per-item-revisable source of truth --
-  // downloads should reflect it, not the one-time step snapshot.
-  const contentItems = await getContentItemsForWorkflow(workflowId);
-
-  const contentWriter =
-    contentItems.length > 0
-      ? {
-          employeeName:
-            contentWriterFromStep?.employeeName ?? "Content Writer",
-          output: {
-            ...(contentWriterFromStep?.output ?? {
-              writingDirection: "",
-              brandVoiceApproach: "",
-              imageHandoffNotes: [],
-              videoHandoffNotes: [],
-              publisherReviewNotes: [],
-              assumptions: [],
-              missingInformation: [],
-            }),
-            contentItems: contentItems.map(
-              (item) => item.contentJson,
-            ),
-          },
-        }
-      : contentWriterFromStep;
-
-  return {
-    contentWriter,
-    imageCreator: getLatestCompletedStepOutput<ImageCreatorOutput>(
-      steps,
-      "image_creator",
-    ),
-    videoCreator: getLatestCompletedStepOutput<VideoCreatorOutput>(
-      steps,
-      "video_creator",
-    ),
-    publishTarget: getStrategyBrief(steps)?.channelStrategy ?? null,
-  };
-}
-
 async function getManagers(tenantId: number): Promise<Manager[]> {
   const result = await db.query<Manager>(
     `
@@ -231,6 +129,10 @@ export default async function TaskDetailPage({
   const marketingWorkflowContent = marketingWorkflow
     ? await getMarketingWorkflowContent(marketingWorkflow.id)
     : null;
+  const pendingApprovalContentItems: StoredContentItem[] =
+    pendingApproval?.workflowType === "marketing_workflow"
+      ? await getContentItemsForWorkflow(pendingApproval.workflowId)
+      : [];
   const hasDownloadableContent =
     marketingWorkflowContent?.contentWriter ||
     marketingWorkflowContent?.imageCreator ||
@@ -269,7 +171,10 @@ export default async function TaskDetailPage({
 
           {pendingApproval ? (
             <div className="mt-6">
-              <ApprovalCard approval={pendingApproval} />
+              <ApprovalCard
+                approval={pendingApproval}
+                contentItems={pendingApprovalContentItems}
+              />
             </div>
           ) : null}
 
@@ -322,6 +227,7 @@ export default async function TaskDetailPage({
                 {hasDownloadableContent && marketingWorkflowContent ? (
                   <DownloadContentButton
                     taskTitle={task.title}
+                    taskId={task.id}
                     workflowId={marketingWorkflow.id}
                     contentWriter={marketingWorkflowContent.contentWriter}
                     imageCreator={marketingWorkflowContent.imageCreator}

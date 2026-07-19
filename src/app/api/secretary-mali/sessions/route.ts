@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
+import {
+  resolveAuthorizedTenantId,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 const SECRETARY_MALI_USER_ID = "secretary-mali-owner";
 const SECRETARY_MALI_CHANNEL = "secretary_mali";
@@ -35,18 +39,25 @@ function parsePositiveInteger(
 
 export async function GET(request: NextRequest) {
   try {
-    const tenantId = parsePositiveInteger(
+    const requestedTenantId = parsePositiveInteger(
       request.nextUrl.searchParams.get("tenantId"),
     );
 
-    if (tenantId === null) {
-      return NextResponse.json(
-        {
-          error: "Validation error",
-          message: "tenantId must be a positive integer",
-        },
-        { status: 400 },
+    let tenantId: number;
+
+    try {
+      const resolved = await resolveAuthorizedTenantId(
+        requestedTenantId,
       );
+      tenantId = resolved.tenantId;
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     const result = await db.query<SessionSummaryRow>(

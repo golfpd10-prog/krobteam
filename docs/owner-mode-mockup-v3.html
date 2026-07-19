@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Goblin AI — ตัวอย่างหน้า Owner Mode</title>
+<style>
+  :root{
+    --brand:#1f9d6b;
+    --brand-dark:#167a52;
+    --brand-soft:#e6f5ee;
+    --surface:#fcfcfb;
+    --plane:#f4f4f1;
+    --sidebar:#14161a;
+    --sidebar-soft:#8b8d94;
+    --ink:#0b0b0b;
+    --ink-2:#52514e;
+    --muted:#898781;
+    --border:rgba(11,11,11,0.10);
+    --grid:#e1e0d9;
+    --good:#0ca30c;
+    --good-bg:#e7f7e6;
+    --warning:#c98500;
+    --warning-bg:#fff4dd;
+    --serious:#c1552f;
+    --serious-bg:#fdeae1;
+    --critical:#d03b3b;
+    --critical-bg:#fbe7e7;
+    color-scheme: light;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+    background:var(--plane);
+    color:var(--ink);
+    display:flex;
+    min-height:100vh;
+  }
+
+  .mockup-banner{
+    position:fixed; top:0; left:0; right:0; z-index:80;
+    background:#14161a; color:#fff; font-size:12.5px;
+    padding:7px 16px; text-align:center; letter-spacing:.2px;
+  }
+  .mockup-banner b{color:#7fe0b4;}
+
+  .sidebar{
+    width:220px; flex-shrink:0; background:var(--sidebar); color:#fff;
+    padding:20px 14px; margin-top:32px; min-height:calc(100vh - 32px);
+    display:flex; flex-direction:column; gap:22px;
+  }
+  .brand{padding:0 8px;}
+  .brand .name{font-weight:700; font-size:17px;}
+  .brand .sub{font-size:11.5px; color:var(--sidebar-soft); margin-top:2px;}
+  .nav{display:flex; flex-direction:column; gap:2px;}
+  .nav button{
+    all:unset; cursor:pointer; display:flex; align-items:center; gap:10px;
+    padding:9px 10px; border-radius:8px; font-size:13.5px; color:#d7d8dc;
+  }
+  .nav button:hover{background:rgba(255,255,255,0.06);}
+  .nav button.active{background:var(--brand); color:#fff; font-weight:600;}
+  .nav .dot{width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.55;flex-shrink:0;}
+  .nav button.active .dot{opacity:1;}
+  .sidebar-foot{margin-top:auto; padding:10px 8px; font-size:11px; color:var(--sidebar-soft); border-top:1px solid rgba(255,255,255,0.08); padding-top:14px;}
+
+  .main{flex:1; margin-top:32px; display:flex; flex-direction:column; min-width:0;}
+  .topbar{
+    background:var(--surface); border-bottom:1px solid var(--border);
+    padding:16px 28px; display:flex; align-items:center; justify-content:space-between;
+  }
+  .topbar h1{font-size:19px; margin:0;}
+  .topbar p{margin:2px 0 0; font-size:12.5px; color:var(--ink-2);}
+  .who{display:flex; align-items:center; gap:10px;}
+  .who .shop{font-size:12.5px; color:var(--ink-2); text-align:right;}
+  .who .shop b{color:var(--ink); display:block; font-size:13px;}
+  .avatar{width:32px; height:32px; border-radius:50%; background:var(--brand); color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; transition:background .2s;}
+  .content{padding:24px 28px 90px; flex:1;}
+
+  .page{display:none;}
+  .page.active{display:block;}
+
+  .card{background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px 20px;}
+  .grid-4{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:20px;}
+  .grid-5{display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-bottom:16px;}
+  .grid-6{display:grid; grid-template-columns:repeat(6,1fr); gap:10px; margin-bottom:16px;}
+  .stat{padding:14px 16px;}
+  .stat .label{font-size:11.5px; color:var(--ink-2); margin-bottom:7px;}
+  .stat .value{font-size:23px; font-weight:700; line-height:1;}
+  .stat .value.warn{color:var(--warning);}
+  .stat .value.crit{color:var(--critical);}
+  .stat.clickable{cursor:pointer; transition:box-shadow .15s;}
+  .stat.clickable:hover{box-shadow:0 0 0 2px var(--brand-soft);}
+  .stat-row-head{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px;}
+  .stat-row-head .section-title{margin-bottom:0;}
+
+  .badge{display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px;}
+  .badge .dot{width:7px;height:7px;border-radius:50%;}
+  .badge.good{background:var(--good-bg); color:#0a7a0a;}
+  .badge.good .dot{background:var(--good);}
+  .badge.warning{background:var(--warning-bg); color:#8a6100;}
+  .badge.warning .dot{background:var(--warning);}
+  .badge.serious{background:var(--serious-bg); color:#943f22;}
+  .badge.serious .dot{background:var(--serious);}
+  .badge.critical{background:var(--critical-bg); color:#a02020;}
+  .badge.critical .dot{background:var(--critical);}
+  .badge.neutral{background:var(--plane); color:var(--ink-2);}
+  .badge.neutral .dot{background:var(--muted);}
+
+  .section-title{font-size:15px; font-weight:700; margin:0 0 12px;}
+  .section-sub{font-size:12.5px; color:var(--ink-2); margin:-8px 0 16px;}
+
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  th{text-align:left; font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; padding:0 10px 10px; border-bottom:1px solid var(--grid); font-weight:600;}
+  td{padding:12px 10px; border-bottom:1px solid var(--grid); vertical-align:middle;}
+  tr:last-child td{border-bottom:none;}
+  tr.row-click{cursor:pointer;}
+  tr.row-click:hover{background:var(--brand-soft);}
+  .muted{color:var(--muted); font-size:12px;}
+  .link-cell{color:var(--brand-dark); font-weight:600; cursor:pointer;}
+  .link-cell:hover{text-decoration:underline;}
+
+  .btn{all:unset; cursor:pointer; font-size:13px; font-weight:600; padding:8px 16px; border-radius:8px; text-align:center;}
+  .btn-primary{background:var(--brand); color:#fff;}
+  .btn-primary:hover{background:var(--brand-dark);}
+  .btn-outline{border:1px solid var(--border); color:var(--ink);}
+  .btn-outline:hover{background:var(--plane);}
+  .btn-danger{background:#fff; color:var(--critical); border:1px solid var(--critical-bg);}
+  .btn-danger:hover{background:var(--critical-bg);}
+  .btn-ghost{color:var(--brand); font-weight:600; padding:6px 10px;}
+  .btn-sm{padding:6px 12px; font-size:12px;}
+
+  .greet{margin-bottom:16px;}
+  .greet h2{margin:0 0 4px; font-size:20px;}
+  .greet p{margin:0; color:var(--ink-2); font-size:13px;}
+  .dash-row{display:grid; grid-template-columns:1.3fr 1fr; gap:16px; align-items:start;}
+  .cta-card{background:linear-gradient(135deg, var(--brand) 0%, #16815a 100%); color:#fff; border-radius:14px; padding:18px 20px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:16px;}
+  .cta-card h3{margin:0 0 4px; font-size:15px;}
+  .cta-card p{margin:0; font-size:12px; opacity:.9;}
+  .cta-card .btn{background:#fff; color:var(--brand-dark);}
+  .activity-item{display:flex; gap:12px; padding:11px 4px; border-bottom:1px solid var(--grid); border-radius:8px; cursor:pointer;}
+  .activity-item:hover{background:var(--brand-soft);}
+  .activity-item:last-child{border-bottom:none;}
+  .activity-item .icon{width:30px;height:30px;border-radius:9px;background:var(--brand-soft);color:var(--brand-dark);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;}
+  .activity-item .text{font-size:13px;}
+  .activity-item .time{font-size:11.5px; color:var(--muted); margin-top:2px;}
+  .section-link{font-size:12.5px; font-weight:600; color:var(--brand-dark); cursor:pointer;}
+
+  .emp-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;}
+  .emp-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:20px;}
+  .emp-card{background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; text-align:center; position:relative; overflow:hidden;}
+  .emp-avatar{width:56px; height:56px; border-radius:50%; margin:0 auto 10px; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:700; color:#fff;}
+  .emp-name{font-size:13.5px; font-weight:700;}
+  .emp-role{font-size:11.5px; color:var(--ink-2); margin-top:1px; margin-bottom:8px;}
+  .emp-status{display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; padding:3px 9px; border-radius:999px;}
+  .emp-status.idle{background:var(--good-bg); color:#0a7a0a;}
+  .emp-status.busy{background:var(--serious-bg); color:#943f22;}
+  .emp-status .pulse{width:6px;height:6px;border-radius:50%;background:currentColor;}
+  .emp-status.busy .pulse{animation:pulse 1s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
+  .emp-bubble{margin-top:10px; background:var(--plane); border:1px solid var(--border); border-radius:10px; padding:8px 10px; font-size:11.5px; color:var(--ink-2); text-align:left; min-height:36px; animation:fadeInUp .5s ease both;}
+  @keyframes fadeInUp{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);}}
+  .emp-card:nth-child(1) .emp-bubble{animation-delay:.1s;}
+  .emp-card:nth-child(2) .emp-bubble{animation-delay:.35s;}
+  .emp-card:nth-child(3) .emp-bubble{animation-delay:.6s;}
+  .emp-card:nth-child(4) .emp-bubble{animation-delay:.85s;}
+  .emp-demo-btn{font-size:11.5px; color:var(--brand-dark); font-weight:600; background:none; border:none; cursor:pointer; padding:0;}
+
+  .bestseller-row{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--grid);}
+  .bestseller-row:last-child{border-bottom:none;}
+  .bestseller-rank{width:20px; font-size:12.5px; font-weight:700; color:var(--muted);}
+  .bestseller-thumb{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;}
+  .bestseller-name{font-size:12.5px; font-weight:600; flex:1;}
+  .bestseller-sold{font-size:11.5px; color:var(--muted);}
+
+  .campaign{border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-bottom:12px;}
+  .campaign .top{display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;}
+  .campaign .t{font-size:14px; font-weight:700;}
+  .campaign .sub{font-size:12px; color:var(--ink-2); margin-top:2px;}
+  .progress-bar{height:7px; border-radius:99px; background:var(--grid); overflow:hidden; margin-top:10px;}
+  .progress-bar > div{height:100%; background:var(--brand); border-radius:99px;}
+  .progress-label{font-size:11.5px; color:var(--muted); margin-top:6px;}
+
+  .task-detail-layout{display:grid; grid-template-columns:1fr 340px; gap:16px; align-items:start;}
+  .back-link{display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--brand-dark); font-weight:600; margin-bottom:14px; cursor:pointer;}
+  .transcript{display:flex; flex-direction:column; gap:12px;}
+  .t-msg{max-width:80%; font-size:13.5px; line-height:1.55; padding:9px 13px; border-radius:12px;}
+  .t-msg.user{align-self:flex-end; background:var(--brand); color:#fff; border-bottom-right-radius:4px;}
+  .t-msg.ai{align-self:flex-start; background:var(--plane); border:1px solid var(--border); border-bottom-left-radius:4px;}
+  .t-msg .name{font-size:10.5px; font-weight:700; color:var(--brand-dark); margin-bottom:3px;}
+  .side-panel{background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; position:sticky; top:16px;}
+  .side-panel .lbl{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; margin-bottom:8px;}
+  .dl-row{display:flex; align-items:center; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--grid); font-size:12.5px;}
+  .dl-row:last-child{border-bottom:none;}
+  .approval-box{margin-top:16px; padding-top:16px; border-top:1px dashed var(--border);}
+  .approval-box .summary{font-size:12.5px; color:var(--ink-2); margin:8px 0 12px; line-height:1.5;}
+  .action-row{display:flex; gap:8px; margin-top:4px;}
+  .action-row .btn{flex:1;}
+  .revise-link{display:block; text-align:center; margin-top:10px; font-size:12.5px; color:var(--brand-dark); font-weight:600;}
+
+  .filter-chips{display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;}
+  .chip{all:unset; cursor:pointer; font-size:12.5px; font-weight:600; padding:7px 14px; border-radius:999px; border:1px solid var(--border); color:var(--ink-2);}
+  .chip.active{background:var(--brand); color:#fff; border-color:var(--brand);}
+
+  .toolbar{display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; align-items:center;}
+  .toolbar input[type=text]{flex:1; min-width:220px; border:1px solid var(--border); border-radius:9px; padding:9px 12px; font-size:12.5px; font-family:inherit;}
+  .toolbar select{border:1px solid var(--border); border-radius:9px; padding:9px 12px; font-size:12.5px; font-family:inherit; background:#fff;}
+  .chan-badge{font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; background:var(--brand-soft); color:var(--brand-dark);}
+
+  .simple-list{display:flex; flex-direction:column;}
+  .simple-row{display:flex; align-items:center; justify-content:space-between; padding:13px 4px; border-bottom:1px solid var(--grid); gap:10px;}
+  .simple-row:last-child{border-bottom:none;}
+  .simple-row .name{font-size:13.5px; font-weight:600;}
+  .simple-row .meta{font-size:11.5px; color:var(--muted); margin-top:2px; display:flex; gap:8px; align-items:center;}
+
+  .empty-note{font-size:12px; color:var(--muted); background:var(--plane); border:1px dashed var(--border); border-radius:10px; padding:12px 14px; margin-top:14px;}
+
+  .form-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px;}
+  .field{display:flex; flex-direction:column; gap:5px;}
+  .field.full{grid-column:1 / -1;}
+  .field label{font-size:12px; font-weight:600; color:var(--ink-2);}
+  .field input, .field textarea, .field select{border:1px solid var(--border); border-radius:9px; padding:9px 12px; font-size:13px; font-family:inherit;}
+  .logo-row{display:flex; gap:10px; align-items:center; margin-top:6px;}
+  .logo-swatch{width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; cursor:pointer; border:2px solid transparent; color:#fff;}
+  .logo-swatch.selected{border-color:var(--ink);}
+  .divider{border:none; border-top:1px solid var(--grid); margin:22px 0;}
+
+  .prod-thumb{width:38px; height:38px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:17px;}
+  .prod-tag{font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; background:var(--plane); color:var(--ink-2);}
+  .prod-detail-img{width:100%; height:220px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:48px; margin-bottom:16px;}
+
+  .chat-fab{position:fixed; right:24px; bottom:24px; z-index:70; width:56px; height:56px; border-radius:50%; background:var(--brand); color:#fff; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:700; cursor:pointer; box-shadow:0 6px 18px rgba(20,22,26,.25); border:none;}
+  .chat-fab .ping{position:absolute; top:2px; right:2px; width:12px; height:12px; border-radius:50%; background:var(--warning); border:2px solid var(--surface);}
+  .chat-drawer{position:fixed; top:32px; right:-420px; bottom:0; width:400px; max-width:92vw; background:var(--surface); border-left:1px solid var(--border); box-shadow:-8px 0 24px rgba(0,0,0,.08); z-index:75; display:flex; flex-direction:column; transition:right .28s ease;}
+  .chat-drawer.open{right:0;}
+  .chat-head{padding:14px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;}
+  .chat-head .av{width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;}
+  .chat-head b{font-size:14px;}
+  .chat-head span{display:block; font-size:11.5px; color:var(--good);}
+  .chat-close{all:unset; cursor:pointer; margin-left:auto; font-size:18px; color:var(--muted); padding:4px 8px;}
+  .chat-body{flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px;}
+  .msg{max-width:82%; font-size:13px; line-height:1.55; padding:9px 13px; border-radius:14px;}
+  .msg.user{align-self:flex-end; background:var(--brand); color:#fff; border-bottom-right-radius:4px;}
+  .msg.ai{align-self:flex-start; background:var(--plane); border:1px solid var(--border); border-bottom-left-radius:4px;}
+  .msg.ai .name{font-size:10.5px; font-weight:700; color:var(--brand-dark); margin-bottom:3px;}
+  .approve-card{align-self:flex-start; max-width:92%; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px;}
+  .approve-card .t{font-size:12.5px; font-weight:600; margin-bottom:2px;}
+  .approve-card .d{font-size:11.5px; color:var(--ink-2); margin-bottom:10px;}
+  .approve-card .row{display:flex; gap:8px;}
+  .approve-card .btn{padding:6px 12px; font-size:12px;}
+  .attach-thumb{width:190px; border-radius:10px; overflow:hidden; border:1px solid var(--border); align-self:flex-start;}
+  .attach-thumb .img{height:110px; background:linear-gradient(135deg, #ffe4c4 0%, #ffd39b 40%, #f2b06d 100%); display:flex; align-items:center; justify-content:center; font-size:22px; color:#a9631f;}
+  .attach-thumb .cap{padding:7px 9px; font-size:11px; color:var(--ink-2); background:var(--surface);}
+  .attach-video{width:200px; border-radius:10px; overflow:hidden; border:1px solid var(--border); align-self:flex-start;}
+  .attach-video .vid{height:112px; background:#1c1c1c; display:flex; align-items:center; justify-content:center;}
+  .attach-video .play{width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.92); display:flex; align-items:center; justify-content:center; color:#14161a; font-size:13px;}
+  .attach-video .cap{padding:7px 9px; font-size:11px; color:var(--ink-2); background:var(--surface);}
+  .download-chip{display:inline-flex; align-items:center; gap:8px; align-self:flex-start; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px 12px; font-size:12px; font-weight:600; color:var(--brand-dark);}
+  .chat-input{padding:12px 16px; border-top:1px solid var(--border); display:flex; gap:8px;}
+  .chat-input input{flex:1; border:1px solid var(--border); border-radius:10px; padding:9px 12px; font-size:12.5px; font-family:inherit;}
+  .chat-input input:focus{outline:2px solid var(--brand-soft);}
+  .chat-input .btn{padding:9px 14px; font-size:12.5px;}
+</style>
+</head>
+<body>
+
+<div class="mockup-banner">ตัวอย่างดีไซน์ (mockup) สำหรับ <b>Owner Mode</b> — เวอร์ชัน 3 (สลับลำดับการ์ดทีม AI + บทสนทนาพูดผ่านมะลิทั้งหมด) — ยังไม่ใช่ของจริง คลิกสำรวจได้เลย</div>
+
+<div class="sidebar">
+  <div class="brand">
+    <div class="name">Goblin AI</div>
+    <div class="sub">สำหรับเจ้าของร้าน</div>
+  </div>
+  <div class="nav">
+    <button class="active" data-page="dashboard" onclick="goPage('dashboard')"><span class="dot"></span> แดชบอร์ด</button>
+    <button data-page="activity" onclick="goPage('activity')"><span class="dot"></span> กิจกรรมทั้งหมด</button>
+    <button data-page="customers" onclick="goPage('customers')"><span class="dot"></span> ลูกค้า</button>
+    <button data-page="company" onclick="goPage('company')"><span class="dot"></span> ข้อมูลบริษัท</button>
+    <button data-page="products" onclick="goPage('products')"><span class="dot"></span> สินค้า</button>
+  </div>
+  <div class="sidebar-foot">ร้านกาแฟบ้านสวน<br>เข้าสู่ระบบในฐานะเจ้าของร้าน</div>
+</div>
+
+<div class="main">
+  <div class="topbar">
+    <div><h1 id="page-title">แดชบอร์ด</h1><p id="page-sub">ภาพรวมร้านของคุณวันนี้</p></div>
+    <div class="who">
+      <div class="shop"><b>ร้านกาแฟบ้านสวน</b>pongsin16@gmail.com</div>
+      <div class="avatar" id="brand-avatar">☕</div>
+    </div>
+  </div>
+
+  <div class="content">
+
+    <!-- ============ DASHBOARD ============ -->
+    <div class="page active" id="page-dashboard">
+      <div class="greet">
+        <h2>สวัสดีค่ะ 👋</h2>
+        <p>นี่คือสรุปงานของร้านกาแฟบ้านสวนวันนี้ — วันศุกร์ที่ 18 กรกฎาคม</p>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="emp-head">
+          <div class="section-title" style="margin-bottom:2px;">ทีมงาน AI ของคุณ</div>
+          <button class="emp-demo-btn" onclick="demoAssignTask()">🎬 ลองสั่งงานขนมหวานดูสิ</button>
+        </div>
+        <div class="section-sub">พนักงาน AI ที่ดูแลร้านของคุณอยู่ตอนนี้ — ทักทายคุณทุกครั้งที่เข้าระบบ</div>
+        <div class="emp-grid" id="emp-grid"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="stat-row-head">
+          <div class="section-title">รายงานสรุปผลงานเดือนนี้</div>
+          <span class="muted">1–18 ก.ค. 2569</span>
+        </div>
+        <div class="grid-5" style="margin-bottom:0;">
+          <div class="stat"><div class="label">ภาพที่ทำ</div><div class="value">27 ภาพ</div></div>
+          <div class="stat"><div class="label">วิดีโอที่ทำ</div><div class="value">5 คลิป</div></div>
+          <div class="stat"><div class="label">ลูกค้าใหม่</div><div class="value">8 คน</div></div>
+          <div class="stat"><div class="label">ลูกค้าเก่า</div><div class="value">34 คน</div></div>
+          <div class="stat"><div class="label">ยอดขาย (โดยประมาณ)</div><div class="value">฿42,300</div></div>
+        </div>
+        <div class="empty-note" style="margin-top:14px;">ตัวเลขยอดขายและลูกค้าเป็นข้อมูลตัวอย่าง — จะแม่นยำจริงเมื่อเชื่อมต่อระบบขาย/ช่องทางขายตามที่คุยกันไว้ในหน้าลูกค้า</div>
+      </div>
+
+      <div class="grid-4" id="status-stat-row"></div>
+
+      <div class="dash-row">
+        <div class="card">
+          <div class="stat-row-head">
+            <div class="section-title">กิจกรรมล่าสุด</div>
+            <span class="section-link" onclick="goPage('activity')">ดูทั้งหมด →</span>
+          </div>
+          <div id="activity-list"></div>
+        </div>
+
+        <div>
+          <div class="cta-card">
+            <div><h3>คุยกับมะลิ</h3><p>สั่งงานใหม่หรือถามความคืบหน้าได้เลย</p></div>
+            <button class="btn" onclick="toggleChat(true)">เปิดแชท</button>
+          </div>
+          <div class="card">
+            <div class="stat-row-head">
+              <div class="section-title">5 อันดับสินค้าขายดี</div>
+              <span class="section-link" onclick="goPage('products')">ดูทั้งหมด →</span>
+            </div>
+            <div id="bestseller-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ ACTIVITY (formerly Tasks) ============ -->
+    <div class="page" id="page-activity">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+          <div>
+            <div class="section-title" style="margin-bottom:2px;">กิจกรรมทั้งหมด</div>
+            <div class="muted">คลิกแต่ละงานเพื่อดูบทสนทนาและไฟล์ที่ดาวน์โหลดได้</div>
+          </div>
+          <button class="btn btn-primary">+ สั่งงานใหม่</button>
+        </div>
+        <div class="filter-chips" style="margin-top:16px;" id="team-filter"></div>
+        <table>
+          <thead><tr><th>ชื่องาน</th><th>ทีมที่รับผิดชอบ</th><th>สถานะ</th><th>วันที่สร้าง</th></tr></thead>
+          <tbody id="tasks-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ============ TASK DETAIL ============ -->
+    <div class="page" id="page-taskdetail">
+      <div class="back-link" onclick="goPage(lastListPage)">← กลับไปหน้าก่อนหน้า</div>
+      <div class="task-detail-layout">
+        <div class="card">
+          <div class="section-title" id="td-title" style="margin-bottom:4px;"></div>
+          <div class="section-sub" id="td-sub" style="margin-top:0;"></div>
+          <div class="transcript" id="td-transcript"></div>
+        </div>
+        <div class="side-panel" id="td-side"></div>
+      </div>
+    </div>
+
+    <!-- ============ CUSTOMERS ============ -->
+    <div class="page" id="page-customers">
+      <div class="card">
+        <div class="section-title">ลูกค้าของร้าน</div>
+        <div class="section-sub">ข้อมูลลูกค้าประจำที่ร้านบันทึกไว้กับมะลิ</div>
+        <div class="toolbar">
+          <input type="text" placeholder="ค้นหารหัสลูกค้า ชื่อ อีเมล หรือเบอร์โทร...">
+          <select><option>ทุกช่องทาง</option><option>หน้าร้าน</option><option>LINE OA</option><option>Shopee</option><option>Facebook</option></select>
+          <button class="btn btn-outline btn-sm">⇩ Export ข้อมูล</button>
+          <button class="btn btn-primary btn-sm">+ เพิ่มลูกค้าด้วยตนเอง</button>
+        </div>
+        <div class="simple-list">
+          <div class="simple-row"><div><div class="name">คุณสมชาย ใจดี</div><div class="meta"><span>รหัส CUS-0091</span><span class="chan-badge">หน้าร้าน</span><span>สมาชิกตั้งแต่ มี.ค. 2569</span></div></div><button class="btn btn-ghost">ดูรายละเอียด</button></div>
+          <div class="simple-row"><div><div class="name">คุณพิมพ์ชนก รักกาแฟ</div><div class="meta"><span>รหัส CUS-0104</span><span class="chan-badge">LINE OA</span><span>สั่งผ่านเดลิเวอรี่</span></div></div><button class="btn btn-ghost">ดูรายละเอียด</button></div>
+          <div class="simple-row"><div><div class="name">ร้านเบเกอรี่ข้างบ้าน (คู่ค้า)</div><div class="meta"><span>รหัส CUS-0037</span><span class="chan-badge">หน้าร้าน</span><span>สั่งเมล็ดกาแฟทุกเดือน</span></div></div><button class="btn btn-ghost">ดูรายละเอียด</button></div>
+        </div>
+        <div class="empty-note">แผนในอนาคต: เมื่อเชื่อมต่อช่องทางขายอื่น (เช่น LINE OA, Shopee) ระบบจะดึงข้อมูลลูกค้าเข้ามาอัตโนมัติทุกครั้งที่มีคำสั่งซื้อ ตอนนี้เพิ่มได้เฉพาะแบบ manual ก่อน</div>
+      </div>
+    </div>
+
+    <!-- ============ COMPANY INFO ============ -->
+    <div class="page" id="page-company">
+      <div class="card">
+        <div class="section-title">ข้อมูลบริษัท</div>
+        <div class="section-sub">ข้อมูลนี้มะลิจะใช้อ้างอิงเวลาทำงานให้ร้านของคุณ และใช้แสดงในระบบ</div>
+        <div class="field">
+          <label>โลโก้บริษัท</label>
+          <div class="logo-row" id="logo-row"></div>
+          <div class="muted" style="margin-top:2px;">เปลี่ยนโลโก้ตรงนี้แล้วมุมขวาบนของทุกหน้าจะเปลี่ยนตามทันที ลองคลิกดูได้เลย</div>
+        </div>
+        <div class="form-grid">
+          <div class="field"><label>ชื่อบริษัท / ชื่อร้าน</label><input type="text" value="ร้านกาแฟบ้านสวน"></div>
+          <div class="field"><label>เบอร์โทรติดต่อ</label><input type="text" value="081-234-5678"></div>
+          <div class="field"><label>อีเมล</label><input type="text" value="baansuan.coffee@gmail.com"></div>
+          <div class="field"><label>เลขประจำตัวผู้เสียภาษี</label><input type="text" value="1-2345-67890-12-3"></div>
+          <div class="field full"><label>ที่อยู่</label><input type="text" value="99/9 ถ.นิมมานเหมินท์ ต.สุเทพ อ.เมือง จ.เชียงใหม่ 50200"></div>
+        </div>
+        <div style="margin-top:16px;"><button class="btn btn-primary">บันทึกข้อมูล</button></div>
+        <hr class="divider">
+        <div class="empty-note">ข้อมูลสินค้า เมนู ราคา และโปรโมชั่น ย้ายไปอยู่ที่หน้า <b onclick="goPage('products')" style="cursor:pointer; color:var(--brand-dark);">"สินค้า"</b> แยกต่างหากแล้ว →</div>
+      </div>
+    </div>
+
+    <!-- ============ PRODUCTS ============ -->
+    <div class="page" id="page-products">
+      <div class="grid-6" id="products-stat-row"></div>
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div>
+            <div class="section-title" style="margin-bottom:2px;">สินค้า / เมนู</div>
+            <div class="muted">คลิกชื่อสินค้าเพื่อดูรายละเอียดและแก้ไข</div>
+          </div>
+          <button class="btn btn-primary">+ เพิ่มสินค้า</button>
+        </div>
+        <table>
+          <thead><tr><th></th><th>ชื่อสินค้า</th><th>SKU</th><th>หมวดหมู่</th><th>ราคา</th><th>สถานะ</th></tr></thead>
+          <tbody id="products-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ============ PRODUCT DETAIL ============ -->
+    <div class="page" id="page-productdetail">
+      <div class="back-link" onclick="goPage('products')">← กลับไปหน้าสินค้า</div>
+      <div class="task-detail-layout">
+        <div class="card">
+          <div class="prod-detail-img" id="pd-img"></div>
+          <div class="section-title" id="pd-name" style="margin-bottom:4px;"></div>
+          <div class="section-sub" id="pd-sub" style="margin-top:0;"></div>
+          <div class="field full"><label>รายละเอียดสินค้า</label><textarea rows="4" id="pd-desc"></textarea></div>
+        </div>
+        <div class="side-panel">
+          <div class="lbl">แก้ไขข้อมูลสินค้า</div>
+          <div class="field" style="margin-bottom:10px;"><label>ราคา (บาท)</label><input type="text" id="pd-price"></div>
+          <div class="field" style="margin-bottom:10px;"><label>จำนวนคงเหลือในสต็อก</label><input type="text" id="pd-stock"></div>
+          <div class="field" style="margin-bottom:14px;">
+            <label>สถานะ</label>
+            <select id="pd-status">
+              <option value="good">พร้อมขาย</option>
+              <option value="neutral">ปิดการขาย</option>
+              <option value="warning">ใกล้หมด</option>
+              <option value="critical">หมด</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" style="width:100%;">บันทึกการแก้ไข</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ============ FLOATING MALI CHAT WIDGET ============ -->
+<button class="chat-fab" onclick="toggleChat()" id="chat-fab">ม<span class="ping"></span></button>
+<div class="chat-drawer" id="chat-drawer">
+  <div class="chat-head">
+    <div class="av">ม</div>
+    <div><b>มะลิ — เลขาฯ AI ของร้าน</b><span>● พร้อมทำงาน</span></div>
+    <button class="chat-close" onclick="toggleChat(false)">✕</button>
+  </div>
+  <div class="chat-body">
+    <div class="msg user">ช่วยทำคอนเทนต์โปรโมชั่นร้านกาแฟ 3 ชิ้นหน่อยค่ะ</div>
+    <div class="msg ai"><div class="name">มะลิ</div>รับทราบค่ะ กำลังส่งต่อให้ทีมคอนเทนต์ทำให้ ระหว่างนี้รอสักครู่นะคะ 🙏</div>
+    <div class="approve-card">
+      <div class="t">มะลิทำคอนเทนต์เสร็จแล้ว 3 ชิ้น</div>
+      <div class="d">พร้อมให้คุณตรวจสอบก่อนนำไปใช้งาน</div>
+      <div class="row"><button class="btn btn-primary">อนุมัติ</button><button class="btn btn-outline">ขอแก้ไข</button></div>
+    </div>
+    <div class="msg ai" style="max-width:75%;"><div class="name">มะลิ</div>ไฟล์สำหรับคอนเทนต์ 3 ชิ้นนะคะ</div>
+    <div class="download-chip">⬇ ดาวน์โหลดไฟล์คอนเทนต์ (3 ไฟล์)</div>
+    <div class="msg ai" style="max-width:75%;"><div class="name">มะลิ</div>ตัวอย่างภาพโปสเตอร์ที่ทำเสร็จแล้วค่ะ 😊</div>
+    <div class="attach-thumb"><div class="img">🖼️</div><div class="cap">โปสเตอร์โปรโมชั่น_1.jpg</div></div>
+    <div class="attach-video"><div class="vid"><div class="play">▶</div></div><div class="cap">คลิปโปรโมท_ร้านกาแฟ.mp4 · 0:15</div></div>
+    <div class="msg user">สวยมากเลย ขอบคุณนะ</div>
+    <div class="msg ai"><div class="name">มะลิ</div>ยินดีค่ะ มีอะไรให้มะลิช่วยเพิ่มเติมบอกได้เลยนะคะ 🌿</div>
+  </div>
+  <div class="chat-input"><input type="text" placeholder="พิมพ์ข้อความถึงมะลิ..."><button class="btn btn-primary">ส่ง</button></div>
+</div>
+
+<script>
+  /* ---------------- data ---------------- */
+  const employees = [
+    {key:'mali', name:'มะลิ', role:'เลขานุการ AI', color:'#1f9d6b', greet:'สวัสดีค่ะบอส วันนี้มีอะไรให้มะลิช่วยไหมคะ 🌿'},
+    {key:'kw',   name:'ขนมหวาน', role:'ทีมคอนเทนต์', color:'#e0812f', greet:'หวัดดีค่า บอส! วันนี้จะให้ขนมหวานปั้นคอนเทนต์อะไรดีคะ 🍰'},
+    {key:'nua',  name:'เหนือ', role:'ทีมการตลาด', color:'#2a78d6', greet:'ว่าไงบอส พร้อมลุยแคมเปญการตลาดเลยครับ 💪'},
+    {key:'ploy', name:'พลอย', role:'ตรวจสอบคุณภาพ (QA)', color:'#9085e9', greet:'สวัสดีค่ะ พลอยพร้อมตรวจสอบความเรียบร้อยของทุกงานก่อนส่งถึงคุณค่ะ ✅'},
+  ];
+  const empByKey = k => employees.find(e=>e.key===k);
+
+  const tasks = [
+    {id:0, title:'ทำคอนเทนต์ 3 ชิ้นสำหรับสบู่อาบน้ำหมา', team:'kw', status:'good', statusLabel:'เสร็จแล้ว', created:'18 ก.ค. 13:12', pending:false,
+      transcript:[{who:'user', text:'ช่วยทำ content 1 ชิ้นสำหรับสบู่อาบน้ำหมาหน่อย'},{who:'mali', text:'รับทราบค่ะ มะลิส่งต่อให้ทีมคอนเทนต์ (ขนมหวาน) ทำให้นะคะ'},{who:'mali', text:'ขนมหวานทำเสร็จแล้วค่ะ ไฟล์อยู่ด้านขวานะคะ'}],
+      downloads:['สบู่อาบน้ำหมา_1.jpg']},
+    {id:1, title:'ทำโปสเตอร์โปรโมชั่นเดือนนี้', team:'nua', status:'warning', statusLabel:'รอตรวจสอบ', created:'18 ก.ค. 13:08', pending:true,
+      approvalSummary:'ออกแบบโปสเตอร์ 2 แบบสำหรับติดหน้าร้านและใช้โพสต์บนโซเชียล ใช้โทนสีตามร้านที่เคยให้ไว้ พร้อมให้ตรวจสอบก่อนนำไปใช้',
+      transcript:[{who:'user', text:'ขอโปสเตอร์โปรโมชั่นเดือนนี้ 2 แบบ'},{who:'mali', text:'รับทราบค่ะ มะลิส่งให้ทีมการตลาด (เหนือ) ออกแบบให้เลยนะคะ'},{who:'mali', text:'เหนือออกแบบเสร็จแล้วค่ะ รอบอสตรวจสอบก่อนนะคะ'}],
+      downloads:['โปสเตอร์_แบบ1.jpg','โปสเตอร์_แบบ2.jpg']},
+    {id:2, title:'ทำคอนเทนต์ร้านกาแฟ 7 วัน ให้ครบ 5 ชิ้น', team:'kw', status:'warning', statusLabel:'รอตรวจสอบ', created:'18 ก.ค. 01:15', pending:true,
+      approvalSummary:'ทำคอนเทนต์โปรโมชั่นต่อเนื่อง 7 วันให้ครบ 5 ชิ้นตามที่ขอเพิ่มเติมแล้ว พร้อมให้ตรวจสอบก่อนนำไปโพสต์',
+      transcript:[{who:'user', text:'ขอ content เพิ่มอีก 2 ชิ้นสำหรับร้านกาแฟ ให้ครบ 5 ชิ้นตามที่ตั้งใจไว้'},{who:'mali', text:'รับทราบค่ะ มะลิให้ทีมคอนเทนต์ (ขนมหวาน) ทำเพิ่มให้ครบ 5 ชิ้นเลยนะคะ'},{who:'mali', text:'ขนมหวานทำครบ 5 ชิ้นแล้วค่ะ รอบอสตรวจสอบนะคะ'}],
+      downloads:['ร้านกาแฟ_1.jpg','ร้านกาแฟ_2.jpg','ร้านกาแฟ_3.jpg','ร้านกาแฟ_4.jpg','ร้านกาแฟ_5.jpg']},
+    {id:3, title:'ทำคอนเทนต์ 3 ชิ้นสำหรับชาเขียวมัทฉะ', team:'kw', status:'good', statusLabel:'เสร็จแล้ว', created:'18 ก.ค. 00:42', pending:false,
+      transcript:[{who:'user', text:'ช่วยทำ content 3 ชิ้นสำหรับชาเขียวมัทฉะ'},{who:'mali', text:'รับทราบค่ะ มะลิให้ทีมคอนเทนต์ (ขนมหวาน) ทำให้เลยนะคะ'},{who:'mali', text:'ขนมหวานส่งครบ 3 ชิ้นแล้วค่ะ'}],
+      downloads:['มัทฉะ_1.jpg','มัทฉะ_2.jpg','มัทฉะ_3.jpg']},
+    {id:4, title:'มะลิทำคอนเทนต์เกี่ยวกับอาหารแมว 7 ชิ้น', team:'mali', status:'warningOpen', statusLabel:'รอเริ่ม', created:'17 ก.ค. 23:31', pending:false,
+      transcript:[{who:'user', text:'มะลิ ทำ content เกี่ยวกับอาหารแมว ให้ 7 content'}], downloads:[]},
+    {id:5, title:'ทำคอนเทนต์โปรโมชั่นวันแม่', team:'nua', status:'critical', statusLabel:'ถูกปฏิเสธ', created:'15 ก.ค. 10:02', pending:false,
+      transcript:[{who:'user', text:'ทำคอนเทนต์โปรโมชั่นวันแม่หน่อย'},{who:'mali', text:'ทีมการตลาด (เหนือ) ทำเสร็จแล้วค่ะ ส่งให้ตรวจสอบนะคะ'},{who:'user', text:'ธีมสีไม่ตรงกับร้านเลย ขอแก้ใหม่ทั้งชุดนะ'},{who:'mali', text:'รับทราบค่ะ มะลิแจ้งเหนือให้ทำใหม่ให้เลยนะคะบอส'}],
+      downloads:[]},
+  ];
+
+  const activity = [
+    {icon:'✓', text:'อนุมัติงาน "ทำคอนเทนต์ 3 ชิ้นสำหรับสบู่อาบน้ำหมา" เรียบร้อยแล้ว', time:'เมื่อวาน 13:12', taskId:0},
+    {icon:'📝', text:'งานใหม่: ทำโปสเตอร์โปรโมชั่นเดือนนี้ — กำลังดำเนินการโดยเหนือ', time:'วันนี้ 13:08', taskId:1},
+    {icon:'⏳', text:'มีคำขออนุมัติใหม่รอคุณตรวจสอบ — คอนเทนต์ร้านกาแฟ 7 วัน ให้ครบ 5 ชิ้น', time:'วันนี้ 01:15', taskId:2},
+    {icon:'✓', text:'ขนมหวานส่งคอนเทนต์ชาเขียวมัทฉะให้แล้ว 3 ชิ้น', time:'เมื่อวาน 00:42', taskId:3},
+  ];
+
+  const products = [
+    {sku:'CF-001', name:'ลาเต้เย็น', category:'เครื่องดื่มกาแฟ', price:65, status:'good', stock:120, sold:184, emoji:'🥤', color:'#e6d3b3',
+      desc:'กาแฟลาเต้เสิร์ฟเย็น ใช้เมล็ดกาแฟคั่วเข้มของร้าน ปรับหวานได้'},
+    {sku:'CF-002', name:'อเมริกาโน่ร้อน', category:'เครื่องดื่มกาแฟ', price:55, status:'good', stock:120, sold:151, emoji:'☕', color:'#d9c2a0',
+      desc:'อเมริกาโน่ร้อน เข้มข้น หอมกลิ่นเมล็ดกาแฟคั่วสด'},
+    {sku:'TE-011', name:'ชาเขียวมัทฉะลาเต้', category:'เครื่องดื่มชา', price:70, status:'good', stock:40, sold:139, emoji:'🍵', color:'#c9dfb0',
+      desc:'มัทฉะแท้จากญี่ปุ่น ผสมนมสด หอมมันกำลังดี'},
+    {sku:'BK-004', name:'ครัวซองต์เนยสด', category:'เบเกอรี่', price:45, status:'warning', stock:6, sold:97, emoji:'🥐', color:'#f0d9a8',
+      desc:'ครัวซองต์เนยสด อบใหม่ทุกเช้า กรอบนอกนุ่มใน'},
+    {sku:'CF-003', name:'โมคค่าเย็น', category:'เครื่องดื่มกาแฟ', price:75, status:'good', stock:80, sold:88, emoji:'🥤', color:'#c9a27a',
+      desc:'กาแฟผสมช็อกโกแลต ท็อปวิปครีม หวานมันกลมกล่อม'},
+    {sku:'BK-009', name:'บราวนี่ช็อกโกแลต', category:'เบเกอรี่', price:55, status:'critical', stock:0, sold:12, emoji:'🍫', color:'#8b5a3c',
+      desc:'บราวนี่เนื้อแน่น ช็อกโกแลตเข้มข้น (ของหมดชั่วคราว)'},
+  ];
+  const statusMeta = {good:{label:'พร้อมขาย', badge:'good'}, neutral:{label:'ปิดการขาย', badge:'neutral'}, warning:{label:'ใกล้หมด', badge:'warning'}, critical:{label:'หมด', badge:'critical'}};
+
+  const logos = [{emoji:'☕', color:'#1f9d6b'}, {emoji:'🌿', color:'#2a78d6'}, {emoji:'🐾', color:'#e0812f'}, {emoji:'🍰', color:'#9085e9'}];
+
+  /* ---------------- render: report + status row ---------------- */
+  function renderStatusRow(){
+    const pending = tasks.filter(t=>t.pending).length;
+    const inProgress = tasks.filter(t=>t.statusLabel==='รอตรวจสอบ' || t.statusLabel==='รอเริ่ม').length;
+    const done = tasks.filter(t=>t.status==='good').length;
+    const rejected = tasks.filter(t=>t.status==='critical').length;
+    document.getElementById('status-stat-row').innerHTML = `
+      <div class="card stat clickable" onclick="goPage('activity')"><div class="label">รอคุณตัดสินใจ</div><div class="value warn">${pending}</div></div>
+      <div class="card stat clickable" onclick="goPage('activity')"><div class="label">กำลังดำเนินการ</div><div class="value">${inProgress}</div></div>
+      <div class="card stat clickable" onclick="goPage('activity')"><div class="label">เสร็จแล้วเดือนนี้</div><div class="value">${done}</div></div>
+      <div class="card stat clickable" onclick="goPage('activity')"><div class="label">ถูกปฏิเสธ/ยกเลิก</div><div class="value crit">${rejected}</div></div>
+    `;
+  }
+
+  /* ---------------- render: employees ---------------- */
+  function renderEmployees(){
+    document.getElementById('emp-grid').innerHTML = employees.map(e => `
+      <div class="emp-card" id="emp-${e.key}">
+        <div class="emp-avatar" style="background:${e.color};">${e.name[0]}</div>
+        <div class="emp-name">${e.name}</div>
+        <div class="emp-role">${e.role}</div>
+        <span class="emp-status idle" id="status-${e.key}"><span class="pulse"></span>พร้อมทำงาน</span>
+        <div class="emp-bubble" id="bubble-${e.key}">${e.greet}</div>
+      </div>
+    `).join('');
+  }
+  function demoAssignTask(){
+    const key = 'kw';
+    document.getElementById('status-'+key).className = 'emp-status busy';
+    document.getElementById('status-'+key).innerHTML = '<span class="pulse"></span>กำลังทำงาน';
+    document.getElementById('bubble-'+key).textContent = 'รับทราบค่ะ กำลังทำให้เลยนะคะ! ⏳';
+    setTimeout(()=>{ document.getElementById('bubble-'+key).textContent = 'เสร็จแล้วค่ะ ส่งให้ตรวจสอบในแชทนะคะ ✅'; }, 2200);
+    setTimeout(()=>{ document.getElementById('status-'+key).className = 'emp-status idle'; document.getElementById('status-'+key).innerHTML = '<span class="pulse"></span>พร้อมทำงาน'; }, 4200);
+    setTimeout(()=>{ document.getElementById('bubble-'+key).textContent = empByKey(key).greet; }, 6800);
+  }
+
+  /* ---------------- render: activity & bestsellers ---------------- */
+  function renderActivity(){
+    document.getElementById('activity-list').innerHTML = activity.map(a => `
+      <div class="activity-item" onclick="openTask(${a.taskId}, 'dashboard')">
+        <div class="icon">${a.icon}</div>
+        <div><div class="text">${a.text}</div><div class="time">${a.time}</div></div>
+      </div>
+    `).join('');
+  }
+  function renderBestsellers(){
+    const top5 = [...products].sort((a,b)=>b.sold-a.sold).slice(0,5);
+    document.getElementById('bestseller-list').innerHTML = top5.map((p,i) => `
+      <div class="bestseller-row">
+        <div class="bestseller-rank">#${i+1}</div>
+        <div class="bestseller-thumb" style="background:${p.color};">${p.emoji}</div>
+        <div class="bestseller-name">${p.name}</div>
+        <div class="bestseller-sold">${p.sold} ชิ้น</div>
+      </div>
+    `).join('');
+  }
+
+  /* ---------------- render: activity table + team filter ---------------- */
+  let teamFilter = 'all';
+  function renderTeamFilter(){
+    const teams = [{key:'all', name:'ทั้งหมด'}, ...employees];
+    document.getElementById('team-filter').innerHTML = teams.map(t => `
+      <button class="chip ${teamFilter===t.key?'active':''}" onclick="setTeamFilter('${t.key}')">${t.name}</button>
+    `).join('');
+  }
+  function setTeamFilter(key){ teamFilter = key; renderTeamFilter(); renderTasks(); }
+  function renderTasks(){
+    const rows = tasks.filter(t => teamFilter==='all' || t.team===teamFilter);
+    document.getElementById('tasks-table-body').innerHTML = rows.map(t => `
+      <tr class="row-click" onclick="openTask(${t.id}, 'activity')">
+        <td>${t.title}</td>
+        <td>${empByKey(t.team).name}</td>
+        <td><span class="badge ${t.status.replace('warningOpen','warning')}"><span class="dot"></span>${t.statusLabel}</span></td>
+        <td>${t.created}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="4" class="muted">ไม่มีงานของทีมนี้</td></tr>';
+  }
+
+  /* ---------------- task detail ---------------- */
+  let lastListPage = 'dashboard';
+  function openTask(id, fromPage){
+    lastListPage = fromPage;
+    const t = tasks.find(x=>x.id===id);
+    const emp = empByKey(t.team);
+    document.getElementById('td-title').textContent = t.title;
+    document.getElementById('td-sub').textContent = 'ดูแลโดย ' + emp.name + ' (' + emp.role + ') · สร้างเมื่อ ' + t.created;
+    document.getElementById('td-transcript').innerHTML = t.transcript.map(m => {
+      if(m.who === 'user'){ return `<div class="t-msg user">${m.text}</div>`; }
+      const e = empByKey(m.who);
+      return `<div class="t-msg ai"><div class="name">${e.name}</div>${m.text}</div>`;
+    }).join('') || '<div class="muted">ยังไม่มีบทสนทนาในงานนี้</div>';
+
+    let side = `<div class="lbl">ไฟล์ที่ดาวน์โหลดได้</div>`;
+    side += t.downloads.length ? t.downloads.map(d => `<div class="dl-row"><span>📎 ${d}</span><span class="btn btn-ghost btn-sm">⬇</span></div>`).join('') : `<div class="muted">ยังไม่มีไฟล์สำหรับงานนี้</div>`;
+    if(t.pending){
+      side += `<div class="approval-box">
+        <div class="lbl">รอการตัดสินใจของคุณ</div>
+        <div class="summary">${t.approvalSummary}</div>
+        <div class="action-row"><button class="btn btn-primary">อนุมัติ</button><button class="btn btn-danger">ปฏิเสธ</button></div>
+        <a class="revise-link" href="#">ขอแก้ไขเป็นรายชิ้น →</a>
+      </div>`;
+    }
+    document.getElementById('td-side').innerHTML = side;
+    goPage('taskdetail');
+  }
+
+  /* ---------------- products ---------------- */
+  function renderProductsStatRow(){
+    const total = products.length;
+    const cats = new Set(products.map(p=>p.category)).size;
+    const onSale = products.filter(p=>p.status==='good').length;
+    const offSale = products.filter(p=>p.status==='neutral').length;
+    const low = products.filter(p=>p.status==='warning').length;
+    const out = products.filter(p=>p.status==='critical').length;
+    document.getElementById('products-stat-row').innerHTML = `
+      <div class="card stat"><div class="label">สินค้าทั้งหมด</div><div class="value">${total}</div></div>
+      <div class="card stat"><div class="label">หมวดหมู่</div><div class="value">${cats}</div></div>
+      <div class="card stat"><div class="label">พร้อมขาย</div><div class="value">${onSale}</div></div>
+      <div class="card stat"><div class="label">ปิดการขาย</div><div class="value">${offSale}</div></div>
+      <div class="card stat"><div class="label">ใกล้หมด</div><div class="value warn">${low}</div></div>
+      <div class="card stat"><div class="label">หมด</div><div class="value crit">${out}</div></div>
+    `;
+  }
+  function renderProductsTable(){
+    document.getElementById('products-table-body').innerHTML = products.map((p,i) => `
+      <tr>
+        <td><div class="prod-thumb" style="background:${p.color};">${p.emoji}</div></td>
+        <td class="link-cell" onclick="openProduct(${i})">${p.name}</td>
+        <td class="muted">${p.sku}</td>
+        <td><span class="prod-tag">${p.category}</span></td>
+        <td>${p.price} บาท</td>
+        <td><span class="badge ${statusMeta[p.status].badge}"><span class="dot"></span>${statusMeta[p.status].label}</span></td>
+      </tr>
+    `).join('');
+  }
+  function openProduct(i){
+    const p = products[i];
+    document.getElementById('pd-img').style.background = p.color;
+    document.getElementById('pd-img').textContent = p.emoji;
+    document.getElementById('pd-name').textContent = p.name;
+    document.getElementById('pd-sub').textContent = 'SKU: ' + p.sku + ' · หมวดหมู่: ' + p.category;
+    document.getElementById('pd-desc').value = p.desc;
+    document.getElementById('pd-price').value = p.price;
+    document.getElementById('pd-stock').value = p.stock;
+    document.getElementById('pd-status').value = p.status;
+    goPage('productdetail');
+  }
+
+  /* ---------------- logo / company ---------------- */
+  let logoIndex = 0;
+  function renderLogos(){
+    document.getElementById('logo-row').innerHTML = logos.map((l,i) => `
+      <div class="logo-swatch ${i===logoIndex?'selected':''}" style="background:${l.color};" onclick="selectLogo(${i})">${l.emoji}</div>
+    `).join('');
+  }
+  function selectLogo(i){
+    logoIndex = i;
+    document.getElementById('brand-avatar').style.background = logos[i].color;
+    document.getElementById('brand-avatar').textContent = logos[i].emoji;
+    renderLogos();
+  }
+
+  /* ---------------- page nav ---------------- */
+  const titles = {
+    dashboard: ["แดชบอร์ด", "ภาพรวมร้านของคุณวันนี้"],
+    activity: ["กิจกรรมทั้งหมด", "งานทั้งหมดที่มะลิและทีมกำลังดูแลให้"],
+    taskdetail: ["รายละเอียดงาน", "บทสนทนาและไฟล์ที่เกี่ยวข้อง"],
+    customers: ["ลูกค้า", "ข้อมูลลูกค้าของร้านคุณ"],
+    company: ["ข้อมูลบริษัท", "ข้อมูลร้านที่มะลิใช้อ้างอิงตอนทำงาน"],
+    products: ["สินค้า", "ข้อมูลสินค้า เมนู ราคา และโปรโมชั่น"],
+    productdetail: ["รายละเอียดสินค้า", "ดูและแก้ไขข้อมูลสินค้า"],
+  };
+  function goPage(page){
+    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+    document.getElementById('page-'+page).classList.add('active');
+    document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active', b.dataset.page===page));
+    document.getElementById('page-title').textContent = titles[page][0];
+    document.getElementById('page-sub').textContent = titles[page][1];
+    window.scrollTo(0,0);
+  }
+
+  function toggleChat(forceOpen){
+    const d = document.getElementById('chat-drawer');
+    if(forceOpen === true){ d.classList.add('open'); }
+    else if(forceOpen === false){ d.classList.remove('open'); }
+    else { d.classList.toggle('open'); }
+  }
+
+  /* ---------------- init ---------------- */
+  renderStatusRow();
+  renderEmployees();
+  renderActivity();
+  renderBestsellers();
+  renderTeamFilter();
+  renderTasks();
+  renderProductsStatRow();
+  renderProductsTable();
+  renderLogos();
+</script>
+
+</body>
+</html>

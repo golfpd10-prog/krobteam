@@ -8,19 +8,35 @@ import TaskStatusBadge, {
   type TaskStatus,
 } from "@/components/tasks/TaskStatusBadge";
 import type { WorkflowApproval } from "@/lib/approvals";
+import type { ChatAttachment } from "@/lib/chat-attachments";
+import type { StoredContentItem } from "@/lib/content-items-store";
 
 const POLL_INTERVAL_MS = 4000;
+const MAX_POLL_BACKOFF_MS = 30000;
 const TERMINAL_STATUSES: TaskStatus[] = ["done", "cancelled"];
+
+export type ChatAppendedMessage = {
+  content: string;
+  download?: { taskId: number; taskTitle: string };
+  attachments?: ChatAttachment[];
+};
 
 type TaskStatusCardProps = {
   taskId: number;
   initialTitle: string;
+  // Lets this card narrate decisions/revisions into the enclosing chat
+  // conversation as new Mali messages. Only the chat wires this up --
+  // /tasks/{id}'s own ApprovalCard usage has no conversation to narrate
+  // into, so it's left undefined there.
+  onAppendMessage?: (message: ChatAppendedMessage) => void;
+  hideTechnicalDetails?: boolean;
 };
 
 type TaskMarketingWorkflow = {
   id: number;
   status: string;
   error: string | null;
+  contentItems: StoredContentItem[];
 };
 
 type TaskStatusResponse = {
@@ -37,6 +53,8 @@ type TaskStatusResponse = {
 export default function TaskStatusCard({
   taskId,
   initialTitle,
+  onAppendMessage,
+  hideTechnicalDetails,
 }: TaskStatusCardProps) {
   const [title, setTitle] = useState(initialTitle);
   const [status, setStatus] = useState<TaskStatus>("open");
@@ -48,9 +66,33 @@ export default function TaskStatusCard({
   const isDecisionPendingRef = useRef(false);
   const pollNowRef = useRef<() => void>(() => {});
 
+  // Set the instant Approve resolves -- the next poll (forced immediately
+  // via pollNowRef) checks whether downloadable content already exists
+  // (resumeGatedWorkflow runs synchronously before Approve responds, so it
+  // normally does on the very first check) and posts the chat's file
+  // message exactly once.
+  const awaitingApprovalMessageRef = useRef(false);
+  const hasPostedDownloadRef = useRef(false);
+  const consecutiveFailuresRef = useRef(0);
+
   useEffect(() => {
     let isCancelled = false;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    function scheduleRetryAfterFailure() {
+      consecutiveFailuresRef.current += 1;
+
+      // Back off exponentially instead of hammering a server that's
+      // already struggling (e.g. a 503 from an unrelated prefetch burst
+      // sharing the process at that moment) -- capped so a long outage
+      // still gets noticed within MAX_POLL_BACKOFF_MS, not abandoned.
+      const backoffMs = Math.min(
+        POLL_INTERVAL_MS * 2 ** consecutiveFailuresRef.current,
+        MAX_POLL_BACKOFF_MS,
+      );
+
+      timeoutId = setTimeout(poll, backoffMs);
+    }
 
     async function poll() {
       try {
@@ -58,7 +100,16 @@ export default function TaskStatusCard({
           cache: "no-store",
         });
 
-        if (!response.ok || isCancelled) {
+        if (isCancelled) {
+          return;
+        }
+
+        // A transient non-2xx must not kill this loop the way it silently
+        // used to -- without this retry, a single bad response here
+        // permanently freezes the chat's view of the task even though the
+        // underlying decision already succeeded.
+        if (!response.ok) {
+          scheduleRetryAfterFailure();
           return;
         }
 
@@ -67,6 +118,8 @@ export default function TaskStatusCard({
         if (isCancelled) {
           return;
         }
+
+        consecutiveFailuresRef.current = 0;
 
         setTitle(body.task.title);
         setStatus(body.task.status);
@@ -87,12 +140,30 @@ export default function TaskStatusCard({
 
         setMarketingWorkflow(body.marketingWorkflow);
 
+        if (
+          awaitingApprovalMessageRef.current &&
+          !hasPostedDownloadRef.current &&
+          body.marketingWorkflow &&
+          body.marketingWorkflow.contentItems.length > 0
+        ) {
+          hasPostedDownloadRef.current = true;
+          awaitingApprovalMessageRef.current = false;
+
+          onAppendMessage?.({
+            content: `ไฟล์สำหรับ content ${body.marketingWorkflow.contentItems.length} ชิ้นนะคะ`,
+            download: {
+              taskId: body.task.id,
+              taskTitle: body.task.title,
+            },
+          });
+        }
+
         if (!TERMINAL_STATUSES.includes(body.task.status)) {
           timeoutId = setTimeout(poll, POLL_INTERVAL_MS);
         }
       } catch {
         if (!isCancelled) {
-          timeoutId = setTimeout(poll, POLL_INTERVAL_MS);
+          scheduleRetryAfterFailure();
         }
       }
     }
@@ -114,6 +185,7 @@ export default function TaskStatusCard({
         clearTimeout(timeoutId);
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
   function handleDecisionPendingChange(pending: boolean) {
@@ -124,12 +196,34 @@ export default function TaskStatusCard({
     }
   }
 
+  function handleApproved() {
+    awaitingApprovalMessageRef.current = true;
+  }
+
+  function handleRevisionStart() {
+    onAppendMessage?.({
+      content: "ได้ค่ะ มะลิให้ทีมงานแก้ไขให้นะคะ",
+    });
+  }
+
+  function handleRevised(item: StoredContentItem) {
+    onAppendMessage?.({
+      content: `Content ${item.sequence} ที่แก้ไขแล้วค่ะ`,
+    });
+  }
+
   if (pendingApproval) {
     return (
       <div className="mt-4">
         <ApprovalCard
           approval={pendingApproval}
+          contentItems={marketingWorkflow?.contentItems ?? []}
+          skipRouterRefresh
+          hideTechnicalDetails={hideTechnicalDetails}
           onDecisionPendingChange={handleDecisionPendingChange}
+          onApproved={handleApproved}
+          onRevisionStart={handleRevisionStart}
+          onRevised={handleRevised}
         />
       </div>
     );
@@ -154,7 +248,11 @@ export default function TaskStatusCard({
         </p>
 
         <Link
-          href={`/tasks/${taskId}`}
+          href={
+            hideTechnicalDetails
+              ? `/app/tasks/${taskId}`
+              : `/tasks/${taskId}`
+          }
           className="mt-2 inline-block text-sm font-bold text-red-900 underline hover:text-red-950"
         >
           ดูรายละเอียด →
@@ -170,13 +268,17 @@ export default function TaskStatusCard({
       </span>
 
       <Link
-        href={`/tasks/${taskId}`}
+        href={
+          hideTechnicalDetails
+            ? `/app/tasks/${taskId}`
+            : `/tasks/${taskId}`
+        }
         className="text-sm font-bold text-emerald-700 underline hover:text-emerald-900"
       >
         {title}
       </Link>
 
-      <TaskStatusBadge status={status} />
+      <TaskStatusBadge status={status} thai={hideTechnicalDetails} />
     </div>
   );
 }

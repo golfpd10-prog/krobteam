@@ -1,0 +1,104 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+
+import { resolveCompanyLogo } from "@/lib/company-logo";
+
+// Mirrors docs/owner-mode-mockup-v3.html's `titles` object exactly -- the
+// mockup's topbar title/subtitle is always derived from which page you're
+// on, never from a specific record (even Task Detail just shows the
+// generic "รายละเอียดงาน" / "บทสนทนาและไฟล์ที่เกี่ยวข้อง" -- the real task
+// title lives inside the page body, not the topbar).
+const PAGE_TITLES: {
+  match: (pathname: string) => boolean;
+  title: string;
+  subtitle: string;
+}[] = [
+  {
+    match: (p) => p === "/app",
+    title: "แดชบอร์ด",
+    subtitle: "ภาพรวมร้านของคุณวันนี้",
+  },
+  {
+    match: (p) => p === "/app/activity",
+    title: "กิจกรรมทั้งหมด",
+    subtitle: "งานทั้งหมดที่มะลิและทีมกำลังดูแลให้",
+  },
+  {
+    match: (p) => /^\/app\/tasks\/\d+$/.test(p),
+    title: "รายละเอียดงาน",
+    subtitle: "บทสนทนาและไฟล์ที่เกี่ยวข้อง",
+  },
+  {
+    match: (p) => p === "/app/customers",
+    title: "ลูกค้า",
+    subtitle: "ข้อมูลลูกค้าของร้านคุณ",
+  },
+  {
+    match: (p) => p === "/app/company",
+    title: "ข้อมูลบริษัท",
+    subtitle: "ข้อมูลร้านที่มะลิใช้อ้างอิงตอนทำงาน",
+  },
+  {
+    match: (p) => p === "/app/products",
+    title: "สินค้า",
+    subtitle: "ข้อมูลสินค้า เมนู ราคา และโปรโมชั่น",
+  },
+  {
+    match: (p) => /^\/app\/products\/\d+$/.test(p),
+    title: "รายละเอียดสินค้า",
+    subtitle: "ดูและแก้ไขข้อมูลสินค้า",
+  },
+];
+
+const DEFAULT_TITLE = {
+  title: "Goblin AI",
+  subtitle: "สำหรับเจ้าของร้าน",
+};
+
+export default function OwnerTopbar({
+  tenantName,
+  email,
+  logoKey,
+}: {
+  tenantName: string | null;
+  email: string;
+  logoKey: string | null;
+}) {
+  const pathname = usePathname();
+  const matched = PAGE_TITLES.find((entry) =>
+    entry.match(pathname),
+  );
+  const { title, subtitle } = matched ?? DEFAULT_TITLE;
+
+  const logo = resolveCompanyLogo(logoKey);
+
+  return (
+    <header className="flex items-center justify-between border-b border-owner-border bg-owner-surface px-7 py-4">
+      <div>
+        <h1 className="m-0 text-[19px] font-bold text-owner-ink">
+          {title}
+        </h1>
+        <p className="m-0 mt-0.5 text-[12.5px] text-owner-ink-2">
+          {subtitle}
+        </p>
+      </div>
+
+      <div className="flex items-center gap-2.5">
+        <div className="text-right text-[12.5px] text-owner-ink-2">
+          <b className="block text-[13px] text-owner-ink">
+            {tenantName ?? "โหมดพรีวิวแอดมิน"}
+          </b>
+          {email}
+        </div>
+
+        <div
+          className="flex h-8 w-8 items-center justify-center rounded-full text-sm"
+          style={{ background: logo.color }}
+        >
+          {logo.emoji}
+        </div>
+      </div>
+    </header>
+  );
+}

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { ApprovalError, rejectApprovalRequest } from "@/lib/approvals";
 import { rejectMarketingWorkflowForApproval } from "@/lib/marketing-workflow";
+import {
+  resolveAuthorizedTenantId,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -119,19 +123,27 @@ export async function POST(
       );
     }
 
-    const tenantId = parsePositiveInteger(
+    const requestedTenantId = parsePositiveInteger(
       body.tenantId,
     );
 
-    if (tenantId === null) {
-      return NextResponse.json(
-        {
-          error: "Validation error",
-          message:
-            "tenantId must be a positive integer",
-        },
-        { status: 400 },
+    let tenantId: number;
+    let sessionUserEmail: string | null;
+
+    try {
+      const resolved = await resolveAuthorizedTenantId(
+        requestedTenantId,
       );
+      tenantId = resolved.tenantId;
+      sessionUserEmail = resolved.user.email;
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     const decisionNote =
@@ -154,7 +166,7 @@ export async function POST(
       typeof body.decisionBy === "string" &&
       body.decisionBy.trim()
         ? body.decisionBy.trim()
-        : "Owner";
+        : (sessionUserEmail ?? "Owner");
 
     const approval = await rejectApprovalRequest({
       approvalId,

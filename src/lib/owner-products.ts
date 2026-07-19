@@ -1,0 +1,345 @@
+import { db } from "@/lib/db";
+import {
+  isProductStatus,
+  type Product,
+  type ProductStatus,
+} from "@/lib/product-types";
+
+// Re-exported so existing server-side importers (API routes, Server
+// Component pages) don't need to know these moved -- only Client
+// Components must import from @/lib/product-types directly (see that
+// file's comment for why).
+export {
+  PRODUCT_STATUS_VALUES,
+  isProductStatus,
+  type Product,
+  type ProductStatus,
+} from "@/lib/product-types";
+
+type ProductRow = {
+  id: string;
+  tenant_id: string;
+  sku: string;
+  name: string;
+  category: string;
+  price: string;
+  stock: number;
+  status: ProductStatus;
+  emoji: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapRow(row: ProductRow): Product {
+  return {
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    sku: row.sku,
+    name: row.name,
+    category: row.category,
+    price: Number(row.price),
+    stock: row.stock,
+    status: row.status,
+    emoji: row.emoji,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const PRODUCT_COLUMNS = `
+  id, tenant_id, sku, name, category, price, stock, status, emoji,
+  description, created_at, updated_at
+`;
+
+export async function listProducts(
+  tenantId: number,
+): Promise<Product[]> {
+  const result = await db.query<ProductRow>(
+    `
+      SELECT ${PRODUCT_COLUMNS}
+      FROM products
+      WHERE tenant_id = $1
+      ORDER BY created_at DESC;
+    `,
+    [tenantId],
+  );
+
+  return result.rows.map(mapRow);
+}
+
+// tenantId is always taken from the caller (the session), never trusted
+// from a client-supplied id -- this is the only query shape used to fetch a
+// single product, so a product belonging to another tenant is
+// indistinguishable from a nonexistent one (same as the Task Detail
+// not-found pattern elsewhere in this app).
+export async function getProduct(
+  tenantId: number,
+  productId: number,
+): Promise<Product | null> {
+  const result = await db.query<ProductRow>(
+    `
+      SELECT ${PRODUCT_COLUMNS}
+      FROM products
+      WHERE id = $1 AND tenant_id = $2
+      LIMIT 1;
+    `,
+    [productId, tenantId],
+  );
+
+  const row = result.rows[0];
+
+  return row ? mapRow(row) : null;
+}
+
+export type ProductInput = {
+  sku: string;
+  name: string;
+  category: string;
+  price: number;
+  stock: number;
+  status: ProductStatus;
+  emoji: string;
+  description: string | null;
+};
+
+export type CreateProductResult =
+  | { ok: true; product: Product }
+  | { ok: false; error: "duplicate_sku" };
+
+export async function createProduct(
+  tenantId: number,
+  input: ProductInput,
+): Promise<CreateProductResult> {
+  try {
+    const result = await db.query<ProductRow>(
+      `
+        INSERT INTO products (
+          tenant_id, sku, name, category, price, stock, status,
+          emoji, description
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        RETURNING ${PRODUCT_COLUMNS};
+      `,
+      [
+        tenantId,
+        input.sku,
+        input.name,
+        input.category,
+        input.price,
+        input.stock,
+        input.status,
+        input.emoji,
+        input.description,
+      ],
+    );
+
+    return { ok: true, product: mapRow(result.rows[0]) };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code: string }).code === "23505"
+    ) {
+      return { ok: false, error: "duplicate_sku" };
+    }
+
+    throw error;
+  }
+}
+
+export type UpdateProductResult =
+  | { ok: true; product: Product }
+  | { ok: false; error: "not_found" | "duplicate_sku" };
+
+export async function updateProduct(
+  tenantId: number,
+  productId: number,
+  input: ProductInput,
+): Promise<UpdateProductResult> {
+  try {
+    const result = await db.query<ProductRow>(
+      `
+        UPDATE products
+        SET
+          sku = $3,
+          name = $4,
+          category = $5,
+          price = $6,
+          stock = $7,
+          status = $8,
+          emoji = $9,
+          description = $10,
+          updated_at = NOW()
+        WHERE id = $1 AND tenant_id = $2
+        RETURNING ${PRODUCT_COLUMNS};
+      `,
+      [
+        productId,
+        tenantId,
+        input.sku,
+        input.name,
+        input.category,
+        input.price,
+        input.stock,
+        input.status,
+        input.emoji,
+        input.description,
+      ],
+    );
+
+    const row = result.rows[0];
+
+    if (!row) {
+      return { ok: false, error: "not_found" };
+    }
+
+    return { ok: true, product: mapRow(row) };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code: string }).code === "23505"
+    ) {
+      return { ok: false, error: "duplicate_sku" };
+    }
+
+    throw error;
+  }
+}
+
+const MAX_SKU_LENGTH = 50;
+const MAX_NAME_LENGTH = 200;
+const MAX_CATEGORY_LENGTH = 100;
+const MAX_EMOJI_LENGTH = 8;
+const MAX_DESCRIPTION_LENGTH = 2000;
+const MAX_PRICE = 100_000_000;
+const MAX_STOCK = 1_000_000_000;
+
+export function parseProductInput(
+  body: Record<string, unknown>,
+): ProductInput | string {
+  const sku =
+    typeof body.sku === "string" ? body.sku.trim() : "";
+  const name =
+    typeof body.name === "string" ? body.name.trim() : "";
+  const category =
+    typeof body.category === "string" ? body.category.trim() : "";
+  const emoji =
+    typeof body.emoji === "string" && body.emoji.trim().length > 0
+      ? body.emoji.trim()
+      : "📦";
+  const description =
+    typeof body.description === "string" &&
+    body.description.trim().length > 0
+      ? body.description.trim()
+      : null;
+
+  if (!sku || sku.length > MAX_SKU_LENGTH) {
+    return "กรุณาระบุ SKU (ไม่เกิน 50 ตัวอักษร)";
+  }
+
+  if (!name || name.length > MAX_NAME_LENGTH) {
+    return "กรุณาระบุชื่อสินค้า (ไม่เกิน 200 ตัวอักษร)";
+  }
+
+  if (!category || category.length > MAX_CATEGORY_LENGTH) {
+    return "กรุณาระบุหมวดหมู่ (ไม่เกิน 100 ตัวอักษร)";
+  }
+
+  if (emoji.length > MAX_EMOJI_LENGTH) {
+    return "อีโมจิยาวเกินไป";
+  }
+
+  if (description && description.length > MAX_DESCRIPTION_LENGTH) {
+    return "รายละเอียดสินค้ายาวเกินไป (ไม่เกิน 2000 ตัวอักษร)";
+  }
+
+  const price =
+    typeof body.price === "number" ? body.price : Number(body.price);
+
+  if (
+    !Number.isFinite(price) ||
+    price < 0 ||
+    price > MAX_PRICE
+  ) {
+    return "ราคาไม่ถูกต้อง";
+  }
+
+  const stock =
+    typeof body.stock === "number" ? body.stock : Number(body.stock);
+
+  if (
+    !Number.isFinite(stock) ||
+    !Number.isInteger(stock) ||
+    stock < 0 ||
+    stock > MAX_STOCK
+  ) {
+    return "จำนวนสต็อกไม่ถูกต้อง";
+  }
+
+  if (!isProductStatus(body.status)) {
+    return "สถานะไม่ถูกต้อง";
+  }
+
+  return {
+    sku,
+    name,
+    category,
+    price,
+    stock,
+    status: body.status,
+    emoji,
+    description,
+  };
+}
+
+export type ProductStats = {
+  total: number;
+  categoryCount: number;
+  onSale: number;
+  offSale: number;
+  low: number;
+  out: number;
+};
+
+export function computeProductStats(
+  products: Product[],
+): ProductStats {
+  return {
+    total: products.length,
+    categoryCount: new Set(products.map((p) => p.category)).size,
+    onSale: products.filter((p) => p.status === "good").length,
+    offSale: products.filter((p) => p.status === "neutral").length,
+    low: products.filter((p) => p.status === "warning").length,
+    out: products.filter((p) => p.status === "critical").length,
+  };
+}
+
+// No POS/sales-channel integration exists -- there is no real "units sold"
+// figure anywhere in the system, so thumb colors are derived deterministically
+// from the category name instead of being another Owner-entered field (the
+// requested field list was SKU/name/category/price/stock/status/emoji only).
+const THUMB_PALETTE = [
+  "#e6d3b3",
+  "#d9c2a0",
+  "#c9dfb0",
+  "#f0d9a8",
+  "#c9a27a",
+  "#b8c9e0",
+  "#e0b8c9",
+  "#c9e0d4",
+];
+
+export function productThumbColor(category: string): string {
+  let hash = 0;
+
+  for (let i = 0; i < category.length; i += 1) {
+    hash = (hash * 31 + category.charCodeAt(i)) | 0;
+  }
+
+  const index = Math.abs(hash) % THUMB_PALETTE.length;
+
+  return THUMB_PALETTE[index];
+}

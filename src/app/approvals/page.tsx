@@ -178,6 +178,7 @@ export default async function ApprovalsPage() {
                           <td className="px-6 py-4">
                             <Link
                               href={`/approvals/${approval.id}`}
+                              prefetch={false}
                               className="text-sm font-bold text-slate-950 hover:text-emerald-700"
                             >
                               {approval.title}
@@ -193,6 +194,7 @@ export default async function ApprovalsPage() {
                           <td className="whitespace-nowrap px-6 py-4">
                             <Link
                               href={`/tasks/${approval.taskId}`}
+                              prefetch={false}
                               className="text-sm font-semibold text-emerald-700 hover:text-emerald-900"
                             >
                               {approval.taskTitle ??
@@ -204,6 +206,7 @@ export default async function ApprovalsPage() {
                             {href ? (
                               <Link
                                 href={href}
+                                prefetch={false}
                                 className="text-emerald-700 hover:text-emerald-900"
                               >
                                 {workflowLabel(approval)}

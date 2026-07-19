@@ -1,0 +1,54 @@
+import type { ReactNode } from "react";
+
+import OwnerSidebar from "@/components/layout/OwnerSidebar";
+import OwnerTopbar from "@/components/layout/OwnerTopbar";
+import { ChatWidgetProvider } from "@/components/secretary-mali/ChatWidgetProvider";
+import OwnerChatWidget from "@/components/secretary-mali/OwnerChatWidget";
+import { getOwnKnowledgeBases } from "@/lib/owner-knowledge-bases";
+import { requireOwnerUser } from "@/lib/owner-auth";
+import { getCompanyInfo } from "@/lib/owner-tenant";
+
+export default async function OwnerLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  // Defense in depth -- proxy.ts already gates /app/*, but each Server
+  // Component surface re-checks per Next's own guidance (a matcher change
+  // could silently remove Proxy coverage).
+  const user = await requireOwnerUser();
+
+  const companyInfo =
+    user.tenantId !== null
+      ? await getCompanyInfo(user.tenantId)
+      : null;
+
+  const tenantName = companyInfo?.tenantName ?? null;
+
+  const knowledgeBases =
+    user.tenantId !== null
+      ? await getOwnKnowledgeBases(user.tenantId)
+      : [];
+
+  return (
+    <ChatWidgetProvider>
+      <div className="flex min-h-screen bg-owner-plane text-owner-ink">
+        <OwnerSidebar tenantName={tenantName} />
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <OwnerTopbar
+            tenantName={tenantName}
+            email={user.email}
+            logoKey={companyInfo?.logoKey ?? null}
+          />
+
+          <main className="min-w-0 flex-1 overflow-x-hidden">
+            {children}
+          </main>
+        </div>
+
+        <OwnerChatWidget knowledgeBases={knowledgeBases} />
+      </div>
+    </ChatWidgetProvider>
+  );
+}

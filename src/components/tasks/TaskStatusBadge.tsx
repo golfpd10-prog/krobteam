@@ -29,6 +29,17 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
   cancelled: "Cancelled",
 };
 
+// Admin keeps the English labels above (unchanged, matches the rest of the
+// Admin UI) -- Owner-facing surfaces (/app/*) pass `thai` so the badge
+// doesn't read as an untranslated fragment in an otherwise-Thai page.
+const THAI_STATUS_LABELS: Record<TaskStatus, string> = {
+  open: "ยังไม่เริ่ม",
+  in_progress: "กำลังดำเนินการ",
+  waiting_approval: "รออนุมัติ",
+  done: "เสร็จแล้ว",
+  cancelled: "ยกเลิกแล้ว",
+};
+
 export const TASK_STATUS_VALUES: TaskStatus[] = [
   "open",
   "in_progress",
@@ -41,10 +52,12 @@ export const TASK_STATUS_LABELS = STATUS_LABELS;
 
 type TaskStatusBadgeProps = {
   status: TaskStatus;
+  thai?: boolean;
 };
 
 export default function TaskStatusBadge({
   status,
+  thai,
 }: TaskStatusBadgeProps) {
   return (
     <span
@@ -60,7 +73,7 @@ export default function TaskStatusBadge({
         ].join(" ")}
       />
 
-      {STATUS_LABELS[status]}
+      {thai ? THAI_STATUS_LABELS[status] : STATUS_LABELS[status]}
     </span>
   );
 }

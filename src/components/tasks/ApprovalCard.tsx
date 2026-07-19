@@ -8,16 +8,31 @@ import {
   ImagePlanPreview,
   VideoPlanPreview,
 } from "@/components/marketing/ContentOutputPreview";
+import ContentItemsPreview from "@/components/marketing/ContentItemsPreview";
 import type { ContentWriterOutput } from "@/lib/content-writer";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
 import type { VideoCreatorOutput } from "@/lib/video-creator";
 import type { WorkflowApproval } from "@/lib/approvals";
+import type { StoredContentItem } from "@/lib/content-items-store";
 import type { MarketingWorkflowStepResult } from "@/lib/marketing-workflow";
 
 type ApprovalCardProps = {
   approval: WorkflowApproval;
+  // Live, per-item-revisable rows (Phase 2) -- when present, these replace
+  // the read-only step-snapshot preview so "ขอแก้ไข" is available wherever
+  // this card renders (chat included), not just /marketing/workflows/{id}.
+  contentItems?: StoredContentItem[];
+  skipRouterRefresh?: boolean;
+  // Owner-facing surfaces (/app/*) must not show even the option to reveal
+  // internal identifiers (Workflow/Approval IDs, raw payload JSON) -- unlike
+  // the Admin view, there's no toggle to hide behind, the section doesn't
+  // render at all.
+  hideTechnicalDetails?: boolean;
   onDecisionPendingChange?: (pending: boolean) => void;
   onDecided?: () => void;
+  onApproved?: () => void;
+  onRevisionStart?: (item: StoredContentItem) => void;
+  onRevised?: (item: StoredContentItem) => void;
 };
 
 type RequestPayload = {
@@ -50,8 +65,14 @@ function formatDate(value: string) {
 
 export default function ApprovalCard({
   approval,
+  contentItems,
+  skipRouterRefresh,
+  hideTechnicalDetails,
   onDecisionPendingChange,
   onDecided,
+  onApproved,
+  onRevisionStart,
+  onRevised,
 }: ApprovalCardProps) {
   const [showTechnical, setShowTechnical] = useState(false);
 
@@ -75,7 +96,9 @@ export default function ApprovalCard({
   const imageOutput = getStepOutput<ImageCreatorOutput>(imageStep);
   const videoOutput = getStepOutput<VideoCreatorOutput>(videoStep);
 
-  const hasPreview = contentOutput || imageOutput || videoOutput;
+  const hasLiveContentItems = Boolean(contentItems && contentItems.length > 0);
+  const hasPreview =
+    hasLiveContentItems || contentOutput || imageOutput || videoOutput;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-purple-200 bg-white shadow-sm">
@@ -96,7 +119,19 @@ export default function ApprovalCard({
       <div className="space-y-6 px-6 py-5">
         {hasPreview ? (
           <div className="space-y-5">
-            {contentOutput && contentStep ? (
+            {hasLiveContentItems && contentItems ? (
+              <ContentItemsPreview
+                workflowId={approval.workflowId}
+                employeeName={
+                  contentStep?.assignedEmployeeName ?? "Content Writer"
+                }
+                items={contentItems}
+                skipRouterRefresh={skipRouterRefresh}
+                onRevisionStart={onRevisionStart}
+                onRevised={onRevised}
+                hideTechnicalDetails={hideTechnicalDetails}
+              />
+            ) : contentOutput && contentStep ? (
               <ContentPreview
                 employeeName={contentStep.assignedEmployeeName}
                 output={contentOutput}
@@ -128,81 +163,86 @@ export default function ApprovalCard({
           tenantId={approval.tenantId}
           onDecisionPendingChange={onDecisionPendingChange}
           onDecided={onDecided}
+          onApproved={onApproved}
+          skipRouterRefresh={skipRouterRefresh}
+          thai={hideTechnicalDetails}
         />
 
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowTechnical((current) => !current)}
-            className="text-xs font-bold text-slate-500 underline decoration-dotted underline-offset-4 hover:text-slate-700"
-          >
-            {showTechnical
-              ? "ซ่อนรายละเอียดทางเทคนิค"
-              : "ดูรายละเอียดทางเทคนิค"}
-          </button>
+        {hideTechnicalDetails ? null : (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowTechnical((current) => !current)}
+              className="text-xs font-bold text-slate-500 underline decoration-dotted underline-offset-4 hover:text-slate-700"
+            >
+              {showTechnical
+                ? "ซ่อนรายละเอียดทางเทคนิค"
+                : "ดูรายละเอียดทางเทคนิค"}
+            </button>
 
-          {showTechnical ? (
-            <dl className="mt-3 grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-              <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Approval Type
-                </dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-800">
-                  {approval.approvalType}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Workflow
-                </dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-800">
-                  {approval.workflowType} #{approval.workflowId}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Requested By
-                </dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-800">
-                  {approval.requestedByName ??
-                    approval.requestedByKey ??
-                    approval.requestedByType}
-                </dd>
-              </div>
-
-              <div>
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Requested At
-                </dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-800">
-                  {formatDate(approval.requestedAt)}
-                </dd>
-              </div>
-
-              {payload?.requestText ? (
-                <div className="sm:col-span-2">
+            {showTechnical ? (
+              <dl className="mt-3 grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+                <div>
                   <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Request Text
+                    Approval Type
                   </dt>
-                  <dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">
-                    {payload.requestText}
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">
+                    {approval.approvalType}
                   </dd>
                 </div>
-              ) : null}
 
-              <div className="sm:col-span-2">
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Raw Payload
-                </dt>
-                <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-slate-950 px-3 py-2 text-xs leading-5 text-emerald-300">
-                  {JSON.stringify(approval.requestPayload, null, 2)}
-                </pre>
-              </div>
-            </dl>
-          ) : null}
-        </div>
+                <div>
+                  <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Workflow
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">
+                    {approval.workflowType} #{approval.workflowId}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Requested By
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">
+                    {approval.requestedByName ??
+                      approval.requestedByKey ??
+                      approval.requestedByType}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Requested At
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-800">
+                    {formatDate(approval.requestedAt)}
+                  </dd>
+                </div>
+
+                {payload?.requestText ? (
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Request Text
+                    </dt>
+                    <dd className="mt-1 whitespace-pre-wrap text-sm text-slate-800">
+                      {payload.requestText}
+                    </dd>
+                  </div>
+                ) : null}
+
+                <div className="sm:col-span-2">
+                  <dt className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Raw Payload
+                  </dt>
+                  <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-slate-950 px-3 py-2 text-xs leading-5 text-emerald-300">
+                    {JSON.stringify(approval.requestPayload, null, 2)}
+                  </pre>
+                </div>
+              </dl>
+            ) : null}
+          </div>
+        )}
       </div>
     </section>
   );

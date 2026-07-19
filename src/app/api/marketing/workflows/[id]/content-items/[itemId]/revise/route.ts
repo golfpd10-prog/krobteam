@@ -9,6 +9,10 @@ import { reviseContentItem } from "@/lib/content-writer";
 import { getMarketingWorkflowById } from "@/lib/marketing-workflow-store";
 import type { MarketingManagerPlan } from "@/lib/marketing-manager";
 import { getStrategyBrief } from "@/lib/marketing-content-preview";
+import {
+  assertTenantAccessible,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -107,6 +111,18 @@ export async function POST(
   }
 
   const { workflow, steps } = workflowWithSteps;
+
+  try {
+    await assertTenantAccessible(workflow.tenantId);
+  } catch (scopeError) {
+    if (scopeError instanceof TenantScopeError) {
+      return NextResponse.json(
+        { error: scopeError.message },
+        { status: scopeError.status },
+      );
+    }
+    throw scopeError;
+  }
 
   const managerPlan =
     workflow.managerAnalysis as MarketingManagerPlan | null;

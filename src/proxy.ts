@@ -1,0 +1,131 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+
+import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth-session";
+
+// Paths reachable with no session at all.
+const PUBLIC_PATHS = new Set(["/login"]);
+
+function isPublicPath(pathname: string): boolean {
+  return (
+    PUBLIC_PATHS.has(pathname) ||
+    pathname.startsWith("/api/auth/")
+  );
+}
+
+// Owner realm: the Owner-facing pages (Phase 2 builds these under /app) and
+// a reserved /api/app/* namespace for any Owner-scoped API routes added
+// later. Anything NOT in this realm and not public is the Admin realm
+// (today's existing top-level pages/APIs, unmoved -- see Phase 1 notes).
+function isOwnerRealm(pathname: string): boolean {
+  return (
+    pathname === "/app" ||
+    pathname.startsWith("/app/") ||
+    pathname === "/api/app" ||
+    pathname.startsWith("/api/app/")
+  );
+}
+
+// Existing Admin-era API routes that Owner pages also call directly
+// (Approve/Reject, chat, content revision/download). These are NOT
+// Owner-exclusive -- both roles may reach them -- but each route is
+// responsible for deriving the tenant to act on from the session (see
+// src/lib/owner-scope.ts) rather than trusting a client-supplied tenantId,
+// so an Owner session can't be pointed at another tenant's data by editing
+// the request. Kept as an explicit, narrow allowlist rather than a broad
+// prefix so new /api/tasks/[id]/* admin-only routes aren't accidentally
+// opened to Owners by default.
+function isSharedApiPath(pathname: string): boolean {
+  if (pathname.startsWith("/api/secretary-mali/")) {
+    return true;
+  }
+
+  if (pathname.startsWith("/api/approvals/")) {
+    return true;
+  }
+
+  if (pathname.startsWith("/api/marketing/workflows/")) {
+    return true;
+  }
+
+  const segments = pathname.split("/").filter(Boolean);
+
+  if (
+    segments[0] === "api" &&
+    segments[1] === "tasks" &&
+    segments[2]
+  ) {
+    if (segments.length === 3) {
+      return true;
+    }
+
+    if (segments.length === 4 && segments[3] === "content") {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export default async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (isPublicPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  const token = request.cookies.get(
+    SESSION_COOKIE_NAME,
+  )?.value;
+
+  const user = token ? await getSessionUser(token) : null;
+  const isApiPath = pathname.startsWith("/api/");
+
+  if (!user) {
+    if (isApiPath) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 },
+      );
+    }
+
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("next", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  // Owner realm accepts both roles (Admins get to preview the Owner-facing
+  // UI, useful for support -- the spec calls blocking Admin from /app/*
+  // optional, unlike the reverse).
+  if (isOwnerRealm(pathname)) {
+    return NextResponse.next();
+  }
+
+  // Shared API routes accept both roles too -- the route itself enforces
+  // tenant scoping from the session.
+  if (isApiPath && isSharedApiPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  // Everything else is the Admin realm: an Owner session must be sent back
+  // to their own realm rather than merely blocked, matching "Owner ที่
+  // พยายามเข้า /admin/* ต้องถูกกันไว้" from the spec.
+  if (user.role !== "admin") {
+    if (isApiPath) {
+      return NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403 },
+      );
+    }
+
+    return NextResponse.redirect(new URL("/app", request.url));
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|media|favicon.ico).*)",
+  ],
+};

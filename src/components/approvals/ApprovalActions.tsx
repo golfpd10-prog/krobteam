@@ -8,6 +8,17 @@ type ApprovalActionsProps = {
   tenantId: number;
   onDecisionPendingChange?: (pending: boolean) => void;
   onDecided?: () => void;
+  onApproved?: () => void;
+  // The chat's ApprovalCard drives its own poll-based refresh (see
+  // TaskStatusCard) -- router.refresh() there only re-fetches RSC data for
+  // the current page (which the chat doesn't read) while still triggering
+  // an app-wide re-render that fans out into the persistent Sidebar's Links.
+  skipRouterRefresh?: boolean;
+  // Owner-facing surfaces (/app/*) are entirely Thai -- Admin keeps the
+  // existing English button/label text. Mirrors ApprovalCard's own
+  // hideTechnicalDetails signal (same "this is an Owner view" flag), not a
+  // second independent concept.
+  thai?: boolean;
 };
 
 export default function ApprovalActions({
@@ -15,6 +26,9 @@ export default function ApprovalActions({
   tenantId,
   onDecisionPendingChange,
   onDecided,
+  onApproved,
+  skipRouterRefresh,
+  thai,
 }: ApprovalActionsProps) {
   const router = useRouter();
 
@@ -32,6 +46,20 @@ export default function ApprovalActions({
     setIsApproving(true);
     onDecisionPendingChange?.(true);
 
+    // Approve's own request can, in principle, be delayed by unrelated
+    // load elsewhere in the process (this app runs single-core -- see the
+    // Link-prefetch-storm fix in the list pages). Without a bound, the
+    // button would be stuck on "กำลังอนุมัติ..." forever instead of
+    // surfacing a retryable error. 120s (not something short like 30s) so
+    // this never fires during a legitimate multi-step image/video
+    // generation resume -- it's a last-resort safety net, not a normal-path
+    // timeout.
+    const timeoutController = new AbortController();
+    const timeoutId = setTimeout(
+      () => timeoutController.abort(),
+      120000,
+    );
+
     try {
       const response = await fetch(
         `/api/approvals/${approvalId}/approve`,
@@ -41,6 +69,7 @@ export default function ApprovalActions({
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ tenantId }),
+          signal: timeoutController.signal,
         },
       );
 
@@ -58,14 +87,21 @@ export default function ApprovalActions({
       }
 
       onDecided?.();
-      router.refresh();
+      onApproved?.();
+
+      if (!skipRouterRefresh) {
+        router.refresh();
+      }
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "เกิดข้อผิดพลาดระหว่างอนุมัติ",
+        caughtError instanceof Error && caughtError.name === "AbortError"
+          ? "การอนุมัติใช้เวลานานผิดปกติ กรุณาตรวจสอบสถานะที่หน้ารายละเอียดงานก่อนลองใหม่"
+          : caughtError instanceof Error
+            ? caughtError.message
+            : "เกิดข้อผิดพลาดระหว่างอนุมัติ",
       );
     } finally {
+      clearTimeout(timeoutId);
       setIsApproving(false);
       onDecisionPendingChange?.(false);
     }
@@ -82,6 +118,12 @@ export default function ApprovalActions({
     setIsRejecting(true);
     onDecisionPendingChange?.(true);
 
+    const timeoutController = new AbortController();
+    const timeoutId = setTimeout(
+      () => timeoutController.abort(),
+      120000,
+    );
+
     try {
       const response = await fetch(
         `/api/approvals/${approvalId}/reject`,
@@ -94,6 +136,7 @@ export default function ApprovalActions({
             tenantId,
             decisionNote: decisionNote.trim(),
           }),
+          signal: timeoutController.signal,
         },
       );
 
@@ -113,14 +156,20 @@ export default function ApprovalActions({
       setIsRejectFormOpen(false);
       setDecisionNote("");
       onDecided?.();
-      router.refresh();
+
+      if (!skipRouterRefresh) {
+        router.refresh();
+      }
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "เกิดข้อผิดพลาดระหว่างปฏิเสธ",
+        caughtError instanceof Error && caughtError.name === "AbortError"
+          ? "การปฏิเสธใช้เวลานานผิดปกติ กรุณาตรวจสอบสถานะที่หน้ารายละเอียดงานก่อนลองใหม่"
+          : caughtError instanceof Error
+            ? caughtError.message
+            : "เกิดข้อผิดพลาดระหว่างปฏิเสธ",
       );
     } finally {
+      clearTimeout(timeoutId);
       setIsRejecting(false);
       onDecisionPendingChange?.(false);
     }
@@ -135,7 +184,11 @@ export default function ApprovalActions({
           disabled={isBusy}
           className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
         >
-          {isApproving ? "กำลังอนุมัติ..." : "Approve"}
+          {isApproving
+            ? "กำลังอนุมัติ..."
+            : thai
+              ? "อนุมัติ"
+              : "Approve"}
         </button>
 
         <button
@@ -146,7 +199,7 @@ export default function ApprovalActions({
           disabled={isBusy}
           className="inline-flex min-h-11 items-center justify-center rounded-xl border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-red-300"
         >
-          Reject
+          {thai ? "ปฏิเสธ" : "Reject"}
         </button>
       </div>
 
@@ -156,7 +209,7 @@ export default function ApprovalActions({
             htmlFor="decision-note"
             className="text-sm font-bold text-red-900"
           >
-            Decision Note (required)
+            {thai ? "เหตุผล (จำเป็น)" : "Decision Note (required)"}
           </label>
 
           <textarea
@@ -179,7 +232,9 @@ export default function ApprovalActions({
           >
             {isRejecting
               ? "กำลังปฏิเสธ..."
-              : "Confirm Reject"}
+              : thai
+                ? "ยืนยันการปฏิเสธ"
+                : "Confirm Reject"}
           </button>
         </div>
       ) : null}

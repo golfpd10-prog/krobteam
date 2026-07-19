@@ -9,6 +9,20 @@ type ContentItemsPreviewProps = {
   workflowId: number;
   employeeName: string;
   items: StoredContentItem[];
+  // The chat's ApprovalCard drives its own poll-based refresh (see
+  // TaskStatusCard) -- router.refresh() there would only re-fetch RSC data
+  // for the current page, which the chat doesn't read, while still paying
+  // for the app-wide re-render that touches the persistent Sidebar's Links.
+  skipRouterRefresh?: boolean;
+  onRevisionStart?: (item: StoredContentItem) => void;
+  onRevised?: (item: StoredContentItem) => void;
+  // Owner-facing: drop the employeeName prefix entirely (an internal job
+  // title, e.g. "Content Writer") and the raw funnelStage line -- the
+  // caller is also expected to have already redacted `items` itself (see
+  // redactContentItemsForOwner) before this component ever receives them,
+  // since as a Client Component any prop here still ships to the browser
+  // regardless of what gets rendered.
+  hideTechnicalDetails?: boolean;
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -22,9 +36,17 @@ const STATUS_LABELS: Record<string, string> = {
 function ContentItemCard({
   workflowId,
   item,
+  skipRouterRefresh,
+  onRevisionStart,
+  onRevised,
+  hideTechnicalDetails,
 }: {
   workflowId: number;
   item: StoredContentItem;
+  skipRouterRefresh?: boolean;
+  onRevisionStart?: (item: StoredContentItem) => void;
+  onRevised?: (item: StoredContentItem) => void;
+  hideTechnicalDetails?: boolean;
 }) {
   const router = useRouter();
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -44,6 +66,7 @@ function ContentItemCard({
 
     setIsSubmitting(true);
     setError(null);
+    onRevisionStart?.(item);
 
     try {
       const response = await fetch(
@@ -60,6 +83,7 @@ function ContentItemCard({
       const body = (await response.json()) as {
         error?: string;
         message?: string;
+        item?: StoredContentItem;
       };
 
       if (!response.ok) {
@@ -72,7 +96,14 @@ function ContentItemCard({
 
       setIsFormOpen(false);
       setNote("");
-      router.refresh();
+
+      if (body.item) {
+        onRevised?.(body.item);
+      }
+
+      if (!skipRouterRefresh) {
+        router.refresh();
+      }
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -110,7 +141,9 @@ function ContentItemCard({
       </div>
 
       <p className="mt-1 text-xs font-semibold uppercase text-slate-500">
-        {content.format} · {content.funnelStage}
+        {hideTechnicalDetails || !content.funnelStage
+          ? content.format
+          : `${content.format} · ${content.funnelStage}`}
       </p>
       <p className="mt-2 text-sm font-semibold text-slate-800">
         {content.hook}
@@ -197,6 +230,10 @@ export default function ContentItemsPreview({
   workflowId,
   employeeName,
   items,
+  skipRouterRefresh,
+  onRevisionStart,
+  onRevised,
+  hideTechnicalDetails,
 }: ContentItemsPreviewProps) {
   if (items.length === 0) {
     return null;
@@ -205,7 +242,9 @@ export default function ContentItemsPreview({
   return (
     <div className="space-y-3">
       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-        {employeeName} · เนื้อหา/แคปชั่น
+        {hideTechnicalDetails
+          ? "เนื้อหา/แคปชั่น"
+          : `${employeeName} · เนื้อหา/แคปชั่น`}
       </p>
 
       {items.map((item) => (
@@ -213,6 +252,10 @@ export default function ContentItemsPreview({
           key={item.id}
           workflowId={workflowId}
           item={item}
+          skipRouterRefresh={skipRouterRefresh}
+          onRevisionStart={onRevisionStart}
+          onRevised={onRevised}
+          hideTechnicalDetails={hideTechnicalDetails}
         />
       ))}
     </div>

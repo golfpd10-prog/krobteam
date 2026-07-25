@@ -11,6 +11,11 @@ import {
   type UnifiedTaskStatusKey,
 } from "@/lib/task-status";
 
+// Owner asked for the checkbox/bulk-approve UI to not show for now (it
+// shipped ahead of being asked for) -- flipping this back to true brings
+// it back without re-implementing anything.
+const BULK_APPROVE_UI_ENABLED = false;
+
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("th-TH", {
     dateStyle: "medium",
@@ -295,7 +300,10 @@ export default function OwnerActivityTable({
         </div>
       ) : null}
 
-      {approvableRows.length > 0 ? (
+      {/* Owner asked for this to not show for now (wasn't part of the
+          original ask) -- kept implemented, just switched off, rather than
+          deleted, in case it comes back later. See BULK_APPROVE_UI_ENABLED. */}
+      {BULK_APPROVE_UI_ENABLED && approvableRows.length > 0 ? (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-owner-border bg-owner-plane px-3 py-2">
           <button
             type="button"
@@ -332,7 +340,9 @@ export default function OwnerActivityTable({
         <table className="w-full min-w-[560px] border-collapse text-[13px]">
           <thead>
             <tr>
-              <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
+              {BULK_APPROVE_UI_ENABLED ? (
+                <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
+              ) : null}
               <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
                 ชื่องาน
               </th>
@@ -352,7 +362,7 @@ export default function OwnerActivityTable({
             {filteredRows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={BULK_APPROVE_UI_ENABLED ? 5 : 4}
                   className="px-2.5 py-6 text-[12px] text-owner-muted"
                 >
                   ไม่มีงานในสถานะนี้
@@ -367,6 +377,7 @@ export default function OwnerActivityTable({
                   }
                   className="cursor-pointer border-b border-owner-grid last:border-b-0 hover:bg-owner-brand-soft"
                 >
+                  {BULK_APPROVE_UI_ENABLED ? (
                   <td
                     className="px-2.5 py-3"
                     onClick={(event) => event.stopPropagation()}
@@ -385,6 +396,7 @@ export default function OwnerActivityTable({
                       />
                     ) : null}
                   </td>
+                  ) : null}
                   <td className="px-2.5 py-3 text-owner-ink">
                     {row.title}
                   </td>

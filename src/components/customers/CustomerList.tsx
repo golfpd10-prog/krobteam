@@ -19,6 +19,61 @@ function formatMemberSince(createdAt: string): string {
   }).format(new Date(createdAt));
 }
 
+// Quotes any field containing a comma, quote, or newline, doubling
+// embedded quotes -- mirrors the escaping customer-csv.ts's parser
+// expects on the way in, so a round-trip export -> import reads back
+// identical values.
+function toCsvField(value: string): string {
+  if (/[",\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+
+  return value;
+}
+
+function buildCustomersCsv(customers: Customer[]): string {
+  const header = [
+    "name",
+    "channel",
+    "email",
+    "phone",
+    "note",
+    "code",
+    "created_at",
+  ];
+
+  const rows = customers.map((customer) =>
+    [
+      customer.name,
+      CUSTOMER_CHANNEL_LABELS[customer.channel],
+      customer.email ?? "",
+      customer.phone ?? "",
+      customer.note ?? "",
+      customer.code,
+      customer.createdAt,
+    ]
+      .map(toCsvField)
+      .join(","),
+  );
+
+  return [header.join(","), ...rows].join("\n");
+}
+
+function downloadCsv(filename: string, csvText: string) {
+  // BOM so Excel/Thai locale spreadsheet apps open Thai text as UTF-8
+  // instead of guessing the wrong codepage -- same as the import sample
+  // file (see CustomerImportForm's downloadSampleCsv).
+  const blob = new Blob(["﻿" + csvText], {
+    type: "text/csv;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function CustomerList({
   customers,
 }: {
@@ -28,6 +83,9 @@ export default function CustomerList({
   const [channelFilter, setChannelFilter] = useState<
     CustomerChannel | "all"
   >("all");
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(
+    new Set(),
+  );
 
   const normalizedSearch = search.trim().toLowerCase();
 
@@ -49,6 +107,63 @@ export default function CustomerList({
       field.toLowerCase().includes(normalizedSearch),
     );
   });
+
+  const allFilteredSelected =
+    filteredCustomers.length > 0 &&
+    filteredCustomers.every((customer) =>
+      selectedIds.has(customer.id),
+    );
+
+  function toggleSelected(customerId: number) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(customerId)) {
+        next.delete(customerId);
+      } else {
+        next.add(customerId);
+      }
+
+      return next;
+    });
+  }
+
+  function toggleSelectAllFiltered() {
+    setSelectedIds((current) => {
+      if (allFilteredSelected) {
+        const next = new Set(current);
+
+        for (const customer of filteredCustomers) {
+          next.delete(customer.id);
+        }
+
+        return next;
+      }
+
+      const next = new Set(current);
+
+      for (const customer of filteredCustomers) {
+        next.add(customer.id);
+      }
+
+      return next;
+    });
+  }
+
+  function handleExport() {
+    const selectedCustomers = customers.filter((customer) =>
+      selectedIds.has(customer.id),
+    );
+
+    if (selectedCustomers.length === 0) {
+      return;
+    }
+
+    downloadCsv(
+      `ลูกค้า-${selectedCustomers.length}-รายการ.csv`,
+      buildCustomersCsv(selectedCustomers),
+    );
+  }
 
   return (
     <div>
@@ -80,11 +195,17 @@ export default function CustomerList({
 
         <button
           type="button"
-          disabled
-          title="เร็วๆ นี้"
-          className="inline-flex min-h-10 cursor-not-allowed items-center justify-center rounded-[10px] border border-owner-border px-4 text-[13px] font-bold text-owner-muted"
+          onClick={handleExport}
+          disabled={selectedIds.size === 0}
+          title={
+            selectedIds.size === 0
+              ? "เลือกลูกค้าที่ต้องการ export ก่อน (ติ๊กที่หัวตารางเพื่อเลือกทั้งหมด)"
+              : undefined
+          }
+          className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-owner-border px-4 text-[13px] font-bold text-owner-ink-2 hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
         >
           ⇩ Export ข้อมูล
+          {selectedIds.size > 0 ? ` (${selectedIds.size})` : ""}
         </button>
 
         <Link
@@ -104,6 +225,13 @@ export default function CustomerList({
         </Link>
       </div>
 
+      {selectedIds.size === 0 && customers.length > 0 ? (
+        <p className="mb-2 text-[12px] text-owner-muted">
+          ติ๊กเลือกลูกค้าที่ต้องการ แล้วกด Export ข้อมูล
+          (ติ๊กที่หัวตารางเพื่อเลือกทั้งหมด)
+        </p>
+      ) : null}
+
       {customers.length === 0 ? (
         <p className="py-8 text-center text-sm text-owner-muted">
           ยังไม่มีลูกค้าในระบบ — เริ่มเพิ่มลูกค้าแรกของร้านได้เลยค่ะ
@@ -114,9 +242,18 @@ export default function CustomerList({
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] border-collapse text-[13px]">
+          <table className="w-full min-w-[760px] border-collapse text-[13px]">
             <thead>
               <tr>
+                <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAllFiltered}
+                    aria-label="เลือกลูกค้าทั้งหมด"
+                    className="h-4 w-4 cursor-pointer accent-owner-brand"
+                  />
+                </th>
                 <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
                   ชื่อ
                 </th>
@@ -144,6 +281,15 @@ export default function CustomerList({
                   key={customer.id}
                   className="border-b border-owner-grid last:border-b-0"
                 >
+                  <td className="px-2.5 py-3">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(customer.id)}
+                      onChange={() => toggleSelected(customer.id)}
+                      aria-label={`เลือก ${customer.name}`}
+                      className="h-4 w-4 cursor-pointer accent-owner-brand"
+                    />
+                  </td>
                   <td className="px-2.5 py-3 font-semibold text-owner-ink">
                     {customer.name}
                   </td>

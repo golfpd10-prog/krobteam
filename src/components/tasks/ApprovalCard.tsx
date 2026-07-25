@@ -14,6 +14,7 @@ import type { ImageCreatorOutput } from "@/lib/image-creator";
 import type { VideoCreatorOutput } from "@/lib/video-creator";
 import type { WorkflowApproval } from "@/lib/approvals";
 import type { StoredContentItem } from "@/lib/content-items-store";
+import type { OwnerContentCard } from "@/lib/marketing-content-preview";
 import type { MarketingWorkflowStepResult } from "@/lib/marketing-workflow";
 
 type ApprovalCardProps = {
@@ -22,6 +23,11 @@ type ApprovalCardProps = {
   // the read-only step-snapshot preview so "ขอแก้ไข" is available wherever
   // this card renders (chat included), not just /marketing/workflows/{id}.
   contentItems?: StoredContentItem[];
+  // Live image/video per item (see /api/tasks/[id]/route.ts) -- matched
+  // to contentItems by sequence inside ContentItemsPreview. Independent of
+  // imageOutput/videoOutput below (those come from approval.requestPayload,
+  // which is null on every Owner session -- see that field's comment).
+  contentCards?: OwnerContentCard[];
   skipRouterRefresh?: boolean;
   // Owner-facing surfaces (/app/*) must not show even the option to reveal
   // internal identifiers (Workflow/Approval IDs, raw payload JSON) -- unlike
@@ -73,6 +79,7 @@ function formatDate(value: string) {
 export default function ApprovalCard({
   approval,
   contentItems,
+  contentCards,
   skipRouterRefresh,
   hideTechnicalDetails,
   allowRevisionRequest,
@@ -134,6 +141,7 @@ export default function ApprovalCard({
                   contentStep?.assignedEmployeeName ?? "Content Writer"
                 }
                 items={contentItems}
+                contentCards={contentCards}
                 skipRouterRefresh={skipRouterRefresh}
                 onRevisionStart={onRevisionStart}
                 onRevised={onRevised}
@@ -147,7 +155,17 @@ export default function ApprovalCard({
               />
             ) : null}
 
-            {imageOutput && imageStep ? (
+            {/* Once contentCards exists, each item's image already renders
+                inline above (see ContentItemsPreview) -- showing this
+                snapshot-based section too would either duplicate it (Admin,
+                where requestPayload is intact) or show a stale image if the
+                item was revised since the approval was requested. Only
+                falls back to this section when there's no live content
+                item for this to attach to (contentCards empty/not
+                provided). */}
+            {imageOutput &&
+            imageStep &&
+            (!contentCards || contentCards.length === 0) ? (
               <ImagePlanPreview
                 employeeName={imageStep.assignedEmployeeName}
                 output={imageOutput}

@@ -19,6 +19,16 @@ import {
 const DEFAULT_MODEL = "gpt-4.1-mini";
 const IMAGE_GENERATION_MODEL = "gpt-image-1";
 
+// Dedicated model for the prompt-enhancement pass below -- the planning
+// step's own model (DEFAULT_MODEL, a "mini" model by default) is busy
+// filling out a 15-field strict JSON schema in one shot; asking it to also
+// write rich, professional poster-copy inside one of those fields
+// consistently lost the fight (see AGENTS.md bug report comparing to
+// ChatGPT web, which always runs a separate rewrite pass through a
+// stronger chat model before its own image model). A plain-text,
+// single-purpose call to a stronger model reliably does better.
+const IMAGE_PROMPT_ENHANCER_MODEL = "gpt-4o";
+
 type GptImageSize = "1024x1024" | "1024x1536" | "1536x1024";
 
 /**
@@ -70,6 +80,82 @@ function mapAspectRatioToImageSize(
 }
 
 /**
+ * Rewrites the planning step's short imagePrompt into a detailed,
+ * professional ad/poster prompt before it ever reaches gpt-image-1 --
+ * layout, typography, badge/ribbon treatment for price/headline text,
+ * decorative elements, poster-style composition instead of "photo with
+ * text stamped on top". This is the step ChatGPT's own web image tool
+ * always runs (rewriting the user's short prompt through a chat model)
+ * that this pipeline was skipping, calling gpt-image-1 with the raw
+ * planning-step prompt directly (see AGENTS.md bug report: side-by-side
+ * against ChatGPT web with the same short prompt, this pipeline's output
+ * read as a plain photo, ChatGPT's read as a real designed ad).
+ * Falls back to the original prompt (not thrown) if the rewrite fails or
+ * comes back empty -- a worse prompt still beats no image at all.
+ */
+export async function enhanceImagePromptForPoster(input: {
+  tenantId?: number | null;
+  basePrompt: string;
+  textOverlay: string | null;
+  title: string;
+  visualConcept: string;
+  subject: string;
+  environment: string;
+  mood: string;
+  aspectRatio: string;
+}): Promise<string> {
+  try {
+    const completion = await routeChatCompletion({
+      tenantId: input.tenantId,
+      departmentKey: "marketing",
+      employeeKey: "image_creator",
+      model: IMAGE_PROMPT_ENHANCER_MODEL,
+      temperature: 0.7,
+      messages: [
+        {
+          role: "system",
+          content: [
+            "You are an expert AI image prompt engineer specializing in professional advertising/promotional poster images for social media posts -- not plain product photography.",
+            "You receive a short, rough image brief and rewrite it into one detailed, professional prompt ready to send directly to an image generation model.",
+            "",
+            "Rules:",
+            "- This is an advertising poster for a sales/promotional post, not a plain product photo. Design it like a professional graphic designer's ad, not a photo with text pasted over it.",
+            "- If a headline/sub-headline/price text is given below, describe exactly how it's laid out: large, bold, high-contrast typography (numbers especially large for a price); a clear badge/ribbon/tag shape behind or around the price/discount text, not floating loosely on the photo; readable, modern Thai typography if the text is Thai.",
+            "- Describe decorative elements appropriate to the product/mood (ribbons, stars, decorative frames, dynamic lines, subtle patterns or halftone) that reinforce a promotional feel.",
+            "- Describe a layered poster composition (product as the clear focal point, text/badges as a distinctly designed layer on top), not a flat single-layer photo.",
+            "- Keep the original product, scene, and mood intent from the brief below -- never invent a different product, price, or detail not present in it.",
+            "- Never mention any AI model or provider name.",
+            "- Respond in English (image models follow English prompts most reliably) except any text that must literally appear rendered in the image (headline/sub-headline/price) -- write that exact text in its original language, in quotes, exactly as given.",
+            "- Respond with only the rewritten prompt itself. No preamble, no 'Prompt:' prefix, no wrapping quotes around the whole thing.",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: [
+            `Title: ${input.title}`,
+            `Visual concept: ${input.visualConcept}`,
+            `Subject: ${input.subject}`,
+            `Environment: ${input.environment}`,
+            `Mood: ${input.mood}`,
+            `Target aspect ratio: ${input.aspectRatio}`,
+            input.textOverlay
+              ? `Text that must appear in the image: "${input.textOverlay}"`
+              : "No text overlay required for this one.",
+            "",
+            "Original short image brief to rewrite:",
+            input.basePrompt,
+          ].join("\n"),
+        },
+      ],
+    });
+
+    return completion.content?.trim() || input.basePrompt;
+  } catch {
+    return input.basePrompt;
+  }
+}
+
+/**
  * Generates the actual image file for one Image Asset plan via gpt-image-1
  * and saves it through the same media-storage.ts pipeline chat
  * attachments/uploads already use, returning the /media/... URL to persist
@@ -79,6 +165,7 @@ function mapAspectRatioToImageSize(
  * since the Images API has no separate negative-prompt parameter.
  */
 export async function generateImageAssetFile(input: {
+  tenantId?: number | null;
   workflowId: number;
   asset: Pick<
     ImageAssetPlan,
@@ -87,30 +174,41 @@ export async function generateImageAssetFile(input: {
     | "negativePrompt"
     | "aspectRatio"
     | "textOverlay"
+    | "title"
+    | "visualConcept"
+    | "subject"
+    | "environment"
+    | "mood"
   >;
 }): Promise<string> {
   const client = getOpenAIClient();
 
-  // textOverlay was previously planned by the LLM but never actually sent
-  // to the image model -- imagePrompt/negativePrompt were the only two
-  // fields folded in here, so a planned headline/price/CTA overlay never
-  // rendered into the image at all (see the Owner bug report: generated
-  // images read as generic photography, not promo-ready). gpt-image-1 has
-  // no separate text-overlay parameter, so it has to be part of the prompt
-  // text itself, same as negativePrompt below.
-  const promptWithOverlay = input.asset.textOverlay
-    ? `${input.asset.imagePrompt}\n\nInclude this text rendered clearly and legibly in the image, positioned so it doesn't cover the main subject: "${input.asset.textOverlay}"`
-    : input.asset.imagePrompt;
+  const enhancedPrompt = await enhanceImagePromptForPoster({
+    tenantId: input.tenantId,
+    basePrompt: input.asset.imagePrompt,
+    textOverlay: input.asset.textOverlay,
+    title: input.asset.title,
+    visualConcept: input.asset.visualConcept,
+    subject: input.asset.subject,
+    environment: input.asset.environment,
+    mood: input.asset.mood,
+    aspectRatio: input.asset.aspectRatio,
+  });
 
   const prompt = input.asset.negativePrompt
-    ? `${promptWithOverlay}\n\nAvoid: ${input.asset.negativePrompt}`
-    : promptWithOverlay;
+    ? `${enhancedPrompt}\n\nAvoid: ${input.asset.negativePrompt}`
+    : enhancedPrompt;
 
+  // Explicit "high" rather than "auto" -- auto lets gpt-image-1 pick a
+  // lower internal quality tier on its own when it judges the prompt
+  // "simple enough", which is exactly the wrong call for something meant
+  // to be posted as a real ad. Costs more per image; that's the right
+  // trade for content the Owner is about to publish.
   const response = await client.images.generate({
     model: IMAGE_GENERATION_MODEL,
     prompt,
     size: mapAspectRatioToImageSize(input.asset.aspectRatio),
-    quality: "auto",
+    quality: "high",
     n: 1,
   });
 
@@ -695,6 +793,7 @@ export async function runImageCreator(
     output.assets.map(async (asset) => ({
       ...asset,
       imageUrl: await generateImageAssetFile({
+        tenantId: input.tenantId,
         workflowId: input.workflowId,
         asset,
       }),
@@ -927,6 +1026,7 @@ export async function reviseImageItem(
   const asset: ImageAssetPlan = {
     ...revisedAsset,
     imageUrl: await generateImageAssetFile({
+      tenantId: input.tenantId,
       workflowId: input.workflowId,
       asset: revisedAsset,
     }),

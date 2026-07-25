@@ -3,12 +3,22 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import MediaImagePreview from "@/components/marketing/MediaImagePreview";
 import type { StoredContentItem } from "@/lib/content-items-store";
+import type { OwnerContentCard } from "@/lib/marketing-content-preview";
 
 type ContentItemsPreviewProps = {
   workflowId: number;
   employeeName: string;
   items: StoredContentItem[];
+  // Matched to `items` by sequence (see contentCards.find below) -- the
+  // image/video plan+file for each item, sourced live from
+  // getOwnerContentCards instead of the approval's requestPayload
+  // snapshot (which is null on every Owner session -- see AGENTS.md bug
+  // report: chat approval cards never had an image to show at all).
+  // Optional because the Admin marketing workflow page still calls this
+  // without it, showing ImagePlanPreview as a separate section instead.
+  contentCards?: OwnerContentCard[];
   // The chat's ApprovalCard drives its own poll-based refresh (see
   // TaskStatusCard) -- router.refresh() there would only re-fetch RSC data
   // for the current page, which the chat doesn't read, while still paying
@@ -37,6 +47,7 @@ const STATUS_LABELS: Record<string, string> = {
 function ContentItemCard({
   workflowId,
   item,
+  card,
   skipRouterRefresh,
   onRevisionStart,
   onRevised,
@@ -45,6 +56,7 @@ function ContentItemCard({
 }: {
   workflowId: number;
   item: StoredContentItem;
+  card?: OwnerContentCard;
   skipRouterRefresh?: boolean;
   onRevisionStart?: (item: StoredContentItem) => void;
   onRevised?: (item: StoredContentItem) => void;
@@ -175,6 +187,14 @@ function ContentItemCard({
         {hideTechnicalDetails ? "คำกระตุ้นให้ทำ" : "CTA"}: {content.callToAction}
       </p>
 
+      {card?.image?.imageUrl ? (
+        <MediaImagePreview
+          src={card.image.imageUrl}
+          alt={card.image.title}
+          downloadName={`content-${item.sequence}-image.png`}
+        />
+      ) : null}
+
       {item.revisionNote ? (
         <p className="mt-2 text-xs text-slate-500">
           หมายเหตุแก้ไขล่าสุด: {item.revisionNote}
@@ -252,6 +272,7 @@ export default function ContentItemsPreview({
   workflowId,
   employeeName,
   items,
+  contentCards,
   skipRouterRefresh,
   onRevisionStart,
   onRevised,
@@ -272,6 +293,9 @@ export default function ContentItemsPreview({
       {items.map((item) => (
         <ContentItemCard
           key={item.id}
+          card={contentCards?.find(
+            (candidate) => candidate.sequence === item.sequence,
+          )}
           workflowId={workflowId}
           item={item}
           skipRouterRefresh={skipRouterRefresh}

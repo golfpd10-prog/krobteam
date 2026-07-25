@@ -10,6 +10,7 @@ import TaskStatusBadge, {
 import type { WorkflowApproval } from "@/lib/approvals";
 import type { ChatAttachment } from "@/lib/chat-attachments";
 import type { StoredContentItem } from "@/lib/content-items-store";
+import type { OwnerContentCard } from "@/lib/marketing-content-preview";
 
 const POLL_INTERVAL_MS = 4000;
 const MAX_POLL_BACKOFF_MS = 30000;
@@ -37,6 +38,7 @@ type TaskMarketingWorkflow = {
   status: string;
   error: string | null;
   contentItems: StoredContentItem[];
+  contentCards: OwnerContentCard[];
 };
 
 type TaskStatusResponse = {
@@ -242,6 +244,7 @@ export default function TaskStatusCard({
         <ApprovalCard
           approval={pendingApproval}
           contentItems={marketingWorkflow?.contentItems ?? []}
+          contentCards={marketingWorkflow?.contentCards ?? []}
           skipRouterRefresh
           hideTechnicalDetails={hideTechnicalDetails}
           allowRevisionRequest={allowRevisionRequest}

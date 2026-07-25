@@ -7,6 +7,7 @@ import {
   type StoredContentItem,
 } from "@/lib/content-items-store";
 import { db } from "@/lib/db";
+import { getOwnerContentCards } from "@/lib/marketing-content-preview";
 import {
   assertTenantAccessible,
   TenantScopeError,
@@ -145,6 +146,21 @@ export async function GET(
         ? redactContentItemsForOwner(rawContentItems)
         : rawContentItems;
 
+    // The chat's ApprovalCard used to derive its image/video preview from
+    // pendingApproval.requestPayload.completedSteps -- a one-time snapshot
+    // taken when the approval was *created*, and nulled outright for Owner
+    // sessions by redactApprovalForOwner below, so an Owner's chat approval
+    // card never had an image to show at all (see bug report: content
+    // showed up in the chat card, but never with a picture). Already
+    // Owner-safe (same shape /app/tasks/{id} renders via ContentCardReview)
+    // and safe for Admin too -- the technical fields it omits (camera
+    // direction, imagePrompt, etc.) are still visible there via the raw
+    // payload JSON toggle, so nothing is lost by using this lighter shape
+    // for the actual image display.
+    const contentCards = marketingWorkflowRow
+      ? await getOwnerContentCards(Number(marketingWorkflowRow.id))
+      : [];
+
     // Redact for Owner sessions -- this response reaches the browser as a
     // live, inspectable network call regardless of what the calling UI
     // chooses to render, so hiding it client-side isn't enough.
@@ -178,6 +194,7 @@ export async function GET(
             status: marketingWorkflowRow.status,
             error: marketingWorkflowRow.error,
             contentItems,
+            contentCards,
           }
         : null,
     });

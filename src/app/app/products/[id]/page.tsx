@@ -2,8 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import ProductForm from "@/components/products/ProductForm";
+import ProductVariantManager from "@/components/products/ProductVariantManager";
 import { requireOwnerUser } from "@/lib/owner-auth";
-import { getProduct, productThumbColor } from "@/lib/owner-products";
+import {
+  getProduct,
+  listProductVariants,
+  productThumbColor,
+} from "@/lib/owner-products";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +38,11 @@ export default async function OwnerProductDetailPage({
   if (!product) {
     notFound();
   }
+
+  const variants = await listProductVariants(
+    user.tenantId,
+    productId,
+  );
 
   return (
     <div className="px-7 py-6">
@@ -66,6 +76,11 @@ export default async function OwnerProductDetailPage({
         </div>
 
         <ProductForm mode="edit" product={product} />
+
+        <ProductVariantManager
+          productId={product.id}
+          variants={variants}
+        />
       </div>
     </div>
   );

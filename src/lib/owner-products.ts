@@ -3,6 +3,8 @@ import {
   isProductStatus,
   type Product,
   type ProductStatus,
+  type ProductVariant,
+  type ProductVariantInput,
 } from "@/lib/product-types";
 
 // Re-exported so existing server-side importers (API routes, Server
@@ -12,8 +14,11 @@ import {
 export {
   PRODUCT_STATUS_VALUES,
   isProductStatus,
+  parseProductVariantInput,
   type Product,
   type ProductStatus,
+  type ProductVariant,
+  type ProductVariantInput,
 } from "@/lib/product-types";
 
 type ProductRow = {
@@ -340,4 +345,176 @@ export function productThumbColor(category: string): string {
   const index = Math.abs(hash) % THUMB_PALETTE.length;
 
   return THUMB_PALETTE[index];
+}
+
+type ProductVariantRow = {
+  id: string;
+  tenant_id: string;
+  product_id: string;
+  option_label: string;
+  option_value: string;
+  sku: string;
+  price: string;
+  stock: number;
+  created_at: string;
+  updated_at: string;
+};
+
+function mapVariantRow(row: ProductVariantRow): ProductVariant {
+  return {
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    productId: Number(row.product_id),
+    optionLabel: row.option_label,
+    optionValue: row.option_value,
+    sku: row.sku,
+    price: Number(row.price),
+    stock: row.stock,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const PRODUCT_VARIANT_COLUMNS = `
+  id, tenant_id, product_id, option_label, option_value, sku, price,
+  stock, created_at, updated_at
+`;
+
+export async function listProductVariants(
+  tenantId: number,
+  productId: number,
+): Promise<ProductVariant[]> {
+  const result = await db.query<ProductVariantRow>(
+    `
+      SELECT ${PRODUCT_VARIANT_COLUMNS}
+      FROM product_variants
+      WHERE tenant_id = $1 AND product_id = $2
+      ORDER BY created_at ASC;
+    `,
+    [tenantId, productId],
+  );
+
+  return result.rows.map(mapVariantRow);
+}
+
+export type CreateProductVariantResult =
+  | { ok: true; variant: ProductVariant }
+  | { ok: false; error: "duplicate_sku" | "product_not_found" };
+
+export async function createProductVariant(
+  tenantId: number,
+  productId: number,
+  input: ProductVariantInput,
+): Promise<CreateProductVariantResult> {
+  const product = await getProduct(tenantId, productId);
+
+  if (!product) {
+    return { ok: false, error: "product_not_found" };
+  }
+
+  try {
+    const result = await db.query<ProductVariantRow>(
+      `
+        INSERT INTO product_variants (
+          tenant_id, product_id, option_label, option_value, sku,
+          price, stock
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING ${PRODUCT_VARIANT_COLUMNS};
+      `,
+      [
+        tenantId,
+        productId,
+        input.optionLabel,
+        input.optionValue,
+        input.sku,
+        input.price,
+        input.stock,
+      ],
+    );
+
+    return { ok: true, variant: mapVariantRow(result.rows[0]) };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code: string }).code === "23505"
+    ) {
+      return { ok: false, error: "duplicate_sku" };
+    }
+
+    throw error;
+  }
+}
+
+export type UpdateProductVariantResult =
+  | { ok: true; variant: ProductVariant }
+  | { ok: false; error: "not_found" | "duplicate_sku" };
+
+export async function updateProductVariant(
+  tenantId: number,
+  productId: number,
+  variantId: number,
+  input: ProductVariantInput,
+): Promise<UpdateProductVariantResult> {
+  try {
+    const result = await db.query<ProductVariantRow>(
+      `
+        UPDATE product_variants
+        SET
+          option_label = $4,
+          option_value = $5,
+          sku = $6,
+          price = $7,
+          stock = $8,
+          updated_at = NOW()
+        WHERE id = $1 AND tenant_id = $2 AND product_id = $3
+        RETURNING ${PRODUCT_VARIANT_COLUMNS};
+      `,
+      [
+        variantId,
+        tenantId,
+        productId,
+        input.optionLabel,
+        input.optionValue,
+        input.sku,
+        input.price,
+        input.stock,
+      ],
+    );
+
+    const row = result.rows[0];
+
+    if (!row) {
+      return { ok: false, error: "not_found" };
+    }
+
+    return { ok: true, variant: mapVariantRow(row) };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as { code: string }).code === "23505"
+    ) {
+      return { ok: false, error: "duplicate_sku" };
+    }
+
+    throw error;
+  }
+}
+
+export async function deleteProductVariant(
+  tenantId: number,
+  productId: number,
+  variantId: number,
+): Promise<boolean> {
+  const result = await db.query(
+    `
+      DELETE FROM product_variants
+      WHERE id = $1 AND tenant_id = $2 AND product_id = $3;
+    `,
+    [variantId, tenantId, productId],
+  );
+
+  return (result.rowCount ?? 0) > 0;
 }

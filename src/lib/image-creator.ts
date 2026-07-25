@@ -208,18 +208,32 @@ export async function generateImageAssetFile(input: {
     ? `${enhancedPrompt}\n\nAvoid: ${input.asset.negativePrompt}`
     : enhancedPrompt;
 
-  // Explicit "high" rather than "auto" -- auto lets gpt-image-1 pick a
-  // lower internal quality tier on its own when it judges the prompt
-  // "simple enough", which is exactly the wrong call for something meant
-  // to be posted as a real ad. Costs more per image; that's the right
-  // trade for content the Owner is about to publish.
-  const response = await client.images.generate({
-    model: IMAGE_GENERATION_MODEL,
-    prompt,
-    size: mapAspectRatioToImageSize(input.asset.aspectRatio),
-    quality: "high",
-    n: 1,
-  });
+  // Explicit "high" rather than "auto" -- auto lets the model pick a lower
+  // internal quality tier on its own when it judges the prompt "simple
+  // enough", which is exactly the wrong call for something meant to be
+  // posted as a real ad. Costs more (and takes longer) per image; that's
+  // the right trade for content the Owner is about to publish.
+  //
+  // maxRetries/timeout explicit rather than the SDK's defaults (2 retries,
+  // 10-minute-per-attempt timeout, and per the SDK's own docs "request
+  // timeouts are retried by default, so in a worst-case scenario you may
+  // wait much longer than this timeout") -- a single slow/failed attempt
+  // could otherwise silently retry twice more with no visibility, which is
+  // the leading suspect for the multi-minute waits observed in testing
+  // (each image_creator step's own duration in the DB matches roughly
+  // 1 high-quality generation, but 2-3x that on the slower runs -- exactly
+  // what one hidden SDK-level retry would look like). One retry, 90s cap
+  // per attempt: fails fast and predictably instead of silently compounding.
+  const response = await client.images.generate(
+    {
+      model: IMAGE_GENERATION_MODEL,
+      prompt,
+      size: mapAspectRatioToImageSize(input.asset.aspectRatio),
+      quality: "high",
+      n: 1,
+    },
+    { maxRetries: 1, timeout: 90000 },
+  );
 
   const base64 = response.data?.[0]?.b64_json;
 

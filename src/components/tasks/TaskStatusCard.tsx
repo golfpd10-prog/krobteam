@@ -94,6 +94,13 @@ export default function TaskStatusCard({
   const awaitingApprovalMessageRef = useRef(false);
   const hasPostedDownloadRef = useRef(false);
   const consecutiveFailuresRef = useRef(0);
+  // Fires once, the first poll that finds a pending approval -- a real new
+  // chat bubble (not just this card silently re-rendering in place) so the
+  // Owner gets an unmistakable signal that content is ready to review,
+  // instead of having to notice the same card changed shape on its own
+  // (see AGENTS.md bug report: Owner watched the card sit at "กำลังดำเนินการ"
+  // through a hard refresh with no new message ever appearing).
+  const hasNotifiedReadyForReviewRef = useRef(false);
 
   useEffect(() => {
     let isCancelled = false;
@@ -162,6 +169,18 @@ export default function TaskStatusCard({
           body.pendingApprovalAllowsRevisionRequest,
         );
         setMarketingWorkflow(body.marketingWorkflow);
+
+        if (
+          body.pendingApproval &&
+          !hasNotifiedReadyForReviewRef.current
+        ) {
+          hasNotifiedReadyForReviewRef.current = true;
+
+          onAppendMessage?.({
+            content:
+              "เนื้อหาพร้อมให้ตรวจแล้วค่ะ ดูรายละเอียดด้านล่างได้เลยนะคะ",
+          });
+        }
 
         if (
           awaitingApprovalMessageRef.current &&
@@ -290,23 +309,32 @@ export default function TaskStatusCard({
   }
 
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-      <span className="text-sm font-bold text-emerald-800">
-        ✓ สร้างงานแล้ว:
-      </span>
+    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm font-bold text-emerald-800">
+          ✓ สร้างงานแล้ว:
+        </span>
 
-      <Link
-        href={
-          hideTechnicalDetails
-            ? `/app/tasks/${taskId}`
-            : `/tasks/${taskId}`
-        }
-        className="text-sm font-bold text-emerald-700 underline hover:text-emerald-900"
-      >
-        {title}
-      </Link>
+        <Link
+          href={
+            hideTechnicalDetails
+              ? `/app/tasks/${taskId}`
+              : `/tasks/${taskId}`
+          }
+          className="text-sm font-bold text-emerald-700 underline hover:text-emerald-900"
+        >
+          {title}
+        </Link>
 
-      <TaskStatusBadge status={status} thai={hideTechnicalDetails} />
+        <TaskStatusBadge status={status} thai={hideTechnicalDetails} />
+      </div>
+
+      {status === "in_progress" ? (
+        <p className="mt-2 text-xs text-emerald-700">
+          ทีมงานกำลังจัดทำเนื้อหาให้อยู่ค่ะ ถ้ามีรูปภาพประกอบอาจใช้เวลา
+          2-3 นาทีต่อภาพ รอสักครู่นะคะ เดี๋ยวมะลิจะแจ้งทันทีที่พร้อมให้ตรวจ
+        </p>
+      ) : null}
     </div>
   );
 }

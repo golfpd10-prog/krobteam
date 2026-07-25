@@ -247,9 +247,14 @@ export default async function OwnerTaskDetailPage({
               // right now. Must not reuse the "พร้อมแล้ว" copy/green above:
               // an Owner glancing at just this banner (not the small status
               // badge further down) would otherwise read this as finished.
-              <p className="text-sm font-bold text-amber-900">
-                {unifiedStatus.label}
-              </p>
+              <>
+                <p className="text-sm font-bold text-amber-900">
+                  {unifiedStatus.label}
+                </p>
+                <p className="mt-1 text-xs text-amber-800">
+                  ถ้ามีรูปภาพประกอบอาจใช้เวลา 2-3 นาทีต่อภาพ รอสักครู่นะคะ
+                </p>
+              </>
             )}
 
             {contentCards.length > 0 ? (

@@ -71,17 +71,66 @@ const ACTIVITY_STATUS_FILTERS: {
   },
 ];
 
+// Two dashboard status cards don't map onto a single tab above:
+// - "รออนุมัติ" (formerly "รอคุณตัดสินใจ") is the dashboard's combined count
+//   of needsOwnerReview + awaitingApproval (see summarizeOwnerActivity) --
+//   two tabs here, one number there.
+// - "เสร็จแล้วเดือนนี้" additionally restricts "done" to the current
+//   month (same createdAt-based month check summarizeOwnerActivity uses).
+// Neither gets its own permanent chip (that would either collide with the
+// existing "รออนุมัติ" tab's name or add a redundant "เสร็จแล้ว" variant) --
+// landing via the dashboard's link instead applies the matching rows with
+// a banner explaining what's filtered, and picking any visible chip
+// (including "ทั้งหมด") clears it back to normal.
+type DashboardStatusFilter = "awaitingDecision" | "doneThisMonth";
+
+function isDoneThisMonth(row: OwnerActivityRow): boolean {
+  if (row.statusKey !== "done") {
+    return false;
+  }
+
+  const createdAt = new Date(row.createdAt);
+  const now = new Date();
+
+  return (
+    createdAt.getUTCFullYear() === now.getUTCFullYear() &&
+    createdAt.getUTCMonth() === now.getUTCMonth()
+  );
+}
+
+function parseDashboardStatusParam(
+  value: string | null,
+): DashboardStatusFilter | ActivityStatusFilter | "all" {
+  if (value === "awaitingDecision" || value === "doneThisMonth") {
+    return value;
+  }
+
+  if (
+    ACTIVITY_STATUS_FILTERS.some((filter) => filter.key === value)
+  ) {
+    return value as ActivityStatusFilter;
+  }
+
+  return "all";
+}
+
 export default function OwnerActivityTable({
   rows,
   tenantId,
+  initialStatus,
 }: {
   rows: OwnerActivityRow[];
   tenantId: number;
+  // Raw ?status= value from the URL (see /app/activity/page.tsx) -- lets
+  // the dashboard's status cards deep-link into a pre-filtered view
+  // instead of always landing on the unfiltered list (see bug report:
+  // every card linked to the exact same unfiltered /app/activity).
+  initialStatus?: string | null;
 }) {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<
-    ActivityStatusFilter | "all"
-  >("all");
+    ActivityStatusFilter | "all" | DashboardStatusFilter
+  >(() => parseDashboardStatusParam(initialStatus ?? null));
 
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<
     Set<number>
@@ -93,11 +142,31 @@ export default function OwnerActivityTable({
     (filter) => filter.key === statusFilter,
   );
 
-  const filteredRows = rows.filter(
-    (row) =>
-      statusFilter === "all" ||
-      (activeFilter?.matches(row.statusKey) ?? false),
-  );
+  const filteredRows = rows.filter((row) => {
+    if (statusFilter === "all") {
+      return true;
+    }
+
+    if (statusFilter === "awaitingDecision") {
+      return (
+        row.statusKey === "needsOwnerReview" ||
+        row.statusKey === "awaitingApproval"
+      );
+    }
+
+    if (statusFilter === "doneThisMonth") {
+      return isDoneThisMonth(row);
+    }
+
+    return activeFilter?.matches(row.statusKey) ?? false;
+  });
+
+  const dashboardFilterBannerText: string | null =
+    statusFilter === "awaitingDecision"
+      ? "แสดงเฉพาะงานที่รออนุมัติหรือรอให้คุณตรวจเอง (ตรงกับการ์ด \"รออนุมัติ\" ในหน้าแดชบอร์ด)"
+      : statusFilter === "doneThisMonth"
+        ? "แสดงเฉพาะงานที่เสร็จในเดือนนี้ (ตรงกับการ์ด \"เสร็จแล้วเดือนนี้\" ในหน้าแดชบอร์ด)"
+        : null;
 
   const approvableRows = filteredRows.filter(
     (row) => row.approvalId !== null,
@@ -219,6 +288,12 @@ export default function OwnerActivityTable({
           </button>
         ))}
       </div>
+
+      {dashboardFilterBannerText ? (
+        <div className="mb-3 rounded-lg border border-owner-border bg-owner-brand-soft px-3 py-2 text-[12.5px] font-semibold text-owner-brand-dark">
+          {dashboardFilterBannerText}
+        </div>
+      ) : null}
 
       {approvableRows.length > 0 ? (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-owner-border bg-owner-plane px-3 py-2">

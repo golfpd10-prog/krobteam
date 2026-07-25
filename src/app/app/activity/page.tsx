@@ -6,8 +6,17 @@ import { requireOwnerUser } from "@/lib/owner-auth";
 
 export const dynamic = "force-dynamic";
 
-export default async function OwnerActivityPage() {
+type PageProps = {
+  searchParams: Promise<{
+    status?: string;
+  }>;
+};
+
+export default async function OwnerActivityPage({
+  searchParams,
+}: PageProps) {
   const user = await requireOwnerUser();
+  const { status } = await searchParams;
 
   if (user.tenantId === null) {
     return <AdminPreviewNotice />;
@@ -37,6 +46,7 @@ export default async function OwnerActivityPage() {
           <OwnerActivityTable
             rows={rows}
             tenantId={user.tenantId}
+            initialStatus={status}
           />
         </div>
       </div>

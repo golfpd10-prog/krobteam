@@ -82,14 +82,29 @@ export async function generateImageAssetFile(input: {
   workflowId: number;
   asset: Pick<
     ImageAssetPlan,
-    "sequence" | "imagePrompt" | "negativePrompt" | "aspectRatio"
+    | "sequence"
+    | "imagePrompt"
+    | "negativePrompt"
+    | "aspectRatio"
+    | "textOverlay"
   >;
 }): Promise<string> {
   const client = getOpenAIClient();
 
-  const prompt = input.asset.negativePrompt
-    ? `${input.asset.imagePrompt}\n\nAvoid: ${input.asset.negativePrompt}`
+  // textOverlay was previously planned by the LLM but never actually sent
+  // to the image model -- imagePrompt/negativePrompt were the only two
+  // fields folded in here, so a planned headline/price/CTA overlay never
+  // rendered into the image at all (see the Owner bug report: generated
+  // images read as generic photography, not promo-ready). gpt-image-1 has
+  // no separate text-overlay parameter, so it has to be part of the prompt
+  // text itself, same as negativePrompt below.
+  const promptWithOverlay = input.asset.textOverlay
+    ? `${input.asset.imagePrompt}\n\nInclude this text rendered clearly and legibly in the image, positioned so it doesn't cover the main subject: "${input.asset.textOverlay}"`
     : input.asset.imagePrompt;
+
+  const prompt = input.asset.negativePrompt
+    ? `${promptWithOverlay}\n\nAvoid: ${input.asset.negativePrompt}`
+    : promptWithOverlay;
 
   const response = await client.images.generate({
     model: IMAGE_GENERATION_MODEL,
@@ -586,15 +601,17 @@ export async function runImageCreator(
             "",
             "กฎสำคัญ:",
             "- สร้าง asset เฉพาะ Content Item ที่ต้องใช้ภาพ",
-            "- ห้ามแต่งรายละเอียดสินค้า โลโก้ สีแบรนด์ บรรจุภัณฑ์ หรือคุณสมบัติที่ไม่มีข้อมูล",
+            "- ห้ามแต่งรายละเอียดสินค้า โลโก้ สีแบรนด์ บรรจุภัณฑ์ ราคา หรือคุณสมบัติที่ไม่มีข้อมูล -- ใส่ราคาในภาพได้ก็ต่อเมื่อมีราคาจริงระบุอยู่ใน Original Owner Request, Strategy Brief หรือ Content Item เท่านั้น ห้ามคิดราคาขึ้นเองเด็ดขาด",
             "- หากไม่มีข้อมูลแบรนด์ ให้ใช้แนวทางกลางและบันทึกใน missingInformation",
-            "- Image Prompt ต้องอธิบาย visual concept, subject, environment, composition, lighting, mood และ camera direction",
+            "- พิจารณาก่อนว่า Content Item นี้เป็นเนื้อหาขายของ/โปรโมชั่น (มี callToAction ชัดเจน, funnelStage ท้ายๆ, หรือกระตุ้นให้ซื้อ/สั่ง) หรือเป็นเนื้อหาสร้างการรับรู้แบรนด์ทั่วไป",
+            "  - ถ้าเป็นเนื้อหาขายของ/โปรโมชั่น: ภาพต้องใช้งานเป็นภาพโฆษณาได้จริง ไม่ใช่แค่ภาพสวยๆ -- ต้องมี headline สั้นกระชับ (ดึงจาก Hook หรือ CTA), sub-headline ถ้าช่วยขยายความได้ และราคา/โปรโมชั่นถ้ามีข้อมูลจริง ใส่เป็น textOverlay และอธิบายใน imagePrompt ว่าจะวางข้อความเหล่านี้ตรงไหนของภาพให้อ่านชัดเจน ไม่บังสินค้า/ตัวแบบ",
+            "  - ถ้าเป็นเนื้อหาสร้างการรับรู้แบรนด์ทั่วไป: textOverlay เป็น null ได้ตามปกติ",
+            "- Image Prompt ต้องอธิบาย visual concept, subject, environment, composition, lighting, mood, camera direction และตำแหน่ง/สไตล์ตัวอักษรของ textOverlay (ถ้ามี) ให้ Image Generation Model วาดข้อความได้ชัดเจนอ่านออก",
             "- ห้ามระบุชื่อ AI Model หรือ Provider",
             "- ห้ามอ้างว่าได้สร้างภาพจริง เพราะขั้นนี้สร้างเฉพาะแผนและ Prompt",
-            "- textOverlay ต้องสั้นและสัมพันธ์กับ Hook หรือ CTA หากไม่จำเป็นให้เป็น null",
             "- aspectRatio ต้องเหมาะกับ Facebook",
             "- negativePrompt ต้องช่วยลดข้อความผิด รูปร่างผิด โลโก้ปลอม ภาพเบลอ และองค์ประกอบผิดธรรมชาติ",
-            "- ตอบเป็นภาษาไทย แต่ imagePrompt และ negativePrompt สามารถเป็นภาษาอังกฤษเพื่อพร้อมส่งให้ Capability Layer",
+            "- ตอบเป็นภาษาไทย แต่ imagePrompt และ negativePrompt สามารถเป็นภาษาอังกฤษเพื่อพร้อมส่งให้ Capability Layer -- ถ้ามี textOverlay เป็นภาษาไทย ให้เขียนข้อความ Thai นั้นตรงตัวใน imagePrompt (ในเครื่องหมายคำพูด) ไม่ต้องแปลเป็นอังกฤษ",
           ].join("\n"),
         },
         {
@@ -837,7 +854,8 @@ export async function reviseImageItem(
             "- แก้ไขเฉพาะ Image Asset ที่ระบุเท่านั้น ห้ามเปลี่ยน sequence หรือ contentSequence",
             "- ใช้ Image Asset อื่นในชุดเดียวกันเป็น context เพื่อรักษาความสอดคล้องของสไตล์และแบรนด์ แต่ห้ามคัดลอกหรือเปลี่ยนแปลงชิ้นอื่น",
             "- ทำตามคำขอแก้ไขของ Owner ให้ตรงประเด็นที่สุด",
-            "- ห้ามแต่งรายละเอียดสินค้า โลโก้ สีแบรนด์ บรรจุภัณฑ์ หรือคุณสมบัติที่ไม่มีข้อมูล",
+            "- ห้ามแต่งรายละเอียดสินค้า โลโก้ สีแบรนด์ บรรจุภัณฑ์ ราคา หรือคุณสมบัติที่ไม่มีข้อมูล -- ใส่ราคาได้ก็ต่อเมื่อมีราคาจริงระบุอยู่ใน context ที่ให้มาเท่านั้น",
+            "- ถ้า Image Asset เดิมมี textOverlay (headline/sub-headline/ราคา) อยู่แล้ว ให้คงไว้เว้นแต่คำขอแก้ไขจะระบุให้เปลี่ยน และต้องอธิบายตำแหน่ง/สไตล์ข้อความนั้นใน imagePrompt ด้วยเสมอ ไม่ใช่แค่ระบุใน textOverlay เฉยๆ",
             "- Image Prompt ต้องอธิบาย visual concept, subject, environment, composition, lighting, mood และ camera direction",
             "- ห้ามระบุชื่อ AI Model หรือ Provider",
             "- ห้ามอ้างว่าได้สร้างภาพจริง เพราะขั้นนี้สร้างเฉพาะแผนและ Prompt",

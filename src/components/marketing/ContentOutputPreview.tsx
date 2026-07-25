@@ -1,3 +1,4 @@
+import MediaImagePreview from "@/components/marketing/MediaImagePreview";
 import type { ContentWriterOutput } from "@/lib/content-writer";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
 import type { VideoCreatorOutput } from "@/lib/video-creator";
@@ -85,11 +86,13 @@ export function ImagePlanPreview({
           className="rounded-xl border border-slate-200 bg-slate-50 p-4"
         >
           {asset.imageUrl ? (
-            <img
-              src={asset.imageUrl}
-              alt={asset.title}
-              className="mb-3 w-full max-w-xs rounded-lg border border-slate-200 object-cover"
-            />
+            <div className="mb-3">
+              <MediaImagePreview
+                src={asset.imageUrl}
+                alt={asset.title}
+                downloadName={`image-${asset.sequence}.png`}
+              />
+            </div>
           ) : null}
           <p className="text-sm font-bold text-slate-950">{asset.title}</p>
           <p className="mt-1 text-sm text-slate-700">

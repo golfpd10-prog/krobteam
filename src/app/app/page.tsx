@@ -177,11 +177,12 @@ export default async function OwnerDashboardPage() {
       {/* 3. สถานะงาน 4 ช่อง -- lg not sm, same reason as above */}
       <div className="mb-4 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <Link
-          href="/app/activity"
+          href="/app/activity?status=awaitingDecision"
+          prefetch={false}
           className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
           <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-            รอคุณตัดสินใจ
+            รออนุมัติ
           </div>
           <div className="text-[23px] font-bold leading-none text-owner-warning">
             {stats.awaitingDecision}
@@ -189,7 +190,8 @@ export default async function OwnerDashboardPage() {
         </Link>
 
         <Link
-          href="/app/activity"
+          href="/app/activity?status=inProgress"
+          prefetch={false}
           className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
           <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
@@ -201,19 +203,21 @@ export default async function OwnerDashboardPage() {
         </Link>
 
         <Link
-          href="/app/activity"
+          href="/app/activity?status=doneThisMonth"
+          prefetch={false}
           className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
           <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
             เสร็จแล้วเดือนนี้
           </div>
-          <div className="text-[23px] font-bold leading-none text-owner-ink">
+          <div className="text-[23px] font-bold leading-none text-owner-good">
             {stats.doneThisMonth}
           </div>
         </Link>
 
         <Link
-          href="/app/activity"
+          href="/app/activity?status=rejected"
+          prefetch={false}
           className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
           <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
@@ -248,6 +252,7 @@ export default async function OwnerDashboardPage() {
             <div>
               {recentActivity.map((row) => {
                 const { icon, text } = describeOwnerActivity(row);
+                const isRejected = row.statusKey === "rejected";
 
                 return (
                   <Link
@@ -255,8 +260,15 @@ export default async function OwnerDashboardPage() {
                     href={`/app/tasks/${row.taskId}`}
                     className="flex gap-3 border-b border-owner-grid py-2.5 last:border-b-0 hover:bg-owner-brand-soft"
                   >
-                    <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-owner-brand-soft text-sm text-owner-brand-dark">
-                      {icon}
+                    <span
+                      className={[
+                        "flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] border text-sm",
+                        isRejected
+                          ? "border-owner-critical bg-owner-critical-bg text-owner-critical"
+                          : "border-transparent bg-owner-brand-soft text-owner-brand-dark",
+                      ].join(" ")}
+                    >
+                      {isRejected ? "✕" : icon}
                     </span>
 
                     <span className="text-[13px] text-owner-ink">
@@ -271,9 +283,11 @@ export default async function OwnerDashboardPage() {
 
         <div>
           {/* "คุยกับมะลิ" used to have its own small card here with an
-              "เปิดแชท" button -- removed as a duplicate now that
-              MaliHeroCard (top of page) is the one, single entry point to
-              มะลิ, with the command box embedded directly in it. */}
+              "เปิดแชท" button -- removed as a duplicate now that the
+              ตึกบริษัท + chat panel at the top of the page (see
+              LiveGoblinCompanyBuilding above) is the one, single entry
+              point to มะลิ, with the command box embedded directly in
+              it. */}
           <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
             <div className="mb-2 flex items-baseline justify-between">
               <div className="text-[15px] font-bold text-owner-ink">

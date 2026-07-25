@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
+import MediaImagePreview from "@/components/marketing/MediaImagePreview";
 import type { OwnerContentCard } from "@/lib/marketing-content-preview";
 
 type MediaKind = "caption" | "image" | "video";
@@ -261,10 +262,10 @@ function ContentCardItem({
               }
             >
               {card.image.imageUrl ? (
-                <img
+                <MediaImagePreview
                   src={card.image.imageUrl}
                   alt={card.image.title}
-                  className="mt-1.5 w-full max-w-xs rounded-lg border border-owner-border object-cover"
+                  downloadName={`content-${card.sequence}-image.png`}
                 />
               ) : null}
 

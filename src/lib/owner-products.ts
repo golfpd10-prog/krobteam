@@ -15,6 +15,7 @@ export {
   PRODUCT_STATUS_VALUES,
   isProductStatus,
   parseProductVariantInput,
+  productThumbColor,
   type Product,
   type ProductStatus,
   type ProductVariant,
@@ -318,33 +319,6 @@ export function computeProductStats(
     low: products.filter((p) => p.status === "warning").length,
     out: products.filter((p) => p.status === "critical").length,
   };
-}
-
-// No POS/sales-channel integration exists -- there is no real "units sold"
-// figure anywhere in the system, so thumb colors are derived deterministically
-// from the category name instead of being another Owner-entered field (the
-// requested field list was SKU/name/category/price/stock/status/emoji only).
-const THUMB_PALETTE = [
-  "#e6d3b3",
-  "#d9c2a0",
-  "#c9dfb0",
-  "#f0d9a8",
-  "#c9a27a",
-  "#b8c9e0",
-  "#e0b8c9",
-  "#c9e0d4",
-];
-
-export function productThumbColor(category: string): string {
-  let hash = 0;
-
-  for (let i = 0; i < category.length; i += 1) {
-    hash = (hash * 31 + category.charCodeAt(i)) | 0;
-  }
-
-  const index = Math.abs(hash) % THUMB_PALETTE.length;
-
-  return THUMB_PALETTE[index];
 }
 
 type ProductVariantRow = {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import DownloadContentButton from "@/components/marketing/DownloadContentButton";
+import MediaImagePreview from "@/components/marketing/MediaImagePreview";
 import type { ContentWriterOutput } from "@/lib/content-writer";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
 import type { VideoCreatorOutput } from "@/lib/video-creator";
@@ -91,8 +92,31 @@ export default function ChatDownloadCard({
     );
   }
 
+  const imageAssets =
+    state.content.imageCreator?.output.assets.filter(
+      (asset) => asset.imageUrl,
+    ) ?? [];
+
   return (
     <div className="mt-3">
+      {imageAssets.length > 0 ? (
+        // The Owner previously had to leave the chat entirely (go to
+        // "กิจกรรมทั้งหมด" -> open the task) to see the image mะลิ says was
+        // just delivered -- this card only ever showed a download button,
+        // never the image itself. Same MediaImagePreview used on Task
+        // Detail (see ContentCardReview), so it's not squeezed here either.
+        <div className="mb-3 space-y-3">
+          {imageAssets.map((asset) => (
+            <MediaImagePreview
+              key={asset.sequence}
+              src={asset.imageUrl as string}
+              alt={asset.title}
+              downloadName={`image-${asset.sequence}.png`}
+            />
+          ))}
+        </div>
+      ) : null}
+
       <DownloadContentButton
         taskTitle={taskTitle}
         taskId={taskId}

@@ -1,3 +1,5 @@
+import { unstable_cache } from "next/cache";
+
 import type { SecretaryKnowledgeBase } from "@/app/secretary-mali/page";
 import { db } from "@/lib/db";
 
@@ -23,8 +25,26 @@ function parseNumber(value: number | string): number {
  * Knowledge Bases for a single tenant -- used to feed the Owner Mode chat
  * widget (mounted in src/app/app/layout.tsx) the same way the old
  * /app/secretary-mali page did before it became a widget.
+ *
+ * Wrapped in unstable_cache (60s) because layout.tsx runs this on every
+ * single /app/* page load *and* every router.refresh() anywhere under
+ * /app -- e.g. every Approve/Reject click -- and the query is a
+ * multi-join aggregate (COUNT DISTINCT over documents + chunks) whose
+ * result only ever feeds a hidden default (the widget auto-picks
+ * knowledgeBases[0], its own KB selector stays hidden -- see
+ * SecretaryMaliChat's isWidget branch) rather than anything Owner-visible.
+ * A 60s-stale document/chunk count here is unnoticeable; re-running this
+ * join on every unrelated click across the app was not.
  */
-export async function getOwnKnowledgeBases(
+export const getOwnKnowledgeBases = unstable_cache(
+  async (tenantId: number): Promise<SecretaryKnowledgeBase[]> => {
+    return fetchOwnKnowledgeBases(tenantId);
+  },
+  ["owner-knowledge-bases"],
+  { revalidate: 60 },
+);
+
+async function fetchOwnKnowledgeBases(
   tenantId: number,
 ): Promise<SecretaryKnowledgeBase[]> {
   const result = await db.query<KnowledgeBaseDatabaseRow>(

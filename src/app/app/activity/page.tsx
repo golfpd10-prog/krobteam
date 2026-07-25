@@ -34,7 +34,10 @@ export default async function OwnerActivityPage() {
         </div>
 
         <div className="mt-4">
-          <OwnerActivityTable rows={rows} />
+          <OwnerActivityTable
+            rows={rows}
+            tenantId={user.tenantId}
+          />
         </div>
       </div>
     </div>

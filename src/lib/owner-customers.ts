@@ -1,8 +1,8 @@
 import { db } from "@/lib/db";
-import {
-  isCustomerChannel,
-  type Customer,
-  type CustomerChannel,
+import type {
+  Customer,
+  CustomerChannel,
+  CustomerInput,
 } from "@/lib/customer-types";
 
 // Re-exported so existing server-side importers don't need to know these
@@ -11,8 +11,10 @@ import {
 export {
   CUSTOMER_CHANNEL_VALUES,
   isCustomerChannel,
+  parseCustomerInput,
   type Customer,
   type CustomerChannel,
+  type CustomerInput,
 } from "@/lib/customer-types";
 
 type CustomerRow = {
@@ -69,14 +71,6 @@ export async function listCustomers(
   return result.rows.map(mapRow);
 }
 
-export type CustomerInput = {
-  name: string;
-  channel: CustomerChannel;
-  email: string | null;
-  phone: string | null;
-  note: string | null;
-};
-
 export async function createCustomer(
   tenantId: number,
   input: CustomerInput,
@@ -100,55 +94,42 @@ export async function createCustomer(
   return mapRow(result.rows[0]);
 }
 
-const MAX_NAME_LENGTH = 200;
-const MAX_EMAIL_LENGTH = 200;
-const MAX_PHONE_LENGTH = 40;
-const MAX_NOTE_LENGTH = 1000;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export function parseCustomerInput(
-  body: Record<string, unknown>,
-): CustomerInput | string {
-  const name =
-    typeof body.name === "string" ? body.name.trim() : "";
-  const email =
-    typeof body.email === "string" && body.email.trim().length > 0
-      ? body.email.trim()
-      : null;
-  const phone =
-    typeof body.phone === "string" && body.phone.trim().length > 0
-      ? body.phone.trim()
-      : null;
-  const note =
-    typeof body.note === "string" && body.note.trim().length > 0
-      ? body.note.trim()
-      : null;
-
-  if (!name || name.length > MAX_NAME_LENGTH) {
-    return "กรุณาระบุชื่อลูกค้า (ไม่เกิน 200 ตัวอักษร)";
+// Bulk path for CSV import (see /api/app/customers/import) -- one INSERT
+// with a VALUES row per customer instead of one round-trip per row, so
+// importing a few hundred customers doesn't mean a few hundred sequential
+// queries. Every row was already validated client-side by the same
+// parseCustomerInput used here, but this is the server's own re-validation
+// pass (never trust the client) -- see the API route.
+export async function createCustomersBulk(
+  tenantId: number,
+  inputs: CustomerInput[],
+): Promise<Customer[]> {
+  if (inputs.length === 0) {
+    return [];
   }
 
-  if (!isCustomerChannel(body.channel)) {
-    return "กรุณาเลือกช่องทาง";
-  }
+  const values: unknown[] = [tenantId];
+  const rowPlaceholders = inputs.map((input, index) => {
+    const base = index * 5 + 2;
+    values.push(
+      input.name,
+      input.channel,
+      input.email,
+      input.phone,
+      input.note,
+    );
 
-  if (email && (email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email))) {
-    return "อีเมลไม่ถูกต้อง";
-  }
+    return `($1, $${base}, $${base + 1}, $${base + 2}, $${base + 3}, $${base + 4})`;
+  });
 
-  if (phone && phone.length > MAX_PHONE_LENGTH) {
-    return "เบอร์โทรยาวเกินไป";
-  }
+  const result = await db.query<CustomerRow>(
+    `
+      INSERT INTO customers (tenant_id, name, channel, email, phone, note)
+      VALUES ${rowPlaceholders.join(", ")}
+      RETURNING ${CUSTOMER_COLUMNS};
+    `,
+    values,
+  );
 
-  if (note && note.length > MAX_NOTE_LENGTH) {
-    return "โน้ตยาวเกินไป (ไม่เกิน 1000 ตัวอักษร)";
-  }
-
-  return {
-    name,
-    channel: body.channel,
-    email,
-    phone,
-    note,
-  };
+  return result.rows.map(mapRow);
 }

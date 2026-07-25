@@ -41,6 +41,7 @@ function ContentItemCard({
   onRevisionStart,
   onRevised,
   hideTechnicalDetails,
+  startCollapsed,
 }: {
   workflowId: number;
   item: StoredContentItem;
@@ -48,12 +49,14 @@ function ContentItemCard({
   onRevisionStart?: (item: StoredContentItem) => void;
   onRevised?: (item: StoredContentItem) => void;
   hideTechnicalDetails?: boolean;
+  startCollapsed: boolean;
 }) {
   const router = useRouter();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [note, setNote] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(!startCollapsed);
 
   const statusLabel = STATUS_LABELS[item.status] || "";
 
@@ -120,10 +123,22 @@ function ContentItemCard({
 
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-sm font-bold text-slate-950">
-          {content.sequence}. {content.title}
-        </p>
+      <button
+        type="button"
+        onClick={() => setIsExpanded((current) => !current)}
+        className="flex w-full flex-wrap items-start justify-between gap-2 text-left"
+      >
+        <span className="flex items-start gap-2">
+          <span
+            className="mt-0.5 text-xs text-slate-400"
+            aria-hidden="true"
+          >
+            {isExpanded ? "▾" : "▸"}
+          </span>
+          <span className="text-sm font-bold text-slate-950">
+            {content.sequence}. {content.title}
+          </span>
+        </span>
 
         {statusLabel ? (
           <span
@@ -139,8 +154,10 @@ function ContentItemCard({
             {statusLabel}
           </span>
         ) : null}
-      </div>
+      </button>
 
+      {isExpanded ? (
+      <>
       {hideTechnicalDetails ? null : (
         <p className="mt-1 text-xs font-semibold uppercase text-slate-500">
           {content.funnelStage
@@ -225,6 +242,8 @@ function ContentItemCard({
           </button>
         )}
       </div>
+      </>
+      ) : null}
     </div>
   );
 }
@@ -259,6 +278,7 @@ export default function ContentItemsPreview({
           onRevisionStart={onRevisionStart}
           onRevised={onRevised}
           hideTechnicalDetails={hideTechnicalDetails}
+          startCollapsed={items.length > 1}
         />
       ))}
     </div>

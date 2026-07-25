@@ -73,13 +73,21 @@ const ACTIVITY_STATUS_FILTERS: {
 
 export default function OwnerActivityTable({
   rows,
+  tenantId,
 }: {
   rows: OwnerActivityRow[];
+  tenantId: number;
 }) {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<
     ActivityStatusFilter | "all"
   >("all");
+
+  const [selectedApprovalIds, setSelectedApprovalIds] = useState<
+    Set<number>
+  >(new Set());
+  const [isBulkApproving, setIsBulkApproving] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   const activeFilter = ACTIVITY_STATUS_FILTERS.find(
     (filter) => filter.key === statusFilter,
@@ -90,6 +98,94 @@ export default function OwnerActivityTable({
       statusFilter === "all" ||
       (activeFilter?.matches(row.statusKey) ?? false),
   );
+
+  const approvableRows = filteredRows.filter(
+    (row) => row.approvalId !== null,
+  );
+
+  function toggleSelected(approvalId: number) {
+    setSelectedApprovalIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(approvalId)) {
+        next.delete(approvalId);
+      } else {
+        next.add(approvalId);
+      }
+
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedApprovalIds((current) =>
+      current.size === approvableRows.length
+        ? new Set()
+        : new Set(
+            approvableRows
+              .map((row) => row.approvalId)
+              .filter((id): id is number => id !== null),
+          ),
+    );
+  }
+
+  // Approving each task can, like the single-task Approve button, take a
+  // while (it resumes the underlying Marketing Workflow) -- fired
+  // concurrently with allSettled rather than one at a time so approving
+  // several tasks doesn't take N times as long, and one failure doesn't
+  // block the rest from going through.
+  async function handleBulkApprove() {
+    const approvalIds = Array.from(selectedApprovalIds);
+
+    if (approvalIds.length === 0) {
+      return;
+    }
+
+    setIsBulkApproving(true);
+    setBulkError(null);
+
+    const results = await Promise.allSettled(
+      approvalIds.map((approvalId) =>
+        fetch(`/api/approvals/${approvalId}/approve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tenantId }),
+        }).then(async (response) => {
+          if (!response.ok) {
+            const body = (await response
+              .json()
+              .catch(() => ({}))) as {
+              error?: string;
+              message?: string;
+            };
+
+            throw new Error(
+              body.message || body.error || "อนุมัติไม่สำเร็จ",
+            );
+          }
+        }),
+      ),
+    );
+
+    const failedCount = results.filter(
+      (result) => result.status === "rejected",
+    ).length;
+
+    setIsBulkApproving(false);
+    setSelectedApprovalIds(new Set());
+
+    if (failedCount > 0) {
+      setBulkError(
+        approvalIds.length === failedCount
+          ? "อนุมัติไม่สำเร็จทั้งหมด กรุณาลองใหม่"
+          : `อนุมัติสำเร็จ ${approvalIds.length - failedCount} จาก ${approvalIds.length} รายการ ที่เหลือกรุณาลองใหม่`,
+      );
+    }
+
+    // One refresh for the whole batch (not per-approval) -- same reasoning
+    // as ContentCardReview's bulk approve.
+    router.refresh();
+  }
 
   return (
     <div>
@@ -124,10 +220,44 @@ export default function OwnerActivityTable({
         ))}
       </div>
 
+      {approvableRows.length > 0 ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-owner-border bg-owner-plane px-3 py-2">
+          <button
+            type="button"
+            onClick={toggleSelectAll}
+            className="text-[12.5px] font-semibold text-owner-brand-dark hover:underline"
+          >
+            {selectedApprovalIds.size === approvableRows.length
+              ? "ยกเลิกเลือกทั้งหมด"
+              : `เลือกทั้งหมดที่รออนุมัติ (${approvableRows.length})`}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleBulkApprove()}
+            disabled={
+              selectedApprovalIds.size === 0 || isBulkApproving
+            }
+            className="ml-auto rounded-lg bg-owner-brand px-3.5 py-1.5 text-[12.5px] font-bold text-white hover:bg-owner-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isBulkApproving
+              ? "กำลังอนุมัติ..."
+              : `อนุมัติที่เลือก (${selectedApprovalIds.size})`}
+          </button>
+        </div>
+      ) : null}
+
+      {bulkError ? (
+        <p className="mb-3 text-[12.5px] font-semibold text-red-700">
+          {bulkError}
+        </p>
+      ) : null}
+
       <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] border-collapse text-[13px]">
           <thead>
             <tr>
+              <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
               <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
                 ชื่องาน
               </th>
@@ -147,7 +277,7 @@ export default function OwnerActivityTable({
             {filteredRows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={4}
+                  colSpan={5}
                   className="px-2.5 py-6 text-[12px] text-owner-muted"
                 >
                   ไม่มีงานในสถานะนี้
@@ -162,6 +292,24 @@ export default function OwnerActivityTable({
                   }
                   className="cursor-pointer border-b border-owner-grid last:border-b-0 hover:bg-owner-brand-soft"
                 >
+                  <td
+                    className="px-2.5 py-3"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {row.approvalId !== null ? (
+                      <input
+                        type="checkbox"
+                        checked={selectedApprovalIds.has(
+                          row.approvalId,
+                        )}
+                        onChange={() =>
+                          toggleSelected(row.approvalId as number)
+                        }
+                        aria-label={`เลือก "${row.title}" เพื่ออนุมัติ`}
+                        className="h-4 w-4 cursor-pointer accent-owner-brand"
+                      />
+                    ) : null}
+                  </td>
                   <td className="px-2.5 py-3 text-owner-ink">
                     {row.title}
                   </td>

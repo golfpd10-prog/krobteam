@@ -22,6 +22,12 @@ export type OwnerActivityRow = {
   statusLabel: string;
   createdAt: string;
   pending: boolean;
+  // The pending workflow_approvals row this task is blocked on, if any --
+  // null whenever `pending` is false. Exposed so the activity list can
+  // bulk-approve straight from the "รออนุมัติ" filter (POST
+  // /api/approvals/{approvalId}/approve) instead of requiring one click
+  // into each Task Detail page per approval.
+  approvalId: number | null;
 };
 
 type ActivityDatabaseRow = {
@@ -110,6 +116,9 @@ export async function getOwnerActivity(
       statusLabel,
       createdAt: row.created_at,
       pending: row.pending_approval_id !== null,
+      approvalId: row.pending_approval_id
+        ? Number(row.pending_approval_id)
+        : null,
     };
   });
 }

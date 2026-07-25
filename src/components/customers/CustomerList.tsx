@@ -88,6 +88,14 @@ export default function CustomerList({
         </button>
 
         <Link
+          href="/app/customers/import"
+          prefetch={false}
+          className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-owner-border px-4 text-[13px] font-bold text-owner-ink-2 hover:bg-owner-plane"
+        >
+          ⇧ นำเข้าจากไฟล์
+        </Link>
+
+        <Link
           href="/app/customers/new"
           prefetch={false}
           className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-owner-brand px-4 text-[13px] font-bold text-white hover:bg-owner-brand-dark"
@@ -164,7 +172,7 @@ export default function CustomerList({
       <div className="mt-4 rounded-[10px] border border-dashed border-owner-border bg-owner-plane px-3.5 py-3 text-xs text-owner-muted">
         แผนในอนาคต: เมื่อเชื่อมต่อช่องทางขายอื่น (เช่น LINE OA, Shopee)
         ระบบจะดึงข้อมูลลูกค้าเข้ามาอัตโนมัติทุกครั้งที่มีคำสั่งซื้อ
-        ตอนนี้เพิ่มได้เฉพาะแบบ manual ก่อน
+        ตอนนี้เพิ่มลูกค้าได้ทีละคน หรือนำเข้าจากไฟล์ CSV ทีเดียวหลายคนก็ได้ค่ะ
       </div>
     </div>
   );

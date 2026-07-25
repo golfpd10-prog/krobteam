@@ -718,6 +718,39 @@ button {
   }
 }
 
+.goblin-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  /* Confirmed by side-by-side testing on the real assets: this art style
+     uses soft lighting, not hard pixel-art edges, so `pixelated` didn't
+     read any sharper and just made it look blocky. `auto` (smooth) is the
+     deliberate choice, not an oversight. */
+  image-rendering: auto;
+  pointer-events: none;
+}
+
+.goblin-frame-a {
+  animation: goblin-frame-flip 1s steps(1) infinite;
+}
+
+.goblin-frame-b {
+  animation: goblin-frame-flip 1s steps(1) infinite reverse;
+}
+
+@keyframes goblin-frame-flip {
+  0%,
+  49.9% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (max-width: 420px) {
   .dashboard-page {
     padding: 10px;

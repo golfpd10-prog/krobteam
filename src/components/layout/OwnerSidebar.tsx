@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import LogoutButton from "@/components/auth/LogoutButton";
+import { useChatWidget } from "@/components/secretary-mali/ChatWidgetProvider";
 
 const navigationItems = [
   { label: "แดชบอร์ด", href: "/app" },
@@ -19,6 +20,14 @@ export default function OwnerSidebar({
   tenantName: string | null;
 }) {
   const pathname = usePathname();
+  const { isOpen: isChatOpen } = useChatWidget();
+
+  // The chat drawer widens into real layout space (not a floating overlay)
+  // when open -- the sidebar gets out of the way entirely rather than
+  // competing for the same now-scarcer width, per Owner request.
+  if (isChatOpen) {
+    return null;
+  }
 
   return (
     <aside className="mt-0 flex min-h-screen w-[220px] shrink-0 flex-col gap-[22px] bg-owner-sidebar px-3.5 py-5 text-white">

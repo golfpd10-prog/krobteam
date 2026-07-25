@@ -2,24 +2,134 @@ import type {
   ContentStrategistStrategyBrief,
 } from "@/lib/content-strategist";
 import type {
+  ContentWriterItem,
   ContentWriterOutput,
 } from "@/lib/content-writer";
 import { getMarketingEmployee } from "@/lib/employee-registry";
+import { saveMediaFile } from "@/lib/media-storage";
 import type {
   MarketingExecutionStep,
   MarketingManagerAnalysis,
 } from "@/lib/marketing-manager";
-import { routeChatCompletion } from "@/lib/provider-router";
+import {
+  getOpenAIClient,
+  routeChatCompletion,
+} from "@/lib/provider-router";
 
 const DEFAULT_MODEL = "gpt-4.1-mini";
+const IMAGE_GENERATION_MODEL = "gpt-image-1";
+
+type GptImageSize = "1024x1024" | "1024x1536" | "1536x1024";
+
+/**
+ * gpt-image-1 only accepts these 3 fixed sizes (plus "auto", which lets the
+ * model pick -- not used here since the Image Creator's own `aspectRatio`
+ * plan already picked one for a reason, e.g. "เหมาะกับ Facebook" feed vs
+ * story). Maps the free-text plan value (whatever ratio the LLM wrote, e.g.
+ * "1:1", "4:5", "9:16") onto the closest real option instead of trusting it
+ * to already be one of the 3.
+ */
+function mapAspectRatioToImageSize(
+  aspectRatio: string,
+): GptImageSize {
+  const normalized = aspectRatio
+    .toLowerCase()
+    .replace(/\s+/g, "");
+
+  const match = normalized.match(
+    /(\d+(?:\.\d+)?)[:x](\d+(?:\.\d+)?)/,
+  );
+
+  if (!match) {
+    return "1024x1024";
+  }
+
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return "1024x1024";
+  }
+
+  const ratio = width / height;
+
+  if (ratio > 1.05) {
+    return "1536x1024";
+  }
+
+  if (ratio < 0.95) {
+    return "1024x1536";
+  }
+
+  return "1024x1024";
+}
+
+/**
+ * Generates the actual image file for one Image Asset plan via gpt-image-1
+ * and saves it through the same media-storage.ts pipeline chat
+ * attachments/uploads already use, returning the /media/... URL to persist
+ * onto the asset. gpt-image-1 always returns base64 (no `url` response
+ * format, unlike DALL-E) -- see node_modules/openai's Images resource
+ * types. Negative-prompt guidance is folded into the main prompt text
+ * since the Images API has no separate negative-prompt parameter.
+ */
+export async function generateImageAssetFile(input: {
+  workflowId: number;
+  asset: Pick<
+    ImageAssetPlan,
+    "sequence" | "imagePrompt" | "negativePrompt" | "aspectRatio"
+  >;
+}): Promise<string> {
+  const client = getOpenAIClient();
+
+  const prompt = input.asset.negativePrompt
+    ? `${input.asset.imagePrompt}\n\nAvoid: ${input.asset.negativePrompt}`
+    : input.asset.imagePrompt;
+
+  const response = await client.images.generate({
+    model: IMAGE_GENERATION_MODEL,
+    prompt,
+    size: mapAspectRatioToImageSize(input.asset.aspectRatio),
+    quality: "auto",
+    n: 1,
+  });
+
+  const base64 = response.data?.[0]?.b64_json;
+
+  if (!base64) {
+    throw new Error(
+      "GPT Image did not return image data",
+    );
+  }
+
+  const saved = await saveMediaFile({
+    subdirectory: `marketing/${input.workflowId}/images`,
+    filename: `image-${input.asset.sequence}.png`,
+    data: Buffer.from(base64, "base64"),
+  });
+
+  return saved.url;
+}
 
 export type ImageCreatorInput = {
   tenantId?: number | null;
+  // Needed to namespace generated image files under media-storage.ts --
+  // see generateImageAssetFile.
+  workflowId: number;
   requestText: string;
   managerAnalysis: MarketingManagerAnalysis;
   executionStep: MarketingExecutionStep;
   strategyBrief: ContentStrategistStrategyBrief;
   contentWriterOutput: ContentWriterOutput;
+  // Set only when the QA pipeline (เหนือ/พลอย/มะลิ) bounced this step back
+  // for a redo -- appended to the prompt so the regenerated output actually
+  // addresses what the gate flagged.
+  revisionFeedback?: string;
 };
 
 export type ImageAssetPlan = {
@@ -40,6 +150,11 @@ export type ImageAssetPlan = {
   imagePrompt: string;
   negativePrompt: string;
   qualityChecklist: string[];
+  // The real generated file's /media/... URL (see generateImageAssetFile),
+  // null only if generation itself is what's missing -- parseImageAsset
+  // never reads this back off a raw LLM response (the planning call has no
+  // opinion on it), it's populated after the fact by runImageCreator.
+  imageUrl: string | null;
 };
 
 export type ImageCreatorOutput = {
@@ -70,6 +185,86 @@ export type ImageCreatorResult = {
   };
 };
 
+const IMAGE_ASSET_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    sequence: {
+      type: "integer",
+    },
+    contentSequence: {
+      type: "integer",
+    },
+    title: {
+      type: "string",
+    },
+    objective: {
+      type: "string",
+    },
+    visualConcept: {
+      type: "string",
+    },
+    composition: {
+      type: "string",
+    },
+    subject: {
+      type: "string",
+    },
+    environment: {
+      type: "string",
+    },
+    cameraDirection: {
+      type: "string",
+    },
+    lighting: {
+      type: "string",
+    },
+    mood: {
+      type: "string",
+    },
+    brandDirection: {
+      type: "string",
+    },
+    textOverlay: {
+      type: ["string", "null"],
+    },
+    aspectRatio: {
+      type: "string",
+    },
+    imagePrompt: {
+      type: "string",
+    },
+    negativePrompt: {
+      type: "string",
+    },
+    qualityChecklist: {
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+  },
+  required: [
+    "sequence",
+    "contentSequence",
+    "title",
+    "objective",
+    "visualConcept",
+    "composition",
+    "subject",
+    "environment",
+    "cameraDirection",
+    "lighting",
+    "mood",
+    "brandDirection",
+    "textOverlay",
+    "aspectRatio",
+    "imagePrompt",
+    "negativePrompt",
+    "qualityChecklist",
+  ],
+  additionalProperties: false,
+} as const;
+
 const IMAGE_CREATOR_RESPONSE_SCHEMA = {
   type: "object",
   properties: {
@@ -78,85 +273,7 @@ const IMAGE_CREATOR_RESPONSE_SCHEMA = {
     },
     assets: {
       type: "array",
-      items: {
-        type: "object",
-        properties: {
-          sequence: {
-            type: "integer",
-          },
-          contentSequence: {
-            type: "integer",
-          },
-          title: {
-            type: "string",
-          },
-          objective: {
-            type: "string",
-          },
-          visualConcept: {
-            type: "string",
-          },
-          composition: {
-            type: "string",
-          },
-          subject: {
-            type: "string",
-          },
-          environment: {
-            type: "string",
-          },
-          cameraDirection: {
-            type: "string",
-          },
-          lighting: {
-            type: "string",
-          },
-          mood: {
-            type: "string",
-          },
-          brandDirection: {
-            type: "string",
-          },
-          textOverlay: {
-            type: ["string", "null"],
-          },
-          aspectRatio: {
-            type: "string",
-          },
-          imagePrompt: {
-            type: "string",
-          },
-          negativePrompt: {
-            type: "string",
-          },
-          qualityChecklist: {
-            type: "array",
-            items: {
-              type: "string",
-            },
-          },
-        },
-        required: [
-          "sequence",
-          "contentSequence",
-          "title",
-          "objective",
-          "visualConcept",
-          "composition",
-          "subject",
-          "environment",
-          "cameraDirection",
-          "lighting",
-          "mood",
-          "brandDirection",
-          "textOverlay",
-          "aspectRatio",
-          "imagePrompt",
-          "negativePrompt",
-          "qualityChecklist",
-        ],
-        additionalProperties: false,
-      },
+      items: IMAGE_ASSET_JSON_SCHEMA,
     },
     publisherReviewNotes: {
       type: "array",
@@ -249,6 +366,95 @@ function parsePositiveInteger(
   return value;
 }
 
+function parseImageAsset(
+  rawAsset: unknown,
+  fieldPrefix: string,
+): ImageAssetPlan {
+  if (
+    typeof rawAsset !== "object" ||
+    rawAsset === null
+  ) {
+    throw new Error(
+      `Image Creator ${fieldPrefix} was invalid`,
+    );
+  }
+
+  const asset =
+    rawAsset as Record<string, unknown>;
+
+  return {
+    sequence: parsePositiveInteger(
+      asset.sequence,
+      `${fieldPrefix}.sequence`,
+    ),
+    contentSequence: parsePositiveInteger(
+      asset.contentSequence,
+      `${fieldPrefix}.contentSequence`,
+    ),
+    title: parseString(
+      asset.title,
+      `${fieldPrefix}.title`,
+    ),
+    objective: parseString(
+      asset.objective,
+      `${fieldPrefix}.objective`,
+    ),
+    visualConcept: parseString(
+      asset.visualConcept,
+      `${fieldPrefix}.visualConcept`,
+    ),
+    composition: parseString(
+      asset.composition,
+      `${fieldPrefix}.composition`,
+    ),
+    subject: parseString(
+      asset.subject,
+      `${fieldPrefix}.subject`,
+    ),
+    environment: parseString(
+      asset.environment,
+      `${fieldPrefix}.environment`,
+    ),
+    cameraDirection: parseString(
+      asset.cameraDirection,
+      `${fieldPrefix}.cameraDirection`,
+    ),
+    lighting: parseString(
+      asset.lighting,
+      `${fieldPrefix}.lighting`,
+    ),
+    mood: parseString(
+      asset.mood,
+      `${fieldPrefix}.mood`,
+    ),
+    brandDirection: parseString(
+      asset.brandDirection,
+      `${fieldPrefix}.brandDirection`,
+    ),
+    textOverlay: parseNullableString(
+      asset.textOverlay,
+      `${fieldPrefix}.textOverlay`,
+    ),
+    aspectRatio: parseString(
+      asset.aspectRatio,
+      `${fieldPrefix}.aspectRatio`,
+    ),
+    imagePrompt: parseString(
+      asset.imagePrompt,
+      `${fieldPrefix}.imagePrompt`,
+    ),
+    negativePrompt: parseString(
+      asset.negativePrompt,
+      `${fieldPrefix}.negativePrompt`,
+    ),
+    qualityChecklist: parseStringArray(
+      asset.qualityChecklist,
+      `${fieldPrefix}.qualityChecklist`,
+    ),
+    imageUrl: null,
+  };
+}
+
 function parseImageCreatorResponse(
   raw: string,
 ): ImageCreatorOutput {
@@ -281,90 +487,8 @@ function parseImageCreatorResponse(
   }
 
   const assets = candidate.assets.map(
-    (rawAsset, index): ImageAssetPlan => {
-      if (
-        typeof rawAsset !== "object" ||
-        rawAsset === null
-      ) {
-        throw new Error(
-          `Image Creator assets[${index}] was invalid`,
-        );
-      }
-
-      const asset =
-        rawAsset as Record<string, unknown>;
-
-      return {
-        sequence: parsePositiveInteger(
-          asset.sequence,
-          `assets[${index}].sequence`,
-        ),
-        contentSequence: parsePositiveInteger(
-          asset.contentSequence,
-          `assets[${index}].contentSequence`,
-        ),
-        title: parseString(
-          asset.title,
-          `assets[${index}].title`,
-        ),
-        objective: parseString(
-          asset.objective,
-          `assets[${index}].objective`,
-        ),
-        visualConcept: parseString(
-          asset.visualConcept,
-          `assets[${index}].visualConcept`,
-        ),
-        composition: parseString(
-          asset.composition,
-          `assets[${index}].composition`,
-        ),
-        subject: parseString(
-          asset.subject,
-          `assets[${index}].subject`,
-        ),
-        environment: parseString(
-          asset.environment,
-          `assets[${index}].environment`,
-        ),
-        cameraDirection: parseString(
-          asset.cameraDirection,
-          `assets[${index}].cameraDirection`,
-        ),
-        lighting: parseString(
-          asset.lighting,
-          `assets[${index}].lighting`,
-        ),
-        mood: parseString(
-          asset.mood,
-          `assets[${index}].mood`,
-        ),
-        brandDirection: parseString(
-          asset.brandDirection,
-          `assets[${index}].brandDirection`,
-        ),
-        textOverlay: parseNullableString(
-          asset.textOverlay,
-          `assets[${index}].textOverlay`,
-        ),
-        aspectRatio: parseString(
-          asset.aspectRatio,
-          `assets[${index}].aspectRatio`,
-        ),
-        imagePrompt: parseString(
-          asset.imagePrompt,
-          `assets[${index}].imagePrompt`,
-        ),
-        negativePrompt: parseString(
-          asset.negativePrompt,
-          `assets[${index}].negativePrompt`,
-        ),
-        qualityChecklist: parseStringArray(
-          asset.qualityChecklist,
-          `assets[${index}].qualityChecklist`,
-        ),
-      };
-    },
+    (rawAsset, index): ImageAssetPlan =>
+      parseImageAsset(rawAsset, `assets[${index}]`),
   );
 
   if (assets.length === 0) {
@@ -519,6 +643,13 @@ export async function runImageCreator(
               null,
               2,
             ),
+            ...(input.revisionFeedback
+              ? [
+                  "",
+                  "ข้อเสนอแนะจากด่านตรวจสอบที่ต้องแก้ไขในรอบนี้:",
+                  input.revisionFeedback,
+                ]
+              : []),
           ].join("\n"),
         },
       ],
@@ -535,6 +666,24 @@ export async function runImageCreator(
   const output =
     parseImageCreatorResponse(rawContent);
 
+  // Generate the real file for every asset before this step can be
+  // considered "completed" -- until now this stage only ever produced a
+  // text plan/prompt (see the old "ยังไม่มีไฟล์รูปจริง" caption on
+  // ImagePlanPreview), never an actual image. A failure here fails the
+  // whole step (existing catch in the caller marks it 'failed', which the
+  // QA/revision machinery already knows how to handle) rather than
+  // silently shipping a card with a missing image nobody would notice
+  // until review.
+  const assetsWithImages = await Promise.all(
+    output.assets.map(async (asset) => ({
+      ...asset,
+      imageUrl: await generateImageAssetFile({
+        workflowId: input.workflowId,
+        asset,
+      }),
+    })),
+  );
+
   return {
     employee: {
       key: "image_creator",
@@ -546,7 +695,227 @@ export async function runImageCreator(
       title: input.executionStep.title,
       purpose: input.executionStep.purpose,
     },
-    output,
+    output: {
+      ...output,
+      assets: assetsWithImages,
+    },
+    generation: {
+      model: completion.model,
+      promptTokens: completion.usage.promptTokens,
+      completionTokens:
+        completion.usage.completionTokens,
+      totalTokens: completion.usage.totalTokens,
+    },
+  };
+}
+
+const REVISE_IMAGE_ASSET_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    revisedAsset: IMAGE_ASSET_JSON_SCHEMA,
+  },
+  required: ["revisedAsset"],
+  additionalProperties: false,
+} as const;
+
+function parseReviseImageAssetResponse(
+  raw: string,
+  expectedSequence: number,
+  expectedContentSequence: number,
+): ImageAssetPlan {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      "Image Creator did not return valid JSON for the revision",
+    );
+  }
+
+  if (
+    typeof parsed !== "object" ||
+    parsed === null
+  ) {
+    throw new Error(
+      "Image Creator revision response was not an object",
+    );
+  }
+
+  const candidate =
+    parsed as Record<string, unknown>;
+
+  const revisedAsset = parseImageAsset(
+    candidate.revisedAsset,
+    "revisedAsset",
+  );
+
+  // sequence/contentSequence identify which asset this overwrites -- trust
+  // the caller's target, not whatever the model echoed back, same
+  // rationale as reviseContentItem's sequence handling.
+  return {
+    ...revisedAsset,
+    sequence: expectedSequence,
+    contentSequence: expectedContentSequence,
+  };
+}
+
+export type ReviseImageItemInput = {
+  tenantId?: number | null;
+  workflowId: number;
+  requestText: string;
+  managerAnalysis: MarketingManagerAnalysis;
+  strategyBrief: ContentStrategistStrategyBrief;
+  targetContentItem: ContentWriterItem;
+  targetAsset: ImageAssetPlan;
+  // Other image assets in the same batch, for brand/style consistency
+  // context only -- never persisted, same rule as reviseContentItem's
+  // siblingItems.
+  siblingAssets: ImageAssetPlan[];
+  revisionNote: string;
+};
+
+export type ReviseImageItemResult = {
+  asset: ImageAssetPlan;
+  generation: {
+    model: string;
+    promptTokens: number | null;
+    completionTokens: number | null;
+    totalTokens: number | null;
+  };
+};
+
+/**
+ * Revises exactly one Image asset in place, mirroring
+ * content-writer.ts's reviseContentItem -- the Owner asked to fix one
+ * card's image, not regenerate every image in the workflow, so the other
+ * assets must come back untouched (callers should only persist `asset`,
+ * never the siblings).
+ */
+export async function reviseImageItem(
+  input: ReviseImageItemInput,
+): Promise<ReviseImageItemResult> {
+  const employee = getMarketingEmployee(
+    "image_creator",
+  );
+
+  if (!employee.active) {
+    throw new Error(
+      "Image Creator is inactive",
+    );
+  }
+
+  const model =
+    process.env.IMAGE_CREATOR_MODEL?.trim() ||
+    process.env.OPENAI_CHAT_MODEL?.trim() ||
+    DEFAULT_MODEL;
+
+  const completion =
+    await routeChatCompletion({
+      tenantId: input.tenantId,
+      departmentKey: "marketing",
+      employeeKey: "image_creator",
+      model,
+      temperature: 0.3,
+      responseFormat: {
+        type: "json_schema",
+        jsonSchema: {
+          name: "image_creator_revision",
+          strict: true,
+          schema:
+            REVISE_IMAGE_ASSET_RESPONSE_SCHEMA,
+        },
+      },
+      messages: [
+        {
+          role: "system",
+          content: [
+            "คุณคือ Image Creator ของ Marketing Department ใน Goblin AI",
+            "Owner ขอให้แก้ไข Image Asset เพียง 1 ชิ้นจากชุดที่คุณเคยวางแผนไว้แล้ว",
+            "",
+            "กฎสำคัญ:",
+            "- แก้ไขเฉพาะ Image Asset ที่ระบุเท่านั้น ห้ามเปลี่ยน sequence หรือ contentSequence",
+            "- ใช้ Image Asset อื่นในชุดเดียวกันเป็น context เพื่อรักษาความสอดคล้องของสไตล์และแบรนด์ แต่ห้ามคัดลอกหรือเปลี่ยนแปลงชิ้นอื่น",
+            "- ทำตามคำขอแก้ไขของ Owner ให้ตรงประเด็นที่สุด",
+            "- ห้ามแต่งรายละเอียดสินค้า โลโก้ สีแบรนด์ บรรจุภัณฑ์ หรือคุณสมบัติที่ไม่มีข้อมูล",
+            "- Image Prompt ต้องอธิบาย visual concept, subject, environment, composition, lighting, mood และ camera direction",
+            "- ห้ามระบุชื่อ AI Model หรือ Provider",
+            "- ห้ามอ้างว่าได้สร้างภาพจริง เพราะขั้นนี้สร้างเฉพาะแผนและ Prompt",
+            "- ตอบเป็นภาษาไทย แต่ imagePrompt และ negativePrompt สามารถเป็นภาษาอังกฤษ",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: [
+            "Original Owner Request:",
+            input.requestText,
+            "",
+            "Manager Analysis:",
+            JSON.stringify(
+              input.managerAnalysis,
+              null,
+              2,
+            ),
+            "",
+            "Strategy Brief:",
+            JSON.stringify(
+              input.strategyBrief,
+              null,
+              2,
+            ),
+            "",
+            "Content Item ที่ Image นี้ประกอบอยู่ (caption/imageDirection สำหรับอ้างอิง):",
+            JSON.stringify(
+              input.targetContentItem,
+              null,
+              2,
+            ),
+            "",
+            "Image Asset ที่ต้องแก้ไข:",
+            JSON.stringify(
+              input.targetAsset,
+              null,
+              2,
+            ),
+            "",
+            "Image Asset อื่นในชุดเดียวกัน (context เท่านั้น ห้ามแก้ไข):",
+            JSON.stringify(
+              input.siblingAssets,
+              null,
+              2,
+            ),
+            "",
+            "คำขอแก้ไขจาก Owner:",
+            input.revisionNote,
+          ].join("\n"),
+        },
+      ],
+    });
+
+  const rawContent = completion.content?.trim();
+
+  if (!rawContent) {
+    throw new Error(
+      "Image Creator did not return a revision",
+    );
+  }
+
+  const revisedAsset = parseReviseImageAssetResponse(
+    rawContent,
+    input.targetAsset.sequence,
+    input.targetAsset.contentSequence,
+  );
+
+  const asset: ImageAssetPlan = {
+    ...revisedAsset,
+    imageUrl: await generateImageAssetFile({
+      workflowId: input.workflowId,
+      asset: revisedAsset,
+    }),
+  };
+
+  return {
+    asset,
     generation: {
       model: completion.model,
       promptTokens: completion.usage.promptTokens,

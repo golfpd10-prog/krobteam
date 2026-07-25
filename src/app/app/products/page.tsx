@@ -27,22 +27,13 @@ export default async function OwnerProductsPage() {
 
   return (
     <div className="px-7 py-6">
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5">
           <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
             สินค้าทั้งหมด
           </div>
           <div className="text-[23px] font-bold leading-none text-owner-ink">
             {stats.total}
-          </div>
-        </div>
-
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5">
-          <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-            หมวดหมู่
-          </div>
-          <div className="text-[23px] font-bold leading-none text-owner-ink">
-            {stats.categoryCount}
           </div>
         </div>
 

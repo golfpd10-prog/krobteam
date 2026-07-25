@@ -1,8 +1,9 @@
 import Link from "next/link";
 
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
-import OwnerEmployeeGrid from "@/components/dashboard/OwnerEmployeeGrid";
-import OpenChatButton from "@/components/secretary-mali/OpenChatButton";
+import LiveGoblinCompanyBuilding from "@/components/dashboard/LiveGoblinCompanyBuilding";
+import SecretaryMaliChat from "@/components/secretary-mali/SecretaryMaliChat";
+import { GOBLIN_COMPANY_EMBEDDED_HEIGHT } from "@/lib/goblin-company";
 import {
   describeOwnerActivity,
   getOwnerActivity,
@@ -12,6 +13,7 @@ import {
   getOwnerEmployeeStatuses,
   getOwnerMonthlyReport,
 } from "@/lib/owner-dashboard";
+import { getOwnKnowledgeBases } from "@/lib/owner-knowledge-bases";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { listProducts } from "@/lib/owner-products";
 import { getTenantName } from "@/lib/owner-tenant";
@@ -36,25 +38,21 @@ export default async function OwnerDashboardPage() {
     return <AdminPreviewNotice />;
   }
 
-  const [tenantName, employeeStatuses, monthlyReport, activity, products] =
-    await Promise.all([
-      getTenantName(user.tenantId),
-      getOwnerEmployeeStatuses(user.tenantId),
-      getOwnerMonthlyReport(user.tenantId),
-      getOwnerActivity(user.tenantId),
-      listProducts(user.tenantId),
-    ]);
-
-  const busyKeys = new Set(
-    (
-      Object.entries(employeeStatuses) as [
-        keyof typeof employeeStatuses,
-        boolean,
-      ][]
-    )
-      .filter(([, isBusy]) => isBusy)
-      .map(([key]) => key),
-  );
+  const [
+    tenantName,
+    employeeStatuses,
+    monthlyReport,
+    activity,
+    products,
+    knowledgeBases,
+  ] = await Promise.all([
+    getTenantName(user.tenantId),
+    getOwnerEmployeeStatuses(user.tenantId),
+    getOwnerMonthlyReport(user.tenantId),
+    getOwnerActivity(user.tenantId),
+    listProducts(user.tenantId),
+    getOwnKnowledgeBases(user.tenantId),
+  ]);
 
   const stats = summarizeOwnerActivity(activity);
   const recentActivity = activity.slice(0, RECENT_ACTIVITY_LIMIT);
@@ -71,16 +69,38 @@ export default async function OwnerDashboardPage() {
         </p>
       </div>
 
-      {/* 1. ทีมงาน AI ของคุณ */}
-      <div className="mb-4 rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-        <div className="mb-0.5 text-[15px] font-bold text-owner-ink">
-          ทีมงาน AI ของคุณ
-        </div>
-        <div className="mb-4 text-[12.5px] text-owner-ink-2">
-          พนักงาน AI ที่ดูแลร้านของคุณอยู่ตอนนี้ — ทักทายคุณทุกครั้งที่เข้าระบบ
+      {/* 0. ตึก 5 ชั้น (ภาพรวมทีมงาน AI ทั้งหมด) + แชทมะลิ ในกล่องเดียวกัน --
+          แทนที่ทั้งการ์ดมะลิใหญ่และการ์ด grid พนักงานเดิม ทั้งสองฝั่งยืดสูง
+          เท่ากันเอง (ฝั่งตึกเป็นตัวกำหนดความสูง) แชทฝั่งขวาเลื่อนดูข้อความ
+          ภายในกล่องของตัวเองแทนที่จะดันความสูงหน้าทั้งหน้า */}
+      <div className="mb-4 flex flex-col gap-4 rounded-[14px] border border-owner-border bg-owner-surface p-4 lg:flex-row">
+        <div className="lg:shrink-0">
+          <LiveGoblinCompanyBuilding
+            initialStatuses={employeeStatuses}
+          />
         </div>
 
-        <OwnerEmployeeGrid busyKeys={busyKeys} />
+        <div
+          className="flex flex-1 flex-col overflow-hidden rounded-[10px] border border-owner-border"
+          style={{ height: GOBLIN_COMPANY_EMBEDDED_HEIGHT }}
+        >
+          <div className="flex items-center gap-2.5 border-b border-owner-border px-4 py-3">
+            <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-owner-brand text-[13px] font-bold text-white">
+              ม
+            </div>
+            <b className="text-sm text-owner-ink">
+              มะลิ — เลขาฯ AI ของร้าน
+            </b>
+          </div>
+
+          <div className="min-h-0 flex-1">
+            <SecretaryMaliChat
+              knowledgeBases={knowledgeBases}
+              hideTechnicalDetails
+              variant="widget"
+            />
+          </div>
+        </div>
       </div>
 
       {/* 2. รายงานสรุปผลงานเดือนนี้ */}
@@ -98,7 +118,11 @@ export default async function OwnerDashboardPage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {/* lg not sm -- see the same note on OwnerEmployeeGrid; the chat
+            panel's ~50vw width commonly leaves main content between those
+            two breakpoints, and 5 stat columns get uncomfortably tight
+            there well before a 2-column fallback would. */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <div>
             <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
               ภาพที่ทำ
@@ -150,8 +174,8 @@ export default async function OwnerDashboardPage() {
         </div>
       </div>
 
-      {/* 3. สถานะงาน 4 ช่อง */}
-      <div className="mb-4 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+      {/* 3. สถานะงาน 4 ช่อง -- lg not sm, same reason as above */}
+      <div className="mb-4 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <Link
           href="/app/activity"
           className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
@@ -246,21 +270,10 @@ export default async function OwnerDashboardPage() {
         </div>
 
         <div>
-          <div className="mb-4 flex items-center justify-between gap-4 rounded-[14px] bg-gradient-to-br from-owner-brand to-[#16815a] px-5 py-4.5 text-white">
-            <div>
-              <h3 className="m-0 mb-1 text-[15px] font-bold">
-                คุยกับมะลิ
-              </h3>
-              <p className="m-0 text-xs opacity-90">
-                สั่งงานใหม่หรือถามความคืบหน้าได้เลย
-              </p>
-            </div>
-
-            <OpenChatButton className="rounded-lg bg-white px-4 py-2 text-[13px] font-bold text-owner-brand-dark">
-              เปิดแชท
-            </OpenChatButton>
-          </div>
-
+          {/* "คุยกับมะลิ" used to have its own small card here with an
+              "เปิดแชท" button -- removed as a duplicate now that
+              MaliHeroCard (top of page) is the one, single entry point to
+              มะลิ, with the command box embedded directly in it. */}
           <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
             <div className="mb-2 flex items-baseline justify-between">
               <div className="text-[15px] font-bold text-owner-ink">

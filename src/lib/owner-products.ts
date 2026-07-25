@@ -297,7 +297,6 @@ export function parseProductInput(
 
 export type ProductStats = {
   total: number;
-  categoryCount: number;
   onSale: number;
   offSale: number;
   low: number;
@@ -309,7 +308,6 @@ export function computeProductStats(
 ): ProductStats {
   return {
     total: products.length,
-    categoryCount: new Set(products.map((p) => p.category)).size,
     onSale: products.filter((p) => p.status === "good").length,
     offSale: products.filter((p) => p.status === "neutral").length,
     low: products.filter((p) => p.status === "warning").length,

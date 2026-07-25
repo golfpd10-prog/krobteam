@@ -28,6 +28,13 @@ type ApprovalCardProps = {
   // the Admin view, there's no toggle to hide behind, the section doesn't
   // render at all.
   hideTechnicalDetails?: boolean;
+  // Whether to show the "ส่งกลับให้แก้" button -- must be computed by the
+  // caller from the *unredacted* approval.approvalType before calling
+  // redactApprovalForOwner, not derived in here from `approval` above: Owner
+  // surfaces pass an already-redacted approval (approvalType stripped to ""
+  // so it never reaches the browser), so deriving it here would always
+  // read false on exactly the page this button needs to appear on.
+  allowRevisionRequest?: boolean;
   onDecisionPendingChange?: (pending: boolean) => void;
   onDecided?: () => void;
   onApproved?: () => void;
@@ -68,6 +75,7 @@ export default function ApprovalCard({
   contentItems,
   skipRouterRefresh,
   hideTechnicalDetails,
+  allowRevisionRequest,
   onDecisionPendingChange,
   onDecided,
   onApproved,
@@ -135,6 +143,7 @@ export default function ApprovalCard({
               <ContentPreview
                 employeeName={contentStep.assignedEmployeeName}
                 output={contentOutput}
+                hideTechnicalDetails={hideTechnicalDetails}
               />
             ) : null}
 
@@ -142,6 +151,7 @@ export default function ApprovalCard({
               <ImagePlanPreview
                 employeeName={imageStep.assignedEmployeeName}
                 output={imageOutput}
+                hideTechnicalDetails={hideTechnicalDetails}
               />
             ) : null}
 
@@ -149,12 +159,13 @@ export default function ApprovalCard({
               <VideoPlanPreview
                 employeeName={videoStep.assignedEmployeeName}
                 output={videoOutput}
+                hideTechnicalDetails={hideTechnicalDetails}
               />
             ) : null}
           </div>
         ) : (
           <p className="text-sm text-slate-600">
-            ยังไม่มีผลงานให้แสดงตัวอย่าง
+            ทีมยังไม่ได้ส่งเนื้อหามาให้ตรวจ — รอทีมส่งงานเข้ามาก่อนนะคะ
           </p>
         )}
 
@@ -166,6 +177,8 @@ export default function ApprovalCard({
           onApproved={onApproved}
           skipRouterRefresh={skipRouterRefresh}
           thai={hideTechnicalDetails}
+          allowRevisionRequest={allowRevisionRequest}
+          hideApprove={!hasPreview}
         />
 
         {hideTechnicalDetails ? null : (

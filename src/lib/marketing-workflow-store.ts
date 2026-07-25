@@ -53,6 +53,8 @@ export type StoredMarketingWorkflowStep = {
   inputJson: unknown | null;
   outputJson: unknown | null;
   error: string | null;
+  revisionOfStepOrder: number | null;
+  attemptCount: number;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
@@ -85,6 +87,12 @@ export type CreateMarketingWorkflowStepInput = {
   employeeName: string;
   employeeRole: string;
   inputJson?: unknown;
+  // Set only when this row is a QA-gate-triggered redo of an earlier
+  // creative step -- points at that step's step_order. See
+  // getLatestActiveWorkflowStep / getLatestCompletedStepOutput, which
+  // already pick "the latest completed row for this employee_key" and so
+  // need no changes to surface a revision's output automatically.
+  revisionOfStepOrder?: number;
 };
 
 export type CompleteMarketingWorkflowStepInput = {
@@ -157,6 +165,8 @@ type WorkflowStepRow = {
   input_json: unknown | null;
   output_json: unknown | null;
   error: string | null;
+  revision_of_step_order: number | null;
+  attempt_count: number;
   started_at: string | null;
   completed_at: string | null;
   created_at: string;
@@ -206,6 +216,8 @@ function mapWorkflowStepRow(
     inputJson: row.input_json,
     outputJson: row.output_json,
     error: row.error,
+    revisionOfStepOrder: row.revision_of_step_order,
+    attemptCount: row.attempt_count,
     startedAt: row.started_at,
     completedAt: row.completed_at,
     createdAt: row.created_at,
@@ -243,7 +255,8 @@ export async function findReusableMarketingWorkflow(
             'running',
             'waiting_approval',
             'completed',
-            'completed_with_errors'
+            'completed_with_errors',
+            'failed'
           )
         ORDER BY created_at DESC
         LIMIT 1;
@@ -277,6 +290,8 @@ export async function findReusableMarketingWorkflow(
           input_json,
           output_json,
           error,
+          revision_of_step_order,
+          attempt_count,
           started_at,
           completed_at,
           created_at,
@@ -351,6 +366,8 @@ export async function getMarketingWorkflowById(
           input_json,
           output_json,
           error,
+          revision_of_step_order,
+          attempt_count,
           started_at,
           completed_at,
           created_at,
@@ -437,7 +454,8 @@ export async function createMarketingWorkflowStep(
         employee_name,
         employee_role,
         status,
-        input_json
+        input_json,
+        revision_of_step_order
       )
       VALUES (
         $1,
@@ -451,7 +469,8 @@ export async function createMarketingWorkflowStep(
         $9,
         $10,
         'pending',
-        $11::jsonb
+        $11::jsonb,
+        $12
       )
       ON CONFLICT (
         workflow_id,
@@ -471,6 +490,7 @@ export async function createMarketingWorkflowStep(
       input.employeeName,
       input.employeeRole,
       JSON.stringify(input.inputJson ?? null),
+      input.revisionOfStepOrder ?? null,
     ],
   );
 }
@@ -739,6 +759,103 @@ export async function markMarketingWorkflowStepWaitingApproval(
     `,
     [workflowId, stepOrder],
   );
+}
+
+/**
+ * A QA gate (nua_review/ploy_review/mali_review) asked for a revision --
+ * keeps the gate's own row (not appended, unlike creative-step revisions)
+ * so attempt_count stays attached to one row across the whole bounce-back
+ * cycle. output_json holds this attempt's decision for audit; it gets
+ * overwritten on the next attempt/approval, so only the latest attempt's
+ * reasoning is queryable from the row itself -- the loop that calls this
+ * keeps earlier attempts' notes in memory for the next re-review's prompt.
+ */
+export async function markMarketingWorkflowStepRevisionRequested(
+  workflowId: number,
+  stepOrder: number,
+  outputJson: unknown,
+): Promise<void> {
+  await db.query(
+    `
+      UPDATE marketing_workflow_steps
+      SET
+        status = 'revision_requested',
+        output_json = $3::jsonb,
+        error = NULL,
+        updated_at = NOW()
+      WHERE workflow_id = $1
+        AND step_order = $2;
+    `,
+    [workflowId, stepOrder, JSON.stringify(outputJson)],
+  );
+}
+
+/**
+ * Re-runs the same QA gate row for another attempt after a bounce-back
+ * revision -- bumps attempt_count so the engine can enforce
+ * MAX_GATE_ATTEMPTS (see qa-pipeline.ts) without a separate counter query.
+ */
+export async function retryMarketingWorkflowStepGate(
+  workflowId: number,
+  stepOrder: number,
+): Promise<void> {
+  await db.query(
+    `
+      UPDATE marketing_workflow_steps
+      SET
+        status = 'running',
+        attempt_count = attempt_count + 1,
+        output_json = NULL,
+        error = NULL,
+        completed_at = NULL,
+        updated_at = NOW()
+      WHERE workflow_id = $1
+        AND step_order = $2;
+    `,
+    [workflowId, stepOrder],
+  );
+}
+
+export type LatestActiveWorkflowStep = {
+  employeeKey: string;
+  status: StoredMarketingWorkflowStepStatus;
+};
+
+/**
+ * The most recently touched non-pending step for a Workflow -- same
+ * "latest_step" lateral-join shape owner-activity.ts uses for the
+ * กิจกรรมทั้งหมด list, factored out so the single-task detail page
+ * (/app/tasks/[id]) can feed the identical fields into
+ * getUnifiedTaskStatus() instead of re-deriving its own status.
+ */
+export async function getLatestActiveWorkflowStep(
+  workflowId: number,
+): Promise<LatestActiveWorkflowStep | null> {
+  const result = await db.query<{
+    employee_key: string;
+    status: StoredMarketingWorkflowStepStatus;
+  }>(
+    `
+      SELECT employee_key, status
+      FROM marketing_workflow_steps
+      WHERE workflow_id = $1
+        AND status <> 'pending'
+      ORDER BY updated_at DESC
+      LIMIT 1;
+    `,
+    [workflowId],
+  );
+
+  const row = result.rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    employeeKey: row.employee_key,
+    status: row.status,
+  };
 }
 
 export async function cancelMarketingWorkflowStepForRejection(

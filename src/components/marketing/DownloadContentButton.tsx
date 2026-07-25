@@ -76,8 +76,18 @@ function buildExportText(props: DownloadContentButtonProps): string {
         `- ${asset.title}`,
         `  ${asset.visualConcept}`,
         `  (${asset.aspectRatio} · ${asset.mood})`,
-        "",
       );
+
+      if (asset.imageUrl) {
+        // Relative (/media/...) on its own, so make it a full URL for a
+        // plain-text file that may be opened outside the browser tab it
+        // was downloaded from.
+        lines.push(
+          `  ไฟล์รูปภาพ: ${window.location.origin}${asset.imageUrl}`,
+        );
+      }
+
+      lines.push("");
     }
   }
 

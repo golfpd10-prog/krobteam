@@ -1,6 +1,7 @@
-// There is no real logo file upload -- Owners pick from a fixed
-// emoji/color swatch palette, matching docs/owner-mode-mockup-v3.html's
-// logo picker exactly (same 4 options, same colors).
+// The fixed emoji/color swatch fallback, matching
+// docs/owner-mode-mockup-v3.html's logo picker exactly (same 4 options,
+// same colors) -- used whenever the Owner hasn't uploaded a real logo
+// image (see tenants.logo_url / CompanyInfo.logoUrl in owner-tenant.ts).
 export type CompanyLogoKey = "coffee" | "leaf" | "paw" | "cake";
 
 export type CompanyLogoOption = {

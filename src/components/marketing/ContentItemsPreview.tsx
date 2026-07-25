@@ -17,11 +17,12 @@ type ContentItemsPreviewProps = {
   onRevisionStart?: (item: StoredContentItem) => void;
   onRevised?: (item: StoredContentItem) => void;
   // Owner-facing: drop the employeeName prefix entirely (an internal job
-  // title, e.g. "Content Writer") and the raw funnelStage line -- the
-  // caller is also expected to have already redacted `items` itself (see
-  // redactContentItemsForOwner) before this component ever receives them,
-  // since as a Client Component any prop here still ships to the browser
-  // regardless of what gets rendered.
+  // title, e.g. "Content Writer") and the whole format/funnelStage line
+  // (both are raw, un-curated AI-schema strings, e.g. "image_post" -- not
+  // Owner-facing copy) -- the caller is also expected to have already
+  // redacted `items` itself (see redactContentItemsForOwner) before this
+  // component ever receives them, since as a Client Component any prop
+  // here still ships to the browser regardless of what gets rendered.
   hideTechnicalDetails?: boolean;
 };
 
@@ -140,11 +141,13 @@ function ContentItemCard({
         ) : null}
       </div>
 
-      <p className="mt-1 text-xs font-semibold uppercase text-slate-500">
-        {hideTechnicalDetails || !content.funnelStage
-          ? content.format
-          : `${content.format} · ${content.funnelStage}`}
-      </p>
+      {hideTechnicalDetails ? null : (
+        <p className="mt-1 text-xs font-semibold uppercase text-slate-500">
+          {content.funnelStage
+            ? `${content.format} · ${content.funnelStage}`
+            : content.format}
+        </p>
+      )}
       <p className="mt-2 text-sm font-semibold text-slate-800">
         {content.hook}
       </p>
@@ -152,7 +155,7 @@ function ContentItemCard({
         {content.caption}
       </p>
       <p className="mt-2 text-sm font-semibold text-emerald-700">
-        CTA: {content.callToAction}
+        {hideTechnicalDetails ? "คำกระตุ้นให้ทำ" : "CTA"}: {content.callToAction}
       </p>
 
       {item.revisionNote ? (

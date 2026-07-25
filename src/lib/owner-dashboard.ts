@@ -14,11 +14,14 @@ export type OwnerEmployeeStatuses = Record<
 /**
  * Real busy/idle per persona, derived from marketing_workflow_steps.status
  * = 'running' for this tenant right now -- never hardcoded. "mali" is busy
- * when the routing/analysis step (marketing_manager) is running, since she
- * has no dedicated step of her own. "ploy" has no backing workflow step at
- * all (see owner-personas.ts) so she's excluded from the query entirely and
- * always reported idle here -- the caller still owns rendering her as a
- * generic, non-data-driven card.
+ * when the routing/analysis step (marketing_manager) is running OR her
+ * ด่านที่ 3 gate (mali_review) is running, since she has no single
+ * dedicated step. "ploy" is busy when her ด่านที่ 2 gate (ploy_review) is
+ * running -- both QA gates are now real workflow steps, not the always-idle
+ * placeholder they used to be. "animationTeam" has no backing employee_key
+ * at all (see owner-personas.ts, `reserved: true`) so it's excluded from
+ * the query entirely and always reported idle here -- the caller still owns
+ * rendering it as a generic, non-data-driven card.
  */
 export async function getOwnerEmployeeStatuses(
   tenantId: number,
@@ -37,8 +40,12 @@ export async function getOwnerEmployeeStatuses(
   const statuses: OwnerEmployeeStatuses = {
     mali: false,
     kw: false,
+    imageTeam: false,
+    videoTeam: false,
+    voiceTeam: false,
     nua: false,
     ploy: false,
+    animationTeam: false,
   };
 
   for (const row of result.rows) {

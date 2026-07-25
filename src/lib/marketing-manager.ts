@@ -1,9 +1,10 @@
 import type { PoolClient } from "pg";
 
 import {
+  EXECUTION_PLAN_EMPLOYEE_KEYS,
   getMarketingEmployee,
-  MARKETING_EMPLOYEE_KEYS,
   type EmployeeCapability,
+  type ExecutionPlanEmployeeKey,
   type MarketingEmployeeKey,
 } from "@/lib/employee-registry";
 import { routeChatCompletion } from "@/lib/provider-router";
@@ -27,6 +28,12 @@ export type MarketingManagerAnalysis = {
   reasoning: string;
 };
 
+// Deliberately the full MarketingEmployeeKey (not ExecutionPlanEmployeeKey)
+// -- this type also describes steps loaded back from a persisted, possibly
+// pre-QA-pipeline Workflow (marketing_workflows.manager_analysis), which
+// can still legitimately carry a legacy `publisher` step. Only the raw LLM
+// response the Manager just generated (RawMarketingExecutionStep below) is
+// restricted to what a *new* plan may assign.
 export type MarketingExecutionStep = {
   step: number;
   title: string;
@@ -46,7 +53,7 @@ type RawMarketingExecutionStep = {
   step: number;
   title: string;
   purpose: string;
-  assignedEmployeeKey: MarketingEmployeeKey;
+  assignedEmployeeKey: ExecutionPlanEmployeeKey;
 };
 
 type RawMarketingManagerPlan = {
@@ -112,7 +119,7 @@ const MARKETING_MANAGER_RESPONSE_SCHEMA = {
           },
           assignedEmployeeKey: {
             type: "string",
-            enum: [...MARKETING_EMPLOYEE_KEYS],
+            enum: [...EXECUTION_PLAN_EMPLOYEE_KEYS],
             description:
               "รหัสพนักงานที่เหมาะสมที่สุดสำหรับขั้นตอนนี้",
           },
@@ -256,11 +263,11 @@ function parseMarketingManagerCompletion(
           typeof stepCandidate.assignedEmployeeKey ===
             "string" &&
           (
-            MARKETING_EMPLOYEE_KEYS as readonly string[]
+            EXECUTION_PLAN_EMPLOYEE_KEYS as readonly string[]
           ).includes(
             stepCandidate.assignedEmployeeKey,
           )
-            ? (stepCandidate.assignedEmployeeKey as MarketingEmployeeKey)
+            ? (stepCandidate.assignedEmployeeKey as ExecutionPlanEmployeeKey)
             : null;
 
         if (
@@ -314,8 +321,73 @@ function parseMarketingManagerCompletion(
       complexity,
       reasoning,
     },
-    executionPlan: sortedExecutionPlan,
+    executionPlan: ensureCreativePrerequisites(
+      sortedExecutionPlan,
+    ),
   };
+}
+
+const EMPLOYEE_KEYS_REQUIRING_STRATEGY: ExecutionPlanEmployeeKey[] =
+  ["image_creator", "video_creator"];
+
+/**
+ * The Manager LLM's own prompt tells it to skip employees a job doesn't
+ * need ("ไม่จำเป็นต้องใช้พนักงานทุกคน หากงานไม่ต้องใช้") -- but
+ * image_creator/video_creator hard-require a Strategy Brief and Content
+ * Writer output as their inputs (see the self-blocking check in
+ * marketing-workflow.ts's rerunCreativeStepForRevision/execution-plan
+ * runner). A plan that assigns either of them while skipping
+ * content_strategist/content_writer isn't a legitimate skip -- it can only
+ * ever dead-end at nua_review escalating to the Owner with nothing to
+ * show ("ยังไม่มีผลงานให้แสดงตัวอย่าง" with active Approve/Reject buttons
+ * and no actual content behind them). Repair the plan here instead of
+ * letting that reach the Owner as a confusing empty approval card.
+ */
+function ensureCreativePrerequisites(
+  plan: RawMarketingExecutionStep[],
+): RawMarketingExecutionStep[] {
+  const employeeKeys = new Set(
+    plan.map((step) => step.assignedEmployeeKey),
+  );
+
+  const needsPrerequisites =
+    EMPLOYEE_KEYS_REQUIRING_STRATEGY.some((key) =>
+      employeeKeys.has(key),
+    );
+
+  if (!needsPrerequisites) {
+    return plan;
+  }
+
+  const missingPrerequisites: RawMarketingExecutionStep[] = [];
+
+  if (!employeeKeys.has("content_strategist")) {
+    missingPrerequisites.push({
+      step: 0,
+      title: "วางกลยุทธ์เนื้อหา",
+      purpose:
+        "จัดทำ Strategy Brief ให้ทีมสร้างสรรค์ใช้เป็นกรอบการทำงานต่อ",
+      assignedEmployeeKey: "content_strategist",
+    });
+  }
+
+  if (!employeeKeys.has("content_writer")) {
+    missingPrerequisites.push({
+      step: 0,
+      title: "เขียนเนื้อหา",
+      purpose:
+        "เขียน Hook, Caption และ Call To Action ให้ทีมภาพ/วิดีโอใช้ต่อ",
+      assignedEmployeeKey: "content_writer",
+    });
+  }
+
+  if (missingPrerequisites.length === 0) {
+    return plan;
+  }
+
+  return [...missingPrerequisites, ...plan].map(
+    (step, index) => ({ ...step, step: index + 1 }),
+  );
 }
 
 function enrichExecutionPlan(
@@ -337,7 +409,8 @@ function enrichExecutionPlan(
         step: executionStep.step,
         title: executionStep.title,
         purpose: executionStep.purpose,
-        assignedEmployeeKey: employee.key,
+        assignedEmployeeKey:
+          executionStep.assignedEmployeeKey,
         assignedEmployeeName: employee.name,
         assignedEmployeeRole: employee.role,
         requiredCapabilities:
@@ -362,7 +435,7 @@ export async function runMarketingManagerAnalysis(
     process.env.OPENAI_CHAT_MODEL?.trim() ||
     DEFAULT_MODEL;
 
-  const employees = MARKETING_EMPLOYEE_KEYS.map(
+  const employees = EXECUTION_PLAN_EMPLOYEE_KEYS.map(
     (employeeKey) => {
       const employee =
         getMarketingEmployee(employeeKey);
@@ -408,13 +481,13 @@ export async function runMarketingManagerAnalysis(
             "- ไม่จำเป็นต้องใช้พนักงานทุกคน หากงานไม่ต้องใช้",
             "- ห้ามมอบหมายงานด้านภาพให้ Content Writer",
             "- ห้ามมอบหมายงานด้านวิดีโอให้ Image Creator",
-            "- Publisher ทำหน้าที่ตรวจและเตรียมความพร้อมสำหรับการเผยแพร่ ไม่ใช่ผู้เขียนเนื้อหาหลัก",
             "- Marketing Manager วิเคราะห์ วางแผน มอบหมาย และตรวจภาพรวม ไม่ควรทำงานแทนทีมทั้งหมด",
             "- งานที่ต้องวางกลยุทธ์ กลุ่มเป้าหมาย Funnel หรือ Content Calendar ควรใช้ Content Strategist",
             "- งานเขียน Hook, CTA, Caption, Copy หรือ Script ควรใช้ Content Writer",
             "- งานสร้าง Image Brief, Image Prompt และตรวจภาพควรใช้ Image Creator",
             "- งาน Storyboard, Shot List, Video Prompt, Motion และ Camera Direction ควรใช้ Video Creator",
-            "- งานตรวจความครบถ้วน Brand Voice ช่องทาง และความพร้อมเผยแพร่ควรใช้ Publisher",
+            "- ยังไม่มีทีมเสียงพากย์ในระบบตอนนี้ ห้ามมอบหมายงานเสียงพากย์หรือ narration ให้ใคร หากคำขอต้องการเสียงพากย์ ให้ระบุข้อจำกัดนี้ไว้ใน reasoning",
+            "- ห้ามมอบหมายงานตรวจสอบคุณภาพขั้นสุดท้ายให้พนักงานคนใดในแผนนี้ -- การตรวจสอบ 3 ด่าน (เหนือ/พลอย/มะลิ) เป็นขั้นตอนที่ระบบต่อท้ายให้อัตโนมัติเสมอ ไม่ต้องใส่ไว้ใน execution plan",
             "",
             "เกณฑ์ complexity:",
             "- simple: ชิ้นงานเดียว ช่องทางเดียว มีประมาณ 2-3 ขั้นตอน",

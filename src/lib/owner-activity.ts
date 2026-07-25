@@ -4,12 +4,15 @@ import {
   type OwnerPersonaKey,
 } from "@/lib/owner-personas";
 import type { TaskStatus } from "@/components/tasks/TaskStatusBadge";
+import {
+  getUnifiedTaskStatus,
+  type UnifiedTaskStatusKey,
+} from "@/lib/task-status";
 
-export type OwnerActivityStatusKey =
-  | "good"
-  | "warning"
-  | "warningOpen"
-  | "critical";
+// Re-exported so call sites that used to import OwnerActivityStatusKey
+// (the old good/warning/warningOpen/critical set) keep working against the
+// richer, single source-of-truth key set -- see task-status.ts.
+export type OwnerActivityStatusKey = UnifiedTaskStatusKey;
 
 export type OwnerActivityRow = {
   taskId: number;
@@ -28,42 +31,17 @@ type ActivityDatabaseRow = {
   created_at: string;
   workflow_status: string | null;
   latest_employee_key: string | null;
+  latest_step_status: string | null;
   pending_approval_id: string | null;
+  pending_approval_type: string | null;
 };
-
-const STATUS_LABELS: Record<OwnerActivityStatusKey, string> = {
-  good: "เสร็จแล้ว",
-  warning: "รอตรวจสอบ",
-  warningOpen: "รอเริ่ม",
-  critical: "ถูกปฏิเสธ",
-};
-
-function deriveStatus(row: ActivityDatabaseRow): {
-  key: OwnerActivityStatusKey;
-  label: string;
-} {
-  if (row.workflow_status === "rejected") {
-    return { key: "critical", label: STATUS_LABELS.critical };
-  }
-
-  if (row.task_status === "done") {
-    return { key: "good", label: STATUS_LABELS.good };
-  }
-
-  if (row.pending_approval_id !== null) {
-    return { key: "warning", label: STATUS_LABELS.warning };
-  }
-
-  return { key: "warningOpen", label: STATUS_LABELS.warningOpen };
-}
 
 /**
  * One combined row per Task for the Owner's merged "กิจกรรมทั้งหมด" surface
  * (formerly separate Tasks + Marketing + Approvals pages/lists). `team` is
  * derived from the most recently updated Workflow step that has actually
  * started (not still 'pending') -- a Task with no such step yet (just
- * created, still routing) falls back to "mali", matching the mockup's
- * "รอเริ่ม" example.
+ * created, still routing) falls back to "mali".
  */
 export async function getOwnerActivity(
   tenantId: number,
@@ -77,7 +55,9 @@ export async function getOwnerActivity(
         tasks.created_at,
         latest_workflow.status AS workflow_status,
         latest_step.employee_key AS latest_employee_key,
-        pending_approval.id AS pending_approval_id
+        latest_step.status AS latest_step_status,
+        pending_approval.id AS pending_approval_id,
+        pending_approval.approval_type AS pending_approval_type
       FROM tasks
       LEFT JOIN LATERAL (
         SELECT id, status
@@ -87,7 +67,7 @@ export async function getOwnerActivity(
         LIMIT 1
       ) latest_workflow ON true
       LEFT JOIN LATERAL (
-        SELECT employee_key
+        SELECT employee_key, status
         FROM marketing_workflow_steps mws
         WHERE mws.workflow_id = latest_workflow.id
           AND mws.status <> 'pending'
@@ -95,7 +75,7 @@ export async function getOwnerActivity(
         LIMIT 1
       ) latest_step ON true
       LEFT JOIN LATERAL (
-        SELECT id
+        SELECT id, approval_type
         FROM workflow_approvals wa
         WHERE wa.task_id = tasks.id
           AND wa.status = 'pending'
@@ -110,7 +90,13 @@ export async function getOwnerActivity(
 
   return result.rows.map((row) => {
     const { key: statusKey, label: statusLabel } =
-      deriveStatus(row);
+      getUnifiedTaskStatus({
+        taskStatus: row.task_status,
+        workflowStatus: row.workflow_status,
+        latestStepEmployeeKey: row.latest_employee_key,
+        latestStepStatus: row.latest_step_status,
+        pendingApprovalType: row.pending_approval_type,
+      });
 
     const team: OwnerPersonaKey = row.latest_employee_key
       ? (personaForEmployeeKey(row.latest_employee_key) ?? "mali")
@@ -148,13 +134,14 @@ export function summarizeOwnerActivity(
 
   return rows.reduce(
     (stats, row) => {
-      if (row.statusKey === "warning") {
+      if (
+        row.statusKey === "awaitingApproval" ||
+        row.statusKey === "needsOwnerReview"
+      ) {
         stats.awaitingDecision += 1;
-      } else if (row.statusKey === "warningOpen") {
-        stats.inProgress += 1;
-      } else if (row.statusKey === "critical") {
+      } else if (row.statusKey === "rejected") {
         stats.rejected += 1;
-      } else if (row.statusKey === "good") {
+      } else if (row.statusKey === "done") {
         const createdAt = new Date(row.createdAt);
 
         if (
@@ -163,6 +150,12 @@ export function summarizeOwnerActivity(
         ) {
           stats.doneThisMonth += 1;
         }
+      } else if (row.statusKey !== "cancelled") {
+        // notStarted / inProgress / gateNua / gatePloy / gateMali -- all
+        // read as "still moving, nothing for the Owner to decide yet" on
+        // the dashboard's coarse 4-box summary. cancelled is deliberately
+        // excluded from every box rather than miscounted into one.
+        stats.inProgress += 1;
       }
 
       return stats;
@@ -185,21 +178,28 @@ export function summarizeOwnerActivity(
 export function describeOwnerActivity(
   row: OwnerActivityRow,
 ): { icon: string; text: string } {
-  if (row.statusKey === "warning") {
+  if (row.statusKey === "needsOwnerReview") {
+    return {
+      icon: "⚠️",
+      text: `งาน "${row.title}" ต้องให้คุณตรวจเอง หลังทีมตีกลับกันไปมาหลายรอบ`,
+    };
+  }
+
+  if (row.statusKey === "awaitingApproval") {
     return {
       icon: "⏳",
       text: `มีคำขออนุมัติใหม่รอคุณตรวจสอบ — ${row.title}`,
     };
   }
 
-  if (row.statusKey === "critical") {
+  if (row.statusKey === "rejected") {
     return {
       icon: "✕",
       text: `งาน "${row.title}" ถูกปฏิเสธ`,
     };
   }
 
-  if (row.statusKey === "good") {
+  if (row.statusKey === "done") {
     return {
       icon: "✓",
       text: `ทำงาน "${row.title}" เสร็จแล้ว`,

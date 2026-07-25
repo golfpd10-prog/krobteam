@@ -2,9 +2,13 @@ import type {
   ContentStrategistStrategyBrief,
 } from "@/lib/content-strategist";
 import type {
+  ContentWriterItem,
   ContentWriterOutput,
 } from "@/lib/content-writer";
 import { getMarketingEmployee } from "@/lib/employee-registry";
+import type {
+  ImageCreatorOutput,
+} from "@/lib/image-creator";
 import type {
   MarketingExecutionStep,
   MarketingManagerAnalysis,
@@ -20,6 +24,19 @@ export type VideoCreatorInput = {
   executionStep: MarketingExecutionStep;
   strategyBrief: ContentStrategistStrategyBrief;
   contentWriterOutput: ContentWriterOutput;
+  // Image Creator's plan for the same Content Items, when one already
+  // exists in this workflow (null if Image Creator hasn't run yet, or this
+  // workflow has no image step at all) -- lets Video Creator keep visual
+  // tone/mood/composition consistent with the still-image plan instead of
+  // inventing its own visual direction independently. Only the assets
+  // whose contentSequence matches a Content Item this call is actually
+  // producing video for are ever included (see runVideoCreator), so this
+  // never leaks unrelated image assets into the prompt.
+  imageCreatorOutput: ImageCreatorOutput | null;
+  // Set only when the QA pipeline (เหนือ/พลอย/มะลิ) bounced this step back
+  // for a redo -- appended to the prompt so the regenerated output actually
+  // addresses what the gate flagged.
+  revisionFeedback?: string;
 };
 
 export type VideoShot = {
@@ -80,6 +97,122 @@ export type VideoCreatorResult = {
   };
 };
 
+const VIDEO_ASSET_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    sequence: {
+      type: "integer",
+    },
+    contentSequence: {
+      type: "integer",
+    },
+    title: {
+      type: "string",
+    },
+    objective: {
+      type: "string",
+    },
+    format: {
+      type: "string",
+    },
+    durationSeconds: {
+      type: "integer",
+    },
+    aspectRatio: {
+      type: "string",
+    },
+    videoConcept: {
+      type: "string",
+    },
+    openingHook: {
+      type: "string",
+    },
+    storyboard: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          shot: {
+            type: "integer",
+          },
+          durationSeconds: {
+            type: "integer",
+          },
+          visual: {
+            type: "string",
+          },
+          action: {
+            type: "string",
+          },
+          cameraDirection: {
+            type: "string",
+          },
+          motionDirection: {
+            type: "string",
+          },
+          narration: {
+            type: ["string", "null"],
+          },
+          onScreenText: {
+            type: ["string", "null"],
+          },
+        },
+        required: [
+          "shot",
+          "durationSeconds",
+          "visual",
+          "action",
+          "cameraDirection",
+          "motionDirection",
+          "narration",
+          "onScreenText",
+        ],
+        additionalProperties: false,
+      },
+    },
+    audioDirection: {
+      type: "string",
+    },
+    editingDirection: {
+      type: "string",
+    },
+    callToAction: {
+      type: "string",
+    },
+    videoPrompt: {
+      type: "string",
+    },
+    negativePrompt: {
+      type: "string",
+    },
+    qualityChecklist: {
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+  },
+  required: [
+    "sequence",
+    "contentSequence",
+    "title",
+    "objective",
+    "format",
+    "durationSeconds",
+    "aspectRatio",
+    "videoConcept",
+    "openingHook",
+    "storyboard",
+    "audioDirection",
+    "editingDirection",
+    "callToAction",
+    "videoPrompt",
+    "negativePrompt",
+    "qualityChecklist",
+  ],
+  additionalProperties: false,
+} as const;
+
 const VIDEO_CREATOR_RESPONSE_SCHEMA = {
   type: "object",
   properties: {
@@ -88,121 +221,7 @@ const VIDEO_CREATOR_RESPONSE_SCHEMA = {
     },
     assets: {
       type: "array",
-      items: {
-        type: "object",
-        properties: {
-          sequence: {
-            type: "integer",
-          },
-          contentSequence: {
-            type: "integer",
-          },
-          title: {
-            type: "string",
-          },
-          objective: {
-            type: "string",
-          },
-          format: {
-            type: "string",
-          },
-          durationSeconds: {
-            type: "integer",
-          },
-          aspectRatio: {
-            type: "string",
-          },
-          videoConcept: {
-            type: "string",
-          },
-          openingHook: {
-            type: "string",
-          },
-          storyboard: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                shot: {
-                  type: "integer",
-                },
-                durationSeconds: {
-                  type: "integer",
-                },
-                visual: {
-                  type: "string",
-                },
-                action: {
-                  type: "string",
-                },
-                cameraDirection: {
-                  type: "string",
-                },
-                motionDirection: {
-                  type: "string",
-                },
-                narration: {
-                  type: ["string", "null"],
-                },
-                onScreenText: {
-                  type: ["string", "null"],
-                },
-              },
-              required: [
-                "shot",
-                "durationSeconds",
-                "visual",
-                "action",
-                "cameraDirection",
-                "motionDirection",
-                "narration",
-                "onScreenText",
-              ],
-              additionalProperties: false,
-            },
-          },
-          audioDirection: {
-            type: "string",
-          },
-          editingDirection: {
-            type: "string",
-          },
-          callToAction: {
-            type: "string",
-          },
-          videoPrompt: {
-            type: "string",
-          },
-          negativePrompt: {
-            type: "string",
-          },
-          qualityChecklist: {
-            type: "array",
-            items: {
-              type: "string",
-            },
-          },
-        },
-        required: [
-          "sequence",
-          "contentSequence",
-          "title",
-          "objective",
-          "format",
-          "durationSeconds",
-          "aspectRatio",
-          "videoConcept",
-          "openingHook",
-          "storyboard",
-          "audioDirection",
-          "editingDirection",
-          "callToAction",
-          "videoPrompt",
-          "negativePrompt",
-          "qualityChecklist",
-        ],
-        additionalProperties: false,
-      },
+      items: VIDEO_ASSET_JSON_SCHEMA,
     },
     publisherReviewNotes: {
       type: "array",
@@ -295,6 +314,150 @@ function parsePositiveInteger(
   return value;
 }
 
+function parseVideoAsset(
+  rawAsset: unknown,
+  fieldPrefix: string,
+): VideoAssetPlan {
+  if (
+    typeof rawAsset !== "object" ||
+    rawAsset === null
+  ) {
+    throw new Error(
+      `Video Creator ${fieldPrefix} was invalid`,
+    );
+  }
+
+  const asset =
+    rawAsset as Record<string, unknown>;
+
+  if (!Array.isArray(asset.storyboard)) {
+    throw new Error(
+      `Video Creator ${fieldPrefix}.storyboard was not an array`,
+    );
+  }
+
+  const storyboard = asset.storyboard.map(
+    (rawShot, shotIndex): VideoShot => {
+      if (
+        typeof rawShot !== "object" ||
+        rawShot === null
+      ) {
+        throw new Error(
+          `Video Creator ${fieldPrefix}.storyboard[${shotIndex}] was invalid`,
+        );
+      }
+
+      const shot =
+        rawShot as Record<string, unknown>;
+
+      return {
+        shot: parsePositiveInteger(
+          shot.shot,
+          `${fieldPrefix}.storyboard[${shotIndex}].shot`,
+        ),
+        durationSeconds: parsePositiveInteger(
+          shot.durationSeconds,
+          `${fieldPrefix}.storyboard[${shotIndex}].durationSeconds`,
+        ),
+        visual: parseString(
+          shot.visual,
+          `${fieldPrefix}.storyboard[${shotIndex}].visual`,
+        ),
+        action: parseString(
+          shot.action,
+          `${fieldPrefix}.storyboard[${shotIndex}].action`,
+        ),
+        cameraDirection: parseString(
+          shot.cameraDirection,
+          `${fieldPrefix}.storyboard[${shotIndex}].cameraDirection`,
+        ),
+        motionDirection: parseString(
+          shot.motionDirection,
+          `${fieldPrefix}.storyboard[${shotIndex}].motionDirection`,
+        ),
+        narration: parseNullableString(
+          shot.narration,
+          `${fieldPrefix}.storyboard[${shotIndex}].narration`,
+        ),
+        onScreenText: parseNullableString(
+          shot.onScreenText,
+          `${fieldPrefix}.storyboard[${shotIndex}].onScreenText`,
+        ),
+      };
+    },
+  );
+
+  if (storyboard.length === 0) {
+    throw new Error(
+      `Video Creator ${fieldPrefix} returned an empty storyboard`,
+    );
+  }
+
+  return {
+    sequence: parsePositiveInteger(
+      asset.sequence,
+      `${fieldPrefix}.sequence`,
+    ),
+    contentSequence: parsePositiveInteger(
+      asset.contentSequence,
+      `${fieldPrefix}.contentSequence`,
+    ),
+    title: parseString(
+      asset.title,
+      `${fieldPrefix}.title`,
+    ),
+    objective: parseString(
+      asset.objective,
+      `${fieldPrefix}.objective`,
+    ),
+    format: parseString(
+      asset.format,
+      `${fieldPrefix}.format`,
+    ),
+    durationSeconds: parsePositiveInteger(
+      asset.durationSeconds,
+      `${fieldPrefix}.durationSeconds`,
+    ),
+    aspectRatio: parseString(
+      asset.aspectRatio,
+      `${fieldPrefix}.aspectRatio`,
+    ),
+    videoConcept: parseString(
+      asset.videoConcept,
+      `${fieldPrefix}.videoConcept`,
+    ),
+    openingHook: parseString(
+      asset.openingHook,
+      `${fieldPrefix}.openingHook`,
+    ),
+    storyboard,
+    audioDirection: parseString(
+      asset.audioDirection,
+      `${fieldPrefix}.audioDirection`,
+    ),
+    editingDirection: parseString(
+      asset.editingDirection,
+      `${fieldPrefix}.editingDirection`,
+    ),
+    callToAction: parseString(
+      asset.callToAction,
+      `${fieldPrefix}.callToAction`,
+    ),
+    videoPrompt: parseString(
+      asset.videoPrompt,
+      `${fieldPrefix}.videoPrompt`,
+    ),
+    negativePrompt: parseString(
+      asset.negativePrompt,
+      `${fieldPrefix}.negativePrompt`,
+    ),
+    qualityChecklist: parseStringArray(
+      asset.qualityChecklist,
+      `${fieldPrefix}.qualityChecklist`,
+    ),
+  };
+}
+
 function parseVideoCreatorResponse(
   raw: string,
 ): VideoCreatorOutput {
@@ -327,146 +490,8 @@ function parseVideoCreatorResponse(
   }
 
   const assets = candidate.assets.map(
-    (rawAsset, index): VideoAssetPlan => {
-      if (
-        typeof rawAsset !== "object" ||
-        rawAsset === null
-      ) {
-        throw new Error(
-          `Video Creator assets[${index}] was invalid`,
-        );
-      }
-
-      const asset =
-        rawAsset as Record<string, unknown>;
-
-      if (!Array.isArray(asset.storyboard)) {
-        throw new Error(
-          `Video Creator assets[${index}].storyboard was not an array`,
-        );
-      }
-
-      const storyboard = asset.storyboard.map(
-        (rawShot, shotIndex): VideoShot => {
-          if (
-            typeof rawShot !== "object" ||
-            rawShot === null
-          ) {
-            throw new Error(
-              `Video Creator assets[${index}].storyboard[${shotIndex}] was invalid`,
-            );
-          }
-
-          const shot =
-            rawShot as Record<string, unknown>;
-
-          return {
-            shot: parsePositiveInteger(
-              shot.shot,
-              `assets[${index}].storyboard[${shotIndex}].shot`,
-            ),
-            durationSeconds: parsePositiveInteger(
-              shot.durationSeconds,
-              `assets[${index}].storyboard[${shotIndex}].durationSeconds`,
-            ),
-            visual: parseString(
-              shot.visual,
-              `assets[${index}].storyboard[${shotIndex}].visual`,
-            ),
-            action: parseString(
-              shot.action,
-              `assets[${index}].storyboard[${shotIndex}].action`,
-            ),
-            cameraDirection: parseString(
-              shot.cameraDirection,
-              `assets[${index}].storyboard[${shotIndex}].cameraDirection`,
-            ),
-            motionDirection: parseString(
-              shot.motionDirection,
-              `assets[${index}].storyboard[${shotIndex}].motionDirection`,
-            ),
-            narration: parseNullableString(
-              shot.narration,
-              `assets[${index}].storyboard[${shotIndex}].narration`,
-            ),
-            onScreenText: parseNullableString(
-              shot.onScreenText,
-              `assets[${index}].storyboard[${shotIndex}].onScreenText`,
-            ),
-          };
-        },
-      );
-
-      if (storyboard.length === 0) {
-        throw new Error(
-          `Video Creator assets[${index}] returned an empty storyboard`,
-        );
-      }
-
-      return {
-        sequence: parsePositiveInteger(
-          asset.sequence,
-          `assets[${index}].sequence`,
-        ),
-        contentSequence: parsePositiveInteger(
-          asset.contentSequence,
-          `assets[${index}].contentSequence`,
-        ),
-        title: parseString(
-          asset.title,
-          `assets[${index}].title`,
-        ),
-        objective: parseString(
-          asset.objective,
-          `assets[${index}].objective`,
-        ),
-        format: parseString(
-          asset.format,
-          `assets[${index}].format`,
-        ),
-        durationSeconds: parsePositiveInteger(
-          asset.durationSeconds,
-          `assets[${index}].durationSeconds`,
-        ),
-        aspectRatio: parseString(
-          asset.aspectRatio,
-          `assets[${index}].aspectRatio`,
-        ),
-        videoConcept: parseString(
-          asset.videoConcept,
-          `assets[${index}].videoConcept`,
-        ),
-        openingHook: parseString(
-          asset.openingHook,
-          `assets[${index}].openingHook`,
-        ),
-        storyboard,
-        audioDirection: parseString(
-          asset.audioDirection,
-          `assets[${index}].audioDirection`,
-        ),
-        editingDirection: parseString(
-          asset.editingDirection,
-          `assets[${index}].editingDirection`,
-        ),
-        callToAction: parseString(
-          asset.callToAction,
-          `assets[${index}].callToAction`,
-        ),
-        videoPrompt: parseString(
-          asset.videoPrompt,
-          `assets[${index}].videoPrompt`,
-        ),
-        negativePrompt: parseString(
-          asset.negativePrompt,
-          `assets[${index}].negativePrompt`,
-        ),
-        qualityChecklist: parseStringArray(
-          asset.qualityChecklist,
-          `assets[${index}].qualityChecklist`,
-        ),
-      };
-    },
+    (rawAsset, index): VideoAssetPlan =>
+      parseVideoAsset(rawAsset, `assets[${index}]`),
   );
 
   if (assets.length === 0) {
@@ -533,6 +558,21 @@ export async function runVideoCreator(
     );
   }
 
+  // Only the Image Creator assets planned for the same Content Items this
+  // call is producing video for -- an unrelated image asset from another
+  // Content Item in the same Workflow would just be noise (or worse,
+  // wrongly pull the video's visual direction toward a different piece of
+  // content).
+  const videoContentSequences = new Set(
+    videoContentItems.map((item) => item.sequence),
+  );
+
+  const relatedImageAssets = (
+    input.imageCreatorOutput?.assets ?? []
+  ).filter((asset) =>
+    videoContentSequences.has(asset.contentSequence),
+  );
+
   const model =
     process.env.VIDEO_CREATOR_MODEL?.trim() ||
     process.env.OPENAI_CHAT_MODEL?.trim() ||
@@ -572,6 +612,7 @@ export async function runVideoCreator(
             "- Aspect Ratio ต้องเหมาะกับ Facebook",
             "- Video Prompt ต้องอธิบาย subject, scene, action, camera, motion, lighting, mood และ pacing",
             "- Negative Prompt ต้องลดปัญหาภาพสั่น รูปร่างผิด หน้าเพี้ยน ตัวหนังสือผิด โลโก้ปลอม และ motion ผิดธรรมชาติ",
+            "- ถ้ามี Image Plan ให้ Content Item เดียวกัน ให้แนวคิดภาพ โทนสี บรรยากาศ และองค์ประกอบของวิดีโอสอดคล้องไปในทางเดียวกับ Image Plan นั้น ไม่ขัดแย้งกัน (ไม่ต้องเหมือนกันทุกช็อต แต่ผู้ชมต้องรู้สึกว่าเป็นแคมเปญเดียวกัน)",
             "- ห้ามระบุชื่อ AI Model หรือ Provider",
             "- ห้ามอ้างว่าได้สร้างวิดีโอจริง เพราะขั้นนี้สร้างเฉพาะแผนและ Prompt",
             "- ตอบเป็นภาษาไทย แต่ videoPrompt และ negativePrompt สามารถเป็นภาษาอังกฤษ",
@@ -623,6 +664,24 @@ export async function runVideoCreator(
               null,
               2,
             ),
+            ...(relatedImageAssets.length > 0
+              ? [
+                  "",
+                  "Image Plan สำหรับ Content Item เดียวกัน (ทำแนวภาพของวิดีโอให้สอดคล้องกัน):",
+                  JSON.stringify(
+                    relatedImageAssets,
+                    null,
+                    2,
+                  ),
+                ]
+              : []),
+            ...(input.revisionFeedback
+              ? [
+                  "",
+                  "ข้อเสนอแนะจากด่านตรวจสอบที่ต้องแก้ไขในรอบนี้:",
+                  input.revisionFeedback,
+                ]
+              : []),
           ].join("\n"),
         },
       ],
@@ -651,6 +710,214 @@ export async function runVideoCreator(
       purpose: input.executionStep.purpose,
     },
     output,
+    generation: {
+      model: completion.model,
+      promptTokens: completion.usage.promptTokens,
+      completionTokens:
+        completion.usage.completionTokens,
+      totalTokens: completion.usage.totalTokens,
+    },
+  };
+}
+
+const REVISE_VIDEO_ASSET_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    revisedAsset: VIDEO_ASSET_JSON_SCHEMA,
+  },
+  required: ["revisedAsset"],
+  additionalProperties: false,
+} as const;
+
+function parseReviseVideoAssetResponse(
+  raw: string,
+  expectedSequence: number,
+  expectedContentSequence: number,
+): VideoAssetPlan {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      "Video Creator did not return valid JSON for the revision",
+    );
+  }
+
+  if (
+    typeof parsed !== "object" ||
+    parsed === null
+  ) {
+    throw new Error(
+      "Video Creator revision response was not an object",
+    );
+  }
+
+  const candidate =
+    parsed as Record<string, unknown>;
+
+  const revisedAsset = parseVideoAsset(
+    candidate.revisedAsset,
+    "revisedAsset",
+  );
+
+  // sequence/contentSequence identify which asset this overwrites -- trust
+  // the caller's target, not whatever the model echoed back, same
+  // rationale as reviseContentItem's sequence handling.
+  return {
+    ...revisedAsset,
+    sequence: expectedSequence,
+    contentSequence: expectedContentSequence,
+  };
+}
+
+export type ReviseVideoItemInput = {
+  tenantId?: number | null;
+  requestText: string;
+  managerAnalysis: MarketingManagerAnalysis;
+  strategyBrief: ContentStrategistStrategyBrief;
+  targetContentItem: ContentWriterItem;
+  targetAsset: VideoAssetPlan;
+  // Other video assets in the same batch, for consistency context only --
+  // never persisted, same rule as reviseContentItem's siblingItems.
+  siblingAssets: VideoAssetPlan[];
+  revisionNote: string;
+};
+
+export type ReviseVideoItemResult = {
+  asset: VideoAssetPlan;
+  generation: {
+    model: string;
+    promptTokens: number | null;
+    completionTokens: number | null;
+    totalTokens: number | null;
+  };
+};
+
+/**
+ * Revises exactly one Video asset in place, mirroring
+ * content-writer.ts's reviseContentItem -- the Owner asked to fix one
+ * card's video, not regenerate every video in the workflow, so the other
+ * assets must come back untouched (callers should only persist `asset`,
+ * never the siblings).
+ */
+export async function reviseVideoItem(
+  input: ReviseVideoItemInput,
+): Promise<ReviseVideoItemResult> {
+  const employee = getMarketingEmployee(
+    "video_creator",
+  );
+
+  if (!employee.active) {
+    throw new Error(
+      "Video Creator is inactive",
+    );
+  }
+
+  const model =
+    process.env.VIDEO_CREATOR_MODEL?.trim() ||
+    process.env.OPENAI_CHAT_MODEL?.trim() ||
+    DEFAULT_MODEL;
+
+  const completion =
+    await routeChatCompletion({
+      tenantId: input.tenantId,
+      departmentKey: "marketing",
+      employeeKey: "video_creator",
+      model,
+      temperature: 0.3,
+      responseFormat: {
+        type: "json_schema",
+        jsonSchema: {
+          name: "video_creator_revision",
+          strict: true,
+          schema:
+            REVISE_VIDEO_ASSET_RESPONSE_SCHEMA,
+        },
+      },
+      messages: [
+        {
+          role: "system",
+          content: [
+            "คุณคือ Video Creator ของ Marketing Department ใน Goblin AI",
+            "Owner ขอให้แก้ไข Video Asset เพียง 1 ชิ้นจากชุดที่คุณเคยวางแผนไว้แล้ว",
+            "",
+            "กฎสำคัญ:",
+            "- แก้ไขเฉพาะ Video Asset ที่ระบุเท่านั้น ห้ามเปลี่ยน sequence หรือ contentSequence",
+            "- ใช้ Video Asset อื่นในชุดเดียวกันเป็น context เพื่อรักษาความสอดคล้องของสไตล์และแบรนด์ แต่ห้ามคัดลอกหรือเปลี่ยนแปลงชิ้นอื่น",
+            "- ทำตามคำขอแก้ไขของ Owner ให้ตรงประเด็นที่สุด",
+            "- ห้ามแต่งรายละเอียดสินค้า ราคา โลโก้ สีแบรนด์ คุณสมบัติ หรือผลลัพธ์ที่ไม่มีข้อมูล",
+            "- Storyboard ต้องแบ่งเป็น shot ที่นำไปผลิตต่อได้จริง",
+            "- ผลรวม durationSeconds ของแต่ละ shot ควรใกล้เคียง durationSeconds ของ asset",
+            "- ห้ามระบุชื่อ AI Model หรือ Provider",
+            "- ห้ามอ้างว่าได้สร้างวิดีโอจริง เพราะขั้นนี้สร้างเฉพาะแผนและ Prompt",
+            "- ตอบเป็นภาษาไทย แต่ videoPrompt และ negativePrompt สามารถเป็นภาษาอังกฤษ",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: [
+            "Original Owner Request:",
+            input.requestText,
+            "",
+            "Manager Analysis:",
+            JSON.stringify(
+              input.managerAnalysis,
+              null,
+              2,
+            ),
+            "",
+            "Strategy Brief:",
+            JSON.stringify(
+              input.strategyBrief,
+              null,
+              2,
+            ),
+            "",
+            "Content Item ที่ Video นี้ประกอบอยู่ (caption/videoDirection สำหรับอ้างอิง):",
+            JSON.stringify(
+              input.targetContentItem,
+              null,
+              2,
+            ),
+            "",
+            "Video Asset ที่ต้องแก้ไข:",
+            JSON.stringify(
+              input.targetAsset,
+              null,
+              2,
+            ),
+            "",
+            "Video Asset อื่นในชุดเดียวกัน (context เท่านั้น ห้ามแก้ไข):",
+            JSON.stringify(
+              input.siblingAssets,
+              null,
+              2,
+            ),
+            "",
+            "คำขอแก้ไขจาก Owner:",
+            input.revisionNote,
+          ].join("\n"),
+        },
+      ],
+    });
+
+  const rawContent = completion.content?.trim();
+
+  if (!rawContent) {
+    throw new Error(
+      "Video Creator did not return a revision",
+    );
+  }
+
+  const asset = parseReviseVideoAssetResponse(
+    rawContent,
+    input.targetAsset.sequence,
+    input.targetAsset.contentSequence,
+  );
+
+  return {
+    asset,
     generation: {
       model: completion.model,
       promptTokens: completion.usage.promptTokens,

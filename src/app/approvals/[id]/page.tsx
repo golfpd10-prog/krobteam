@@ -7,6 +7,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { getApprovalById } from "@/lib/approvals";
 import { getMarketingWorkflowById } from "@/lib/marketing-workflow-store";
+import { QA_ESCALATION_APPROVAL_TYPE } from "@/lib/qa-pipeline";
 
 export const dynamic = "force-dynamic";
 
@@ -254,6 +255,10 @@ export default async function ApprovalDetailPage({
                 <ApprovalActions
                   approvalId={approval.id}
                   tenantId={approval.tenantId}
+                  allowRevisionRequest={
+                    approval.approvalType ===
+                    QA_ESCALATION_APPROVAL_TYPE
+                  }
                 />
               ) : (
                 <p className="text-sm font-semibold text-slate-700">

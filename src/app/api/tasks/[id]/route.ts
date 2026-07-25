@@ -11,6 +11,7 @@ import {
   assertTenantAccessible,
   TenantScopeError,
 } from "@/lib/owner-scope";
+import { QA_ESCALATION_APPROVAL_TYPE } from "@/lib/qa-pipeline";
 
 type TaskStatus =
   | "open"
@@ -153,6 +154,14 @@ export async function GET(
         : pendingApprovals[0]
       : null;
 
+    // Derived from the *unredacted* row -- a plain boolean carries no
+    // technical detail itself, unlike the approvalType string it's derived
+    // from (which redactApprovalForOwner already stripped above for Owner
+    // sessions), so it's safe to send regardless of role.
+    const pendingApprovalAllowsRevisionRequest =
+      pendingApprovals[0]?.approvalType ===
+      QA_ESCALATION_APPROVAL_TYPE;
+
     return NextResponse.json({
       task: {
         id: Number(row.id),
@@ -162,6 +171,7 @@ export async function GET(
         updatedAt: row.updated_at,
       },
       pendingApproval,
+      pendingApprovalAllowsRevisionRequest,
       marketingWorkflow: marketingWorkflowRow
         ? {
             id: Number(marketingWorkflowRow.id),

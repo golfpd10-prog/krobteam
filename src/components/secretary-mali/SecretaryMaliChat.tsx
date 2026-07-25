@@ -10,53 +10,28 @@ import {
 
 import type { SecretaryKnowledgeBase } from "@/app/secretary-mali/page";
 import ChatAttachments from "@/components/secretary-mali/ChatAttachments";
+import { useOptionalChatWidget } from "@/components/secretary-mali/ChatWidgetProvider";
 import ChatDownloadCard from "@/components/secretary-mali/ChatDownloadCard";
 import TaskDraftPanel from "@/components/tasks/TaskDraftPanel";
 import TaskStatusCard, {
   type ChatAppendedMessage,
 } from "@/components/tasks/TaskStatusCard";
-import type { ChatAttachment } from "@/lib/chat-attachments";
-
-type Citation = {
-  citationNumber: number;
-  chunkId: number;
-  documentTitle: string;
-  documentSource: string | null;
-  chunkIndex: number;
-  chunkText: string;
-  hybridScore: number;
-};
-
-type SecretaryIntent =
-  | "question"
-  | "task_request"
-  | "approval_request"
-  | "scheduling"
-  | "escalation"
-  | "information_request"
-  | "other";
-
-type SecretaryInsights = {
-  persona: string;
-  intent: SecretaryIntent;
-  suggestedManager: string | null;
-  suggestedAction: string | null;
-  requiresApproval: boolean;
-  summary: string;
-};
-
-type MarketingWorkflowMeta = {
-  // null for Owner sessions (the API route omits it) -- Admin still gets
-  // the real Marketing Workflow ID.
-  workflowId: number | null;
-  approvalId: number | null;
-  status: string;
-};
+import {
+  createMessageId,
+  messagesFromSessionResponse,
+  type Citation,
+  type MarketingWorkflowMeta,
+  type Message,
+  type SecretaryInsights,
+  type SessionMessagesResponse,
+  type SessionSummary,
+} from "@/lib/secretary-mali-chat-types";
 
 type SecretaryMaliResponse = {
   sessionId: string;
   question: string;
   answer: string;
+  quickReplies: string[] | null;
   resultCount: number;
   citations: Citation[];
   secretary: SecretaryInsights;
@@ -81,23 +56,14 @@ type ErrorResponse = {
   message?: string;
 };
 
-type Message = {
-  id: string;
-  role: "owner" | "mali";
-  content: string;
-  citations?: Citation[];
-  secretary?: SecretaryInsights;
-  model?: string | null;
-  totalTokens?: number | null;
-  processingTimeMs?: number;
-  taskCreated?: { id: number; title: string };
-  marketingWorkflow?: MarketingWorkflowMeta | null;
-  isAck?: boolean;
-  download?: { taskId: number; taskTitle: string };
-  attachments?: ChatAttachment[];
-};
+// Quick-reply options are labeled A-E (Owner's explicit ask, "แบบ A–E") so
+// they read as a pick-one list instead of a loose row of pill buttons --
+// Mali's own quickReplies rarely offers more than a handful of options, so
+// running out of letters isn't a real concern; QUICK_REPLY_LETTERS[index]
+// falls back to a plain number past E regardless.
+const QUICK_REPLY_LETTERS = ["A", "B", "C", "D", "E"];
 
-const INTENT_LABELS: Record<SecretaryIntent, string> = {
+const INTENT_LABELS: Record<SecretaryInsights["intent"], string> = {
   question: "คำถามทั่วไป",
   task_request: "คำขอมอบหมายงาน",
   approval_request: "คำขออนุมัติ",
@@ -122,46 +88,6 @@ type SecretaryMaliChatProps = {
   // downloads, attachments) is unchanged -- same component, same state.
   variant?: "page" | "widget";
 };
-
-type SessionSummary = {
-  sessionId: string;
-  startedAt: string;
-  lastMessageAt: string;
-  messageCount: number;
-  lastUserMessage: string | null;
-};
-
-type SessionMessageMetadata = {
-  secretary?: SecretaryInsights;
-  citations?: Citation[];
-  taskCreated?: { id: number; title: string } | null;
-  model?: string | null;
-  totalTokens?: number | null;
-  processingTimeMs?: number;
-  marketingWorkflow?: MarketingWorkflowMeta | null;
-  // Present on assistant-only turns written by the backend outside the
-  // normal question/answer flow (e.g. approve-triggered file delivery) --
-  // see appendFileDeliveryMessage.
-  type?: "file_delivery";
-  download?: { taskId: number; taskTitle: string } | null;
-  attachments?: ChatAttachment[];
-};
-
-type SessionMessagesResponse = {
-  sessionId: string;
-  messages: {
-    userMessage: string | null;
-    aiMessage: string | null;
-    createdAt: string;
-    metadata: SessionMessageMetadata | null;
-  }[];
-};
-
-function createMessageId(): string {
-  return `${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2)}`;
-}
 
 function formatScore(value: number): string {
   return `${(value * 100).toFixed(2)}%`;
@@ -325,11 +251,48 @@ export default function SecretaryMaliChat({
         : "",
     );
 
-  const [sessionId, setSessionId] =
+  const chatWidget = useOptionalChatWidget();
+
+  // "widget" instances (the dashboard's embedded มะลิ card and the floating
+  // drawer, see OwnerChatWidget) share one conversation via
+  // ChatWidgetProvider instead of each tracking its own -- both are
+  // separately mounted copies of this same component, and per the Owner's
+  // explicit ask they must read as one ongoing chat with Mali, not two.
+  // The standalone Admin /secretary-mali page ("page" variant, no
+  // provider) keeps its own local, non-persisted state as before.
+  const usesSharedConversation = isWidget && chatWidget !== null;
+
+  const [localSessionId, setLocalSessionId] =
     useState<string | null>(null);
 
-  const [messages, setMessages] =
+  const [localMessages, setLocalMessages] =
     useState<Message[]>([]);
+
+  const sessionId = usesSharedConversation
+    ? chatWidget!.conversation.sessionId
+    : localSessionId;
+
+  const messages = usesSharedConversation
+    ? chatWidget!.conversation.messages
+    : localMessages;
+
+  function setSessionId(nextSessionId: string) {
+    if (usesSharedConversation) {
+      chatWidget!.conversation.setSessionId(nextSessionId);
+    } else {
+      setLocalSessionId(nextSessionId);
+    }
+  }
+
+  function setMessages(
+    update: Message[] | ((current: Message[]) => Message[]),
+  ) {
+    if (usesSharedConversation) {
+      chatWidget!.conversation.setMessages(update);
+    } else {
+      setLocalMessages(update);
+    }
+  }
 
   const [input, setInput] = useState("");
   const [error, setError] =
@@ -347,8 +310,17 @@ export default function SecretaryMaliChat({
   const [isResumingSession, setIsResumingSession] =
     useState<string | null>(null);
 
+  // "widget" variant's compact history dropdown (replaces the "page"
+  // variant's always-visible sidebar -- there's no room for a permanent
+  // sidebar in the floating drawer or the dashboard's embedded chat box).
+  const [showHistoryPanel, setShowHistoryPanel] =
+    useState(false);
+
   const bottomRef =
     useRef<HTMLDivElement | null>(null);
+
+  const textareaRef =
+    useRef<HTMLTextAreaElement | null>(null);
 
   const selectedKnowledgeBase = useMemo(
     () =>
@@ -361,8 +333,15 @@ export default function SecretaryMaliChat({
   );
 
   useEffect(() => {
+    // block: "nearest" -- without it this defaults to "start", which
+    // aligns the target to the top of every scrollable ancestor it walks
+    // through, not just the message list itself. Invisible in the
+    // floating-drawer usage (a fixed full-viewport overlay), but embedded
+    // inline in a normal page (the dashboard's Goblin Company chat panel) that
+    // was dragging the whole page's scroll position down on every message.
     bottomRef.current?.scrollIntoView({
       behavior: "smooth",
+      block: "nearest",
     });
   }, [messages, isLoading]);
 
@@ -429,10 +408,16 @@ export default function SecretaryMaliChat({
   }, [selectedKnowledgeBase?.tenantId]);
 
   function resetConversation() {
-    setSessionId(null);
-    setMessages([]);
+    if (usesSharedConversation) {
+      chatWidget!.conversation.startNewChat();
+    } else {
+      setLocalSessionId(null);
+      setLocalMessages([]);
+    }
+
     setInput("");
     setError(null);
+    setShowHistoryPanel(false);
   }
 
   async function handleResumeSession(session: SessionSummary) {
@@ -456,44 +441,12 @@ export default function SecretaryMaliChat({
       const body =
         (await response.json()) as SessionMessagesResponse;
 
-      const resumedMessages: Message[] = body.messages.flatMap(
-        (row) => {
-          const rowMessages: Message[] = [];
-
-          if (row.userMessage) {
-            rowMessages.push({
-              id: createMessageId(),
-              role: "owner",
-              content: row.userMessage,
-            });
-          }
-
-          if (row.aiMessage) {
-            const metadata = row.metadata;
-
-            rowMessages.push({
-              id: createMessageId(),
-              role: "mali",
-              content: row.aiMessage,
-              citations: metadata?.citations,
-              secretary: metadata?.secretary,
-              taskCreated: metadata?.taskCreated ?? undefined,
-              model: metadata?.model,
-              totalTokens: metadata?.totalTokens,
-              processingTimeMs: metadata?.processingTimeMs,
-              marketingWorkflow: metadata?.marketingWorkflow,
-              download: metadata?.download ?? undefined,
-              attachments: metadata?.attachments,
-            });
-          }
-
-          return rowMessages;
-        },
-      );
+      const resumedMessages = messagesFromSessionResponse(body);
 
       setSessionId(session.sessionId);
       setMessages(resumedMessages);
       setInput("");
+      setShowHistoryPanel(false);
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -537,12 +490,26 @@ export default function SecretaryMaliChat({
     ]);
   }
 
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault();
+  // Consumes a message submitted from the dashboard's embedded มะลิ command
+  // box (see ChatWidgetProvider.submitMessage) through this exact same
+  // submitQuestion() path the widget's own input form uses below -- no
+  // second send implementation. Only ever fires on the one "widget" variant
+  // instance mounted under /app (useOptionalChatWidget returns null on the
+  // standalone Admin /secretary-mali page, which has no provider).
+  useEffect(() => {
+    const pending = chatWidget?.pendingMessage;
 
-    const question = input.trim();
+    if (!pending) {
+      return;
+    }
+
+    chatWidget.clearPendingMessage();
+    void submitQuestion(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatWidget?.pendingMessage]);
+
+  async function submitQuestion(rawQuestion: string) {
+    const question = rawQuestion.trim();
 
     if (!question) {
       setError("กรุณาพิมพ์ข้อความถึงมะลิ");
@@ -562,13 +529,15 @@ export default function SecretaryMaliChat({
       content: question,
     };
 
-    // Owner sees an immediate reply instead of silence while the request
-    // (which can take minutes for a Marketing Workflow) is in flight -- a
-    // real secretary acknowledges before going to check on something.
+    // Owner sees an immediate reply instead of silence while the request is
+    // in flight -- a real secretary acknowledges before going to check on
+    // something. Deliberately neutral (not "กำลังดำเนินการ", which reads
+    // like a task confirmation) since this shows for every message,
+    // including plain questions that were never a task to begin with.
     const ackMessage: Message = {
       id: createMessageId(),
       role: "mali",
-      content: "ได้ค่ะบอส มะลิดำเนินการให้ค่ะ",
+      content: "รับทราบค่ะ รอสักครู่นะคะ",
       isAck: true,
     };
 
@@ -623,12 +592,21 @@ export default function SecretaryMaliChat({
 
       setSessionId(result.sessionId);
 
+      // The ack ("รับทราบค่ะ รอสักครู่นะคะ") was only ever a transient
+      // "thinking" placeholder -- once turned out permanent, the transcript
+      // read as three messages for what's really one exchange (question,
+      // ack, real answer), which got especially cluttered once requests
+      // started resolving in ~5-10s instead of minutes. Drop it here so the
+      // real answer replaces it instead of stacking after it.
       setMessages((current) => [
-        ...current,
+        ...current.filter(
+          (message) => message.id !== ackMessage.id,
+        ),
         {
           id: createMessageId(),
           role: "mali",
           content: result.answer,
+          quickReplies: result.quickReplies,
           citations: result.citations,
           secretary: result.secretary,
           taskCreated: result.taskCreated ?? undefined,
@@ -668,6 +646,13 @@ export default function SecretaryMaliChat({
     } finally {
       setIsLoading(false);
     }
+  }
+
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    await submitQuestion(input);
   }
 
   if (knowledgeBases.length === 0) {
@@ -789,6 +774,80 @@ export default function SecretaryMaliChat({
       </header>
       )}
 
+      {isWidget ? (
+      <div className="border-b border-slate-200 px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setShowHistoryPanel((current) => !current)
+            }
+            className="min-h-8 rounded-lg px-2.5 text-xs font-bold text-owner-ink-2 hover:bg-owner-plane"
+          >
+            ประวัติแชท ▾
+          </button>
+
+          <button
+            type="button"
+            onClick={resetConversation}
+            disabled={
+              isLoading ||
+              (messages.length === 0 && !sessionId)
+            }
+            className="min-h-8 rounded-lg border border-owner-border px-2.5 text-xs font-bold text-owner-ink-2 hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            + เปิดแชทใหม่
+          </button>
+        </div>
+
+        {showHistoryPanel ? (
+          <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-owner-border">
+            {pastSessions.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-owner-muted">
+                ยังไม่มีประวัติการสนทนา
+              </p>
+            ) : (
+              <ul className="divide-y divide-owner-grid">
+                {pastSessions.map((session) => (
+                  <li key={session.sessionId}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleResumeSession(session)
+                      }
+                      disabled={
+                        isLoading ||
+                        isResumingSession === session.sessionId
+                      }
+                      className={[
+                        "block w-full px-3 py-2.5 text-left hover:bg-owner-plane disabled:cursor-not-allowed",
+                        session.sessionId === sessionId
+                          ? "bg-owner-brand-soft"
+                          : "",
+                      ].join(" ")}
+                    >
+                      <p className="line-clamp-1 text-xs font-semibold text-owner-ink">
+                        {session.lastUserMessage ||
+                          "(ไม่มีข้อความ)"}
+                      </p>
+
+                      <p className="mt-0.5 text-[11px] text-owner-muted">
+                        {isResumingSession === session.sessionId
+                          ? "กำลังโหลด..."
+                          : formatSessionTime(
+                              session.lastMessageAt,
+                            )}
+                      </p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
+      </div>
+      ) : null}
+
       {isWidget ? null : (
       <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
         <label
@@ -852,36 +911,56 @@ export default function SecretaryMaliChat({
             : "min-h-[460px] bg-slate-100 px-4 py-6 sm:px-6"
         }
       >
-        {messages.length === 0 ? (
-          <div className="flex min-h-[400px] items-center justify-center">
-            <div className="max-w-md text-center">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600 text-lg font-bold text-white">
-                ML
-              </div>
-
-              <h3 className="mt-5 text-xl font-bold text-slate-950">
-                สวัสดีค่ะ มะลิพร้อมแล้ว
-              </h3>
-
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                คุณสามารถถามข้อมูลบริษัท
-                หรือสั่งให้มะลิช่วยตรวจสอบข้อมูลจาก
-                Company Brain ได้ค่ะ
-              </p>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setInput(
-                    "สรุปโครงสร้างทีมของ Goblin AI ให้ฉัน",
-                  )
-                }
-                className="mt-5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
-              >
-                ใช้คำสั่งตัวอย่าง
-              </button>
-            </div>
+        {usesSharedConversation &&
+        chatWidget!.conversation.isHydrating ? (
+          <div className="flex min-h-[200px] items-center justify-center">
+            <p className="text-sm text-owner-muted">
+              กำลังโหลดบทสนทนา...
+            </p>
           </div>
+        ) : messages.length === 0 ? (
+          isWidget ? (
+            // Compact -- the floating drawer is a small space, and the
+            // "page" variant's big icon block + long description +
+            // internal-sounding example command read as more chrome than
+            // this footprint can carry. Just enough to invite a first
+            // message.
+            <div className="flex min-h-[160px] items-center justify-center px-4 text-center">
+              <p className="text-sm leading-6 text-owner-muted">
+                ทักทายหรือสั่งงานมะลิได้เลยค่ะ
+              </p>
+            </div>
+          ) : (
+            <div className="flex min-h-[400px] items-center justify-center">
+              <div className="max-w-md text-center">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600 text-lg font-bold text-white">
+                  ML
+                </div>
+
+                <h3 className="mt-5 text-xl font-bold text-slate-950">
+                  สวัสดีค่ะ มะลิพร้อมแล้ว
+                </h3>
+
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  คุณสามารถถามข้อมูลบริษัท
+                  หรือสั่งให้มะลิช่วยตรวจสอบข้อมูลจาก
+                  Company Brain ได้ค่ะ
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInput(
+                      "สรุปโครงสร้างทีมของ Goblin AI ให้ฉัน",
+                    )
+                  }
+                  className="mt-5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  ใช้คำสั่งตัวอย่าง
+                </button>
+              </div>
+            </div>
+          )
         ) : (
           <div
             className={
@@ -890,7 +969,7 @@ export default function SecretaryMaliChat({
                 : "mx-auto max-w-4xl space-y-6"
             }
           >
-            {messages.map((message) => (
+            {messages.map((message, messageIndex) => (
               <div
                 key={message.id}
                 className={[
@@ -917,6 +996,41 @@ export default function SecretaryMaliChat({
                   <p className="whitespace-pre-wrap text-sm leading-7">
                     {message.content}
                   </p>
+
+                  {message.role === "mali" &&
+                  message.quickReplies &&
+                  message.quickReplies.length > 0 &&
+                  messageIndex === messages.length - 1 &&
+                  !isLoading ? (
+                    <div className="mt-3 flex flex-col gap-2">
+                      {message.quickReplies.map((option, optionIndex) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() =>
+                            void submitQuestion(option)
+                          }
+                          className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-left text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
+                            {QUICK_REPLY_LETTERS[optionIndex] ??
+                              optionIndex + 1}
+                          </span>
+                          <span>{option}</span>
+                        </button>
+                      ))}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          textareaRef.current?.focus()
+                        }
+                        className="rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        อื่นๆ (พิมพ์เอง)
+                      </button>
+                    </div>
+                  ) : null}
 
                   {message.secretary ? (
                     <div className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
@@ -1097,15 +1211,12 @@ export default function SecretaryMaliChat({
               </div>
             ))}
 
-            {isLoading ? (
-              <div className="flex justify-start">
-                <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-5 py-4 shadow-sm">
-                  <p className="text-sm font-semibold text-slate-600">
-                    มะลิกำลังตรวจสอบข้อมูล...
-                  </p>
-                </div>
-              </div>
-            ) : null}
+            {/* No separate "loading" bubble here -- the ack message
+                ("รับทราบค่ะ รอสักครู่นะคะ", appended the instant Owner
+                sends) already covers that, and a second "กำลังดำเนินการ..."
+                indicator stacked right under it while both were visible at
+                once read as two different messages saying the same thing.
+                See submitQuestion's ackMessage/removal logic above. */}
 
             <div ref={bottomRef} />
           </div>
@@ -1121,15 +1232,16 @@ export default function SecretaryMaliChat({
         }
       >
         <textarea
+          ref={textareaRef}
           value={input}
           onChange={(event) =>
             setInput(event.target.value)
           }
           disabled={isLoading}
-          rows={isWidget ? 2 : 3}
+          rows={3}
           maxLength={4000}
           placeholder="พิมพ์คำถามหรือคำสั่งถึงมะลิ..."
-          className="w-full resize-y rounded-xl border border-slate-300 px-4 py-3 text-sm leading-6 text-slate-950 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100 disabled:bg-slate-100"
+          className="w-full resize-y whitespace-pre-wrap break-words rounded-xl border border-slate-300 px-4 py-3 text-sm leading-6 text-slate-950 outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100 disabled:bg-slate-100"
         />
 
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

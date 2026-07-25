@@ -32,6 +32,7 @@ function isOwnerRealm(pathname: string): boolean {
 // responsible for deriving the tenant to act on from the session (see
 // src/lib/owner-scope.ts) rather than trusting a client-supplied tenantId,
 // so an Owner session can't be pointed at another tenant's data by editing
+
 // the request. Kept as an explicit, narrow allowlist rather than a broad
 // prefix so new /api/tasks/[id]/* admin-only routes aren't accidentally
 // opened to Owners by default.
@@ -126,6 +127,6 @@ export default async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|media|favicon.ico).*)",
+    "/((?!_next/static|_next/image|media|goblin-company-assets|favicon.ico).*)",
   ],
 };

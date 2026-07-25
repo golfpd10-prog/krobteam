@@ -22,6 +22,13 @@ export type CompanyInfo = {
   taxId: string | null;
   address: string | null;
   logoKey: CompanyLogoKey;
+  // Set once the Owner uploads a real logo/signature/stamp image from
+  // their computer (see /api/app/company/assets) -- logoUrl takes
+  // precedence over logoKey's emoji/color swatch wherever the logo
+  // renders. Null until the Owner uploads one.
+  logoUrl: string | null;
+  signatureUrl: string | null;
+  stampUrl: string | null;
 };
 
 type CompanyInfoRow = {
@@ -31,6 +38,9 @@ type CompanyInfoRow = {
   tax_id: string | null;
   address: string | null;
   logo_key: string;
+  logo_url: string | null;
+  signature_url: string | null;
+  stamp_url: string | null;
 };
 
 export async function getCompanyInfo(
@@ -44,7 +54,10 @@ export async function getCompanyInfo(
         contact_email,
         tax_id,
         address,
-        logo_key
+        logo_key,
+        logo_url,
+        signature_url,
+        stamp_url
       FROM tenants
       WHERE id = $1
       LIMIT 1;
@@ -66,7 +79,41 @@ export async function getCompanyInfo(
     address: row.address,
     logoKey:
       (row.logo_key as CompanyLogoKey) ?? DEFAULT_COMPANY_LOGO_KEY,
+    logoUrl: row.logo_url,
+    signatureUrl: row.signature_url,
+    stampUrl: row.stamp_url,
   };
+}
+
+export type CompanyAssetKind = "logo" | "signature" | "stamp";
+
+const COMPANY_ASSET_COLUMNS: Record<CompanyAssetKind, string> = {
+  logo: "logo_url",
+  signature: "signature_url",
+  stamp: "stamp_url",
+};
+
+/**
+ * Persists (or clears, when url is null) one uploaded company asset image
+ * -- separate from saveCompanyInfo below since the upload happens
+ * immediately on file selection (see CompanyInfoForm), independent of the
+ * rest of the "ข้อมูลบริษัท" form's own save button.
+ */
+export async function saveCompanyAssetUrl(
+  tenantId: number,
+  kind: CompanyAssetKind,
+  url: string | null,
+): Promise<void> {
+  const column = COMPANY_ASSET_COLUMNS[kind];
+
+  await db.query(
+    `
+      UPDATE tenants
+      SET ${column} = $2, updated_at = NOW()
+      WHERE id = $1;
+    `,
+    [tenantId, url],
+  );
 }
 
 export type SaveCompanyInfoInput = {

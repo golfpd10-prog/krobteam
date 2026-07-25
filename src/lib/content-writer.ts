@@ -23,6 +23,10 @@ export type ContentWriterInput = {
   managerAnalysis: MarketingManagerAnalysis;
   executionStep: MarketingExecutionStep;
   strategyBrief: ContentStrategistStrategyBrief;
+  // Set only when the QA pipeline (เหนือ/พลอย/มะลิ) bounced this step back
+  // for a redo -- appended to the prompt so the regenerated output actually
+  // addresses what the gate flagged, instead of repeating the same mistake.
+  revisionFeedback?: string;
 };
 
 export type ContentWriterItem = {
@@ -435,6 +439,67 @@ function parseContentWriterResponse(
   };
 }
 
+const REQUESTED_COUNT_PATTERN =
+  /(\d+)\s*(?:ชิ้นงาน|ชิ้น|content|posts?|pieces?|items?)|(?:ชิ้นงาน|ชิ้น|content|posts?|pieces?|items?)[^\d]{0,10}(\d+)/i;
+
+const MAX_REASONABLE_REQUESTED_COUNT = 100;
+
+/**
+ * Best-effort extraction of an explicit item count from the Owner's free
+ * text request (e.g. "ช่วยทำ content ให้ 3 content" -> 3). Returns null on
+ * no confident number/keyword pairing -- callers must never enforce a
+ * count they can't derive with reasonable confidence, since a wrong guess
+ * (matching an unrelated number elsewhere in the text) would silently drop
+ * or wrongly cap real content.
+ */
+export function parseRequestedContentCount(
+  requestText: string,
+): number | null {
+  const match = requestText.match(REQUESTED_COUNT_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const raw = match[1] ?? match[2];
+  const parsed = Number(raw);
+
+  return Number.isSafeInteger(parsed) &&
+    parsed > 0 &&
+    parsed <= MAX_REASONABLE_REQUESTED_COUNT
+    ? parsed
+    : null;
+}
+
+/**
+ * Truncates an over-generated batch down to the Owner's explicitly stated
+ * count, keeping the lowest-numbered sequences -- enforced here in code
+ * because the system prompt's "follow the requested count" instruction
+ * (see the "จำนวน Content Item" rules above) is unenforced natural
+ * language the model can silently ignore, especially when retrieved
+ * Marketing Knowledge about content mix (e.g. "include one Case Study")
+ * nudges it to add an uninstructed extra item. See AGENTS.md bug report:
+ * an Owner who explicitly asked for 3 items received 4. Never pads a
+ * short batch -- there's no way to fabricate real content for a missing
+ * item, so an under-count is left as-is (a real gap the Owner can ask for
+ * a revision on) rather than invented.
+ */
+export function enforceRequestedContentCount(
+  items: ContentWriterItem[],
+  requestedCount: number | null,
+): ContentWriterItem[] {
+  if (
+    requestedCount === null ||
+    items.length <= requestedCount
+  ) {
+    return items;
+  }
+
+  return [...items]
+    .sort((a, b) => a.sequence - b.sequence)
+    .slice(0, requestedCount);
+}
+
 export async function runContentWriter(
   input: ContentWriterInput,
 ): Promise<ContentWriterResult> {
@@ -559,6 +624,13 @@ export async function runContentWriter(
             "Marketing Knowledge:",
             knowledgeContext ||
               "ไม่พบ Marketing Knowledge ที่เกี่ยวข้อง",
+            ...(input.revisionFeedback
+              ? [
+                  "",
+                  "ข้อเสนอแนะจากด่านตรวจสอบที่ต้องแก้ไขในรอบนี้:",
+                  input.revisionFeedback,
+                ]
+              : []),
           ].join("\n"),
         },
       ],

@@ -60,10 +60,12 @@ export default function OwnerTopbar({
   tenantName,
   email,
   logoKey,
+  logoUrl,
 }: {
   tenantName: string | null;
   email: string;
   logoKey: string | null;
+  logoUrl: string | null;
 }) {
   const pathname = usePathname();
   const matched = PAGE_TITLES.find((entry) =>
@@ -92,12 +94,20 @@ export default function OwnerTopbar({
           {email}
         </div>
 
-        <div
-          className="flex h-8 w-8 items-center justify-center rounded-full text-sm"
-          style={{ background: logo.color }}
-        >
-          {logo.emoji}
-        </div>
+        {logoUrl ? (
+          <img
+            src={logoUrl}
+            alt="โลโก้บริษัท"
+            className="h-8 w-8 shrink-0 rounded-full object-cover"
+          />
+        ) : (
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-full text-sm"
+            style={{ background: logo.color }}
+          >
+            {logo.emoji}
+          </div>
+        )}
       </div>
     </header>
   );

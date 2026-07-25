@@ -47,6 +47,12 @@ type TaskStatusResponse = {
     status: TaskStatus;
   };
   pendingApproval: WorkflowApproval | null;
+  // Derived server-side from the unredacted approval row -- see
+  // /api/tasks/[id]/route.ts. pendingApproval.approvalType itself is
+  // stripped to "" for Owner sessions before this response is built, so
+  // this plain boolean is the only safe way for an Owner-facing card to
+  // know whether "ส่งกลับให้แก้" should show.
+  pendingApprovalAllowsRevisionRequest: boolean;
   marketingWorkflow: TaskMarketingWorkflow | null;
 };
 
@@ -60,17 +66,29 @@ export default function TaskStatusCard({
   const [status, setStatus] = useState<TaskStatus>("open");
   const [pendingApproval, setPendingApproval] =
     useState<WorkflowApproval | null>(null);
+  const [
+    allowRevisionRequest,
+    setAllowRevisionRequest,
+  ] = useState(false);
   const [marketingWorkflow, setMarketingWorkflow] =
     useState<TaskMarketingWorkflow | null>(null);
 
   const isDecisionPendingRef = useRef(false);
   const pollNowRef = useRef<() => void>(() => {});
 
-  // Set the instant Approve resolves -- the next poll (forced immediately
-  // via pollNowRef) checks whether downloadable content already exists
-  // (resumeGatedWorkflow runs synchronously before Approve responds, so it
-  // normally does on the very first check) and posts the chat's file
-  // message exactly once.
+  // Set the instant Approve resolves -- armed until a later poll finds the
+  // Workflow genuinely at 'completed'/'completed_with_errors' (never just
+  // "some content_items rows exist", which is true from the very first
+  // generation and stays true through every QA bounce-back in between --
+  // that gap is what once let this post "ไฟล์สำหรับ content ... ชิ้นนะคะ" +
+  // a download button while the Workflow was still mid QA-review, with
+  // nothing backing it in message_logs, so it vanished on the next
+  // refresh; see AGENTS.md bug report). Approving one gate along the way
+  // (e.g. the initial content, or a QA escalation) keeps this armed rather
+  // than firing early -- Workflow generation itself also runs in the
+  // background now (see approveContentCard's after() call), so there's no
+  // guarantee it's even started, let alone finished, by the first poll
+  // after Approve resolves.
   const awaitingApprovalMessageRef = useRef(false);
   const hasPostedDownloadRef = useRef(false);
   const consecutiveFailuresRef = useRef(0);
@@ -138,12 +156,18 @@ export default function TaskStatusCard({
             : body.pendingApproval,
         );
 
+        setAllowRevisionRequest(
+          body.pendingApprovalAllowsRevisionRequest,
+        );
         setMarketingWorkflow(body.marketingWorkflow);
 
         if (
           awaitingApprovalMessageRef.current &&
           !hasPostedDownloadRef.current &&
           body.marketingWorkflow &&
+          (body.marketingWorkflow.status === "completed" ||
+            body.marketingWorkflow.status ===
+              "completed_with_errors") &&
           body.marketingWorkflow.contentItems.length > 0
         ) {
           hasPostedDownloadRef.current = true;
@@ -220,6 +244,7 @@ export default function TaskStatusCard({
           contentItems={marketingWorkflow?.contentItems ?? []}
           skipRouterRefresh
           hideTechnicalDetails={hideTechnicalDetails}
+          allowRevisionRequest={allowRevisionRequest}
           onDecisionPendingChange={handleDecisionPendingChange}
           onApproved={handleApproved}
           onRevisionStart={handleRevisionStart}

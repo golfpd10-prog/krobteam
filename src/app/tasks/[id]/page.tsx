@@ -22,6 +22,7 @@ import {
   getMarketingWorkflowContent,
   getMarketingWorkflowForTask,
 } from "@/lib/marketing-content-preview";
+import { QA_ESCALATION_APPROVAL_TYPE } from "@/lib/qa-pipeline";
 import { parseTaskDescription } from "@/lib/task-description";
 
 export const dynamic = "force-dynamic";
@@ -174,6 +175,10 @@ export default async function TaskDetailPage({
               <ApprovalCard
                 approval={pendingApproval}
                 contentItems={pendingApprovalContentItems}
+                allowRevisionRequest={
+                  pendingApproval.approvalType ===
+                  QA_ESCALATION_APPROVAL_TYPE
+                }
               />
             </div>
           ) : null}

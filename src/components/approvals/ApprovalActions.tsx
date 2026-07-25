@@ -19,6 +19,18 @@ type ApprovalActionsProps = {
   // hideTechnicalDetails signal (same "this is an Owner view" flag), not a
   // second independent concept.
   thai?: boolean;
+  // Only a QA-gate escalation ("ต้องตรวจเอง") has a gate to re-review --
+  // the plain end-of-workflow content approval has nothing for a revision
+  // request to bounce back into, so that one stays Approve/Reject only.
+  // Set by the caller from approval.approvalType, not decided in here.
+  allowRevisionRequest?: boolean;
+  // True when there's genuinely nothing for the Owner to review yet (e.g.
+  // a QA gate escalated before any Content Writer/Strategist output ever
+  // existed) -- "Approve" only ever meant "let it through anyway" even
+  // with no preview, which reliably confused Owners into thinking there
+  // was something to sign off on. Set by the caller (ApprovalCard) from
+  // whether it actually has a preview to show, not decided in here.
+  hideApprove?: boolean;
 };
 
 export default function ApprovalActions({
@@ -29,17 +41,25 @@ export default function ApprovalActions({
   onApproved,
   skipRouterRefresh,
   thai,
+  allowRevisionRequest,
+  hideApprove,
 }: ApprovalActionsProps) {
   const router = useRouter();
 
   const [isApproving, setIsApproving] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
+  const [isRequestingRevision, setIsRequestingRevision] =
+    useState(false);
   const [isRejectFormOpen, setIsRejectFormOpen] =
     useState(false);
+  const [isRevisionFormOpen, setIsRevisionFormOpen] =
+    useState(false);
   const [decisionNote, setDecisionNote] = useState("");
+  const [revisionNote, setRevisionNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const isBusy = isApproving || isRejecting;
+  const isBusy =
+    isApproving || isRejecting || isRequestingRevision;
 
   async function handleApprove() {
     setError(null);
@@ -175,33 +195,161 @@ export default function ApprovalActions({
     }
   }
 
+  async function handleRequestRevision() {
+    setError(null);
+
+    if (!revisionNote.trim()) {
+      setError("กรุณาระบุคำแนะนำในการแก้ไข");
+      return;
+    }
+
+    setIsRequestingRevision(true);
+    onDecisionPendingChange?.(true);
+
+    // Requesting a revision re-runs the affected creative step(s) and then
+    // an AI gate re-review before this resolves -- give it the same
+    // generous ceiling as Approve's own resume, for the same reason (this
+    // app runs single-core, and a legitimate image/video regeneration can
+    // take a while).
+    const timeoutController = new AbortController();
+    const timeoutId = setTimeout(
+      () => timeoutController.abort(),
+      120000,
+    );
+
+    try {
+      const response = await fetch(
+        `/api/approvals/${approvalId}/request-revision`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            tenantId,
+            decisionNote: revisionNote.trim(),
+          }),
+          signal: timeoutController.signal,
+        },
+      );
+
+      const body = (await response.json()) as {
+        error?: string;
+        message?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(
+          body.message ||
+            body.error ||
+            "ไม่สามารถส่งกลับให้แก้ไขได้",
+        );
+      }
+
+      setIsRevisionFormOpen(false);
+      setRevisionNote("");
+      onDecided?.();
+
+      if (!skipRouterRefresh) {
+        router.refresh();
+      }
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error && caughtError.name === "AbortError"
+          ? "การส่งกลับให้แก้ไขใช้เวลานานผิดปกติ กรุณาตรวจสอบสถานะที่หน้ารายละเอียดงานก่อนลองใหม่"
+          : caughtError instanceof Error
+            ? caughtError.message
+            : "เกิดข้อผิดพลาดระหว่างส่งกลับให้แก้ไข",
+      );
+    } finally {
+      clearTimeout(timeoutId);
+      setIsRequestingRevision(false);
+      onDecisionPendingChange?.(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={() => void handleApprove()}
-          disabled={isBusy}
-          className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
-        >
-          {isApproving
-            ? "กำลังอนุมัติ..."
-            : thai
-              ? "อนุมัติ"
-              : "Approve"}
-        </button>
+        {hideApprove ? null : (
+          <button
+            type="button"
+            onClick={() => void handleApprove()}
+            disabled={isBusy}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+          >
+            {isApproving
+              ? "กำลังอนุมัติ..."
+              : thai
+                ? "อนุมัติ"
+                : "Approve"}
+          </button>
+        )}
+
+        {allowRevisionRequest ? (
+          <button
+            type="button"
+            onClick={() => {
+              setIsRejectFormOpen(false);
+              setIsRevisionFormOpen((current) => !current);
+            }}
+            disabled={isBusy}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-5 py-2.5 text-sm font-bold text-amber-700 hover:bg-amber-50 disabled:cursor-not-allowed disabled:text-amber-300"
+          >
+            {thai ? "ส่งกลับให้แก้" : "Request Revision"}
+          </button>
+        ) : null}
 
         <button
           type="button"
-          onClick={() =>
-            setIsRejectFormOpen((current) => !current)
-          }
+          onClick={() => {
+            setIsRevisionFormOpen(false);
+            setIsRejectFormOpen((current) => !current);
+          }}
           disabled={isBusy}
           className="inline-flex min-h-11 items-center justify-center rounded-xl border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-red-300"
         >
           {thai ? "ปฏิเสธ" : "Reject"}
         </button>
       </div>
+
+      {isRevisionFormOpen ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <label
+            htmlFor="revision-note"
+            className="text-sm font-bold text-amber-900"
+          >
+            {thai
+              ? "คำแนะนำในการแก้ไข (จำเป็น)"
+              : "Revision Guidance (required)"}
+          </label>
+
+          <textarea
+            id="revision-note"
+            value={revisionNote}
+            onChange={(event) =>
+              setRevisionNote(event.target.value)
+            }
+            disabled={isRequestingRevision}
+            rows={3}
+            placeholder="ระบุสิ่งที่ต้องแก้ไข ทีมที่เกี่ยวข้องจะนำไปแก้แล้วส่งกลับมาตรวจอีกครั้ง..."
+            className="mt-2 w-full resize-y rounded-xl border border-amber-300 bg-white px-4 py-3 text-sm leading-6 text-slate-950 outline-none placeholder:text-slate-400 focus:border-amber-500 focus:ring-4 focus:ring-amber-100 disabled:bg-slate-100"
+          />
+
+          <button
+            type="button"
+            onClick={() => void handleRequestRevision()}
+            disabled={isRequestingRevision}
+            className="mt-3 inline-flex min-h-10 items-center justify-center rounded-xl bg-amber-600 px-5 py-2 text-sm font-bold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-amber-300"
+          >
+            {isRequestingRevision
+              ? "กำลังส่งกลับให้แก้..."
+              : thai
+                ? "ยืนยันส่งกลับให้แก้"
+                : "Confirm Revision Request"}
+          </button>
+        </div>
+      ) : null}
 
       {isRejectFormOpen ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4">

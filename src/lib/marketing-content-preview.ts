@@ -1,5 +1,9 @@
 import type { ContentStrategistStrategyBrief } from "@/lib/content-strategist";
-import { getContentItemsForWorkflow } from "@/lib/content-items-store";
+import {
+  getContentItemsForWorkflow,
+  type ContentItemApprovalStatus,
+  type ContentItemStatus,
+} from "@/lib/content-items-store";
 import type { ContentWriterOutput } from "@/lib/content-writer";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
 import {
@@ -76,7 +80,7 @@ export type MarketingWorkflowContent = {
  * (employeeName), none of which an Owner needs to decide whether to approve
  * content. Keeps only what DownloadContentButton actually shows: title,
  * hook, caption, callToAction, format, sequence for content items; title,
- * visualConcept, aspectRatio, mood for image assets; title, videoConcept,
+ * visualConcept, aspectRatio, mood, imageUrl for image assets; title, videoConcept,
  * aspectRatio, durationSeconds for video assets.
  */
 export function redactMarketingWorkflowContentForOwner(
@@ -126,6 +130,7 @@ export function redactMarketingWorkflowContentForOwner(
               visualConcept: asset.visualConcept,
               aspectRatio: asset.aspectRatio,
               mood: asset.mood,
+              imageUrl: asset.imageUrl,
               objective: "",
               composition: "",
               subject: "",
@@ -238,6 +243,148 @@ export async function getMarketingWorkflowContent(
     ),
     publishTarget: getStrategyBrief(steps)?.channelStrategy ?? null,
   };
+}
+
+export type OwnerContentCard = {
+  itemId: number;
+  sequence: number;
+  approvalStatus: ContentItemApprovalStatus;
+  contentStatus: ContentItemStatus;
+  revisionNote: string | null;
+  title: string;
+  hook: string;
+  caption: string;
+  callToAction: string;
+  image: {
+    title: string;
+    visualConcept: string;
+    subject: string;
+    composition: string;
+    environment: string;
+    aspectRatio: string;
+    mood: string;
+    imageUrl: string | null;
+  } | null;
+  video: {
+    title: string;
+    videoConcept: string;
+    aspectRatio: string;
+    durationSeconds: number;
+    storyboard: {
+      shot: number;
+      durationSeconds: number;
+      visual: string;
+      action: string;
+      narration: string | null;
+      onScreenText: string | null;
+    }[];
+  } | null;
+};
+
+/**
+ * One card per content_items row, combining its caption with whatever
+ * image/video plan shares its sequence -- the per-card review flow
+ * (Owner Mode redesign) shows caption+image+video as a single unit the
+ * Owner approves/revises together, instead of one Approve/Reject pair for
+ * the whole batch. Already redacted to Owner-safe fields (this is the
+ * ONLY shape a Client Component should ever receive for this feature --
+ * unlike MarketingWorkflowContent/redactMarketingWorkflowContentForOwner,
+ * there is no raw variant of this function for an Admin surface to opt
+ * out of redaction with, since the per-card review page is Owner-only).
+ * Keeps: title/hook/caption/callToAction (content); title/visualConcept/
+ * subject/composition/environment/aspectRatio/mood (image -- a superset of
+ * what ImagePlanPreview shows elsewhere, since "what's actually in the
+ * shot" is exactly what an Owner needs to confirm a revision landed, e.g.
+ * a background-color change lands in `environment`, not `visualConcept`;
+ * dropping cameraDirection/lighting/brandDirection/imagePrompt/
+ * negativePrompt/qualityChecklist as genuine production/prompt-engineering
+ * detail, not "what does the image show"); title/videoConcept/aspectRatio/
+ * durationSeconds plus a narrative-only storyboard slice --
+ * shot/duration/visual/action/narration/onScreenText, dropping
+ * cameraDirection/motionDirection (production jargon, not needed to review
+ * the story) -- so the Owner can actually review the video's story beat by
+ * beat, not just a one-line summary.
+ */
+export async function getOwnerContentCards(
+  workflowId: number,
+): Promise<OwnerContentCard[]> {
+  const workflowWithSteps =
+    await getMarketingWorkflowById(workflowId);
+
+  if (!workflowWithSteps) {
+    return [];
+  }
+
+  const { steps } = workflowWithSteps;
+
+  const contentItems =
+    await getContentItemsForWorkflow(workflowId);
+
+  const imageOutput =
+    getLatestCompletedStepOutput<ImageCreatorOutput>(
+      steps,
+      "image_creator",
+    )?.output ?? null;
+
+  const videoOutput =
+    getLatestCompletedStepOutput<VideoCreatorOutput>(
+      steps,
+      "video_creator",
+    )?.output ?? null;
+
+  return contentItems.map((item) => {
+    const imageAsset = imageOutput?.assets.find(
+      (asset) =>
+        asset.contentSequence === item.sequence,
+    );
+
+    const videoAsset = videoOutput?.assets.find(
+      (asset) =>
+        asset.contentSequence === item.sequence,
+    );
+
+    return {
+      itemId: item.id,
+      sequence: item.sequence,
+      approvalStatus: item.approvalStatus,
+      contentStatus: item.status,
+      revisionNote: item.revisionNote,
+      title: item.contentJson.title,
+      hook: item.contentJson.hook,
+      caption: item.contentJson.caption,
+      callToAction: item.contentJson.callToAction,
+      image: imageAsset
+        ? {
+            title: imageAsset.title,
+            visualConcept: imageAsset.visualConcept,
+            subject: imageAsset.subject,
+            composition: imageAsset.composition,
+            environment: imageAsset.environment,
+            aspectRatio: imageAsset.aspectRatio,
+            mood: imageAsset.mood,
+            imageUrl: imageAsset.imageUrl,
+          }
+        : null,
+      video: videoAsset
+        ? {
+            title: videoAsset.title,
+            videoConcept: videoAsset.videoConcept,
+            aspectRatio: videoAsset.aspectRatio,
+            durationSeconds: videoAsset.durationSeconds,
+            storyboard: videoAsset.storyboard.map(
+              (shot) => ({
+                shot: shot.shot,
+                durationSeconds: shot.durationSeconds,
+                visual: shot.visual,
+                action: shot.action,
+                narration: shot.narration,
+                onScreenText: shot.onScreenText,
+              }),
+            ),
+          }
+        : null,
+    };
+  });
 }
 
 export type TaskMarketingWorkflowRef = {

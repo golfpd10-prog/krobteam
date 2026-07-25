@@ -1,29 +1,28 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import ApprovalCard from "@/components/tasks/ApprovalCard";
 import DownloadContentButton from "@/components/marketing/DownloadContentButton";
-import TaskStatusBadge, {
-  type TaskStatus,
-} from "@/components/tasks/TaskStatusBadge";
+import ContentCardReview from "@/components/marketing/ContentCardReview";
+import { type TaskStatus } from "@/components/tasks/TaskStatusBadge";
 import {
   listApprovals,
-  redactApprovalForOwner,
   type WorkflowApproval,
 } from "@/lib/approvals";
-import {
-  getContentItemsForWorkflow,
-  redactContentItemsForOwner,
-  type StoredContentItem,
-} from "@/lib/content-items-store";
 import { db } from "@/lib/db";
 import {
   getMarketingWorkflowContent,
   getMarketingWorkflowForTask,
+  getOwnerContentCards,
   redactMarketingWorkflowContentForOwner,
 } from "@/lib/marketing-content-preview";
+import { getLatestActiveWorkflowStep } from "@/lib/marketing-workflow-store";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { parseTaskDescription } from "@/lib/task-description";
+import {
+  getUnifiedTaskStatus,
+  UNIFIED_STATUS_BADGE_CLASSES,
+  UNIFIED_STATUS_DOT_CLASSES,
+} from "@/lib/task-status";
 
 export const dynamic = "force-dynamic";
 
@@ -127,16 +126,29 @@ export default async function OwnerTaskDetailPage({
 
   const marketingWorkflow = await getMarketingWorkflowForTask(task.id);
 
-  const marketingWorkflowContent = marketingWorkflow
-    ? await getMarketingWorkflowContent(marketingWorkflow.id)
-    : null;
+  const [marketingWorkflowContent, latestActiveStep, contentCards] =
+    await Promise.all([
+      marketingWorkflow
+        ? getMarketingWorkflowContent(marketingWorkflow.id)
+        : Promise.resolve(null),
+      marketingWorkflow
+        ? getLatestActiveWorkflowStep(marketingWorkflow.id)
+        : Promise.resolve(null),
+      // Already Owner-safe (see getOwnerContentCards) -- ContentCardReview
+      // is a Client Component, so an unredacted shape would ship in the
+      // page's RSC payload regardless of what actually renders.
+      marketingWorkflow
+        ? getOwnerContentCards(marketingWorkflow.id)
+        : Promise.resolve([]),
+    ]);
 
-  const pendingApprovalContentItems: StoredContentItem[] =
-    pendingApproval?.workflowType === "marketing_workflow"
-      ? redactContentItemsForOwner(
-          await getContentItemsForWorkflow(pendingApproval.workflowId),
-        )
-      : [];
+  const unifiedStatus = getUnifiedTaskStatus({
+    taskStatus: task.status,
+    workflowStatus: marketingWorkflow?.status ?? null,
+    latestStepEmployeeKey: latestActiveStep?.employeeKey ?? null,
+    latestStepStatus: latestActiveStep?.status ?? null,
+    pendingApprovalType: pendingApproval?.approvalType ?? null,
+  });
 
   const hasDownloadableContent =
     marketingWorkflowContent?.contentWriter ||
@@ -167,12 +179,34 @@ export default async function OwnerTaskDetailPage({
         </Link>
 
         {pendingApproval ? (
-          <div className="mt-6">
-            <ApprovalCard
-              approval={redactApprovalForOwner(pendingApproval)}
-              contentItems={pendingApprovalContentItems}
-              hideTechnicalDetails
-            />
+          <div className="mt-6 space-y-4">
+            <div className="rounded-2xl border border-purple-200 bg-purple-50 px-6 py-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-purple-700">
+                รอคุณตรวจ
+              </p>
+              <h2 className="mt-1 text-lg font-bold text-owner-ink">
+                {pendingApproval.title}
+              </h2>
+              {pendingApproval.description ? (
+                <p className="mt-2 text-sm text-owner-ink-2">
+                  {pendingApproval.description}
+                </p>
+              ) : null}
+            </div>
+
+            {contentCards.length > 0 ? (
+              <ContentCardReview
+                workflowId={pendingApproval.workflowId}
+                approvalId={pendingApproval.id}
+                tenantId={task.tenant_id}
+                cards={contentCards}
+                interactive
+              />
+            ) : (
+              <p className="text-sm text-owner-muted">
+                ยังไม่มีผลงานให้แสดงตัวอย่าง
+              </p>
+            )}
           </div>
         ) : null}
 
@@ -180,12 +214,14 @@ export default async function OwnerTaskDetailPage({
           <div
             className={[
               "mt-6 rounded-2xl border px-6 py-5",
-              marketingWorkflow.status === "rejected"
+              unifiedStatus.key === "rejected"
                 ? "border-red-200 bg-red-50"
-                : "border-emerald-200 bg-emerald-50",
+                : unifiedStatus.key === "done"
+                  ? "border-emerald-200 bg-emerald-50"
+                  : "border-amber-200 bg-amber-50",
             ].join(" ")}
           >
-            {marketingWorkflow.status === "rejected" ? (
+            {unifiedStatus.key === "rejected" ? (
               <>
                 <p className="text-sm font-bold text-red-900">
                   ถูกปฏิเสธ — งานนี้ยังไม่ได้ดำเนินการต่อ
@@ -201,13 +237,36 @@ export default async function OwnerTaskDetailPage({
                   หากต้องการให้ทีมดำเนินการต่อ กรุณาฝากคำขอใหม่กับมะลิ
                 </p>
               </>
-            ) : (
+            ) : unifiedStatus.key === "done" ? (
               <p className="text-sm font-bold text-emerald-900">
                 เนื้อหาสำหรับงานนี้พร้อมแล้ว
               </p>
+            ) : (
+              // Not rejected, not done -- a QA gate is re-checking (or the
+              // task is otherwise mid-flight) with no approval card open
+              // right now. Must not reuse the "พร้อมแล้ว" copy/green above:
+              // an Owner glancing at just this banner (not the small status
+              // badge further down) would otherwise read this as finished.
+              <p className="text-sm font-bold text-amber-900">
+                {unifiedStatus.label}
+              </p>
             )}
 
-            {hasDownloadableContent && ownerSafeMarketingWorkflowContent ? (
+            {contentCards.length > 0 ? (
+              <div className="mt-4">
+                <ContentCardReview
+                  workflowId={marketingWorkflow.id}
+                  approvalId={null}
+                  tenantId={task.tenant_id}
+                  cards={contentCards}
+                  interactive={false}
+                />
+              </div>
+            ) : null}
+
+            {unifiedStatus.key === "done" &&
+            hasDownloadableContent &&
+            ownerSafeMarketingWorkflowContent ? (
               <div className="mt-3">
                 <DownloadContentButton
                   taskTitle={task.title}
@@ -242,7 +301,20 @@ export default async function OwnerTaskDetailPage({
               </div>
             </div>
 
-            <TaskStatusBadge status={task.status} thai />
+            <span
+              className={[
+                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold",
+                UNIFIED_STATUS_BADGE_CLASSES[unifiedStatus.key],
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "h-1.5 w-1.5 rounded-full",
+                  UNIFIED_STATUS_DOT_CLASSES[unifiedStatus.key],
+                ].join(" ")}
+              />
+              {unifiedStatus.label}
+            </span>
           </div>
 
           <p className="whitespace-pre-wrap text-sm leading-6 text-owner-ink-2">

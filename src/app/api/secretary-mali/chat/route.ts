@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 
 import { db } from "@/lib/db";
@@ -13,10 +13,7 @@ import {
   saveMarketingManagerAnalysis,
   type MarketingManagerPlan,
 } from "@/lib/marketing-manager";
-import {
-  runMarketingWorkflow,
-  type MarketingWorkflowResult,
-} from "@/lib/marketing-workflow";
+import { runMarketingWorkflow } from "@/lib/marketing-workflow";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,
@@ -99,6 +96,7 @@ type SecretaryMaliCompletion = {
   suggestedAction: string | null;
   requiresApproval: boolean;
   summary: string;
+  quickReplies: string[] | null;
 };
 
 const SECRETARY_MALI_RESPONSE_SCHEMA = {
@@ -135,6 +133,12 @@ const SECRETARY_MALI_RESPONSE_SCHEMA = {
       description:
         "บทสรุปสั้น ๆ ไม่เกิน 2 ประโยคสำหรับ Owner ที่ไม่มีเวลาอ่านคำตอบเต็ม",
     },
+    quickReplies: {
+      type: ["array", "null"],
+      items: { type: "string" },
+      description:
+        "ถ้า answer จบด้วยคำถามปลายปิดที่แบ่งเป็นตัวเลือกได้ชัดเจน (เช่น ถามว่าอยากเน้นจุดไหน) ให้ใส่ตัวเลือกสั้นๆ 2-5 ตัวเลือกที่ Owner กดตอบได้ทันทีแทนการพิมพ์เอง -- ห้ามใส่ตัวเลือก 'อื่นๆ'/'พิมพ์เอง' เอง (ระบบเพิ่มให้อัตโนมัติ) ถ้าคำถามเป็นปลายเปิดหรือ answer ไม่ได้ถามอะไรที่แบ่งตัวเลือกได้ ให้เป็น null",
+    },
   },
   required: [
     "answer",
@@ -143,6 +147,7 @@ const SECRETARY_MALI_RESPONSE_SCHEMA = {
     "suggestedAction",
     "requiresApproval",
     "summary",
+    "quickReplies",
   ],
   additionalProperties: false,
 } as const;
@@ -376,12 +381,28 @@ function parseSecretaryMaliCompletion(
       ? candidate.summary.trim()
       : answer;
 
+  const quickReplies = Array.isArray(
+    candidate.quickReplies,
+  )
+    ? candidate.quickReplies
+        .filter(
+          (option): option is string =>
+            typeof option === "string" &&
+            option.trim().length > 0,
+        )
+        .map((option) => option.trim())
+    : null;
+
   return {
     answer,
     intent,
     suggestedManager,
     suggestedAction,
     requiresApproval,
+    quickReplies:
+      quickReplies && quickReplies.length > 0
+        ? quickReplies
+        : null,
     summary,
   };
 }
@@ -438,41 +459,6 @@ function buildRoutingAcknowledgement(
   return isOwnerSession
     ? `ได้ค่ะบอส มะลิส่งงานนี้ให้ฝ่าย${routerResult.department}จัดการต่อให้แล้วนะคะ ติดตามความคืบหน้าได้ที่หน้างานค่ะ`
     : `ได้ค่ะบอส มะลิส่งงานนี้ให้คุณ${routerResult.managerName}ที่ฝ่าย${routerResult.department}จัดการต่อให้แล้วนะคะ ติดตามความคืบหน้าได้ที่หน้า Tasks ค่ะ`;
-}
-
-/**
- * Content item sequence numbers from the most recent completed Content
- * Writer step -- used to phrase the Owner-facing summary the way a real
- * secretary would ("Content 5 ชิ้นที่สั่งค่ะ 1, 2, 3, 4, 5 ค่ะ") instead of
- * a bare step count. Returns null when no Content Writer output exists yet
- * so callers can fall back to a generic phrase.
- */
-function getContentItemSequences(
-  steps: MarketingWorkflowResult["steps"],
-): number[] | null {
-  const contentWriterStep = [...steps]
-    .reverse()
-    .find(
-      (step) =>
-        step.assignedEmployeeKey === "content_writer" &&
-        step.status === "completed" &&
-        typeof step.output === "object" &&
-        step.output !== null,
-    );
-
-  if (!contentWriterStep) {
-    return null;
-  }
-
-  const wrapped = contentWriterStep.output as {
-    output?: { contentItems?: { sequence: number }[] };
-  };
-
-  const items = wrapped.output?.contentItems;
-
-  return Array.isArray(items) && items.length > 0
-    ? items.map((item) => item.sequence)
-    : null;
 }
 
 async function getTenant(
@@ -832,6 +818,7 @@ export async function POST(request: NextRequest) {
               "suggestedAction ต้องเป็นขั้นตอนที่ชัดเจนและนำไปปฏิบัติได้ หรือ null หากไม่มีการดำเนินการที่ชัดเจน",
               "requiresApproval เป็น true เฉพาะเมื่อคำขอเกี่ยวข้องกับการอนุมัติ การใช้จ่าย สัญญา หรือการตัดสินใจที่มีผลผูกพันซึ่งควรผ่าน Owner ก่อน",
               "summary ต้องกระชับไม่เกิน 2 ประโยค สำหรับ Owner ที่ไม่มีเวลาอ่านคำตอบเต็ม",
+              "ถ้า answer จบด้วยคำถามที่แบ่งเป็นตัวเลือกชัดเจนได้ (เช่น ถามว่าอยากเน้นให้ความรู้ สร้างความน่าเชื่อถือ หรือกระตุ้นการตัดสินใจ) ให้ใส่ quickReplies เป็นตัวเลือกสั้นๆ 2-5 ตัวเลือกที่ Owner กดตอบได้ทันที เพื่อให้ Owner ที่ไม่รู้จะพิมพ์อะไรตอบได้ง่ายขึ้น -- ห้ามใส่ตัวเลือก 'อื่นๆ' หรือ 'พิมพ์เอง' เอง (ระบบมีให้อัตโนมัติอยู่แล้ว) ถ้าคำถามเป็นปลายเปิดหรือไม่ได้ถามอะไรที่แบ่งตัวเลือกได้ ให้ quickReplies เป็น null",
               ...(isOwnerSession
                 ? [
                     "คุณกำลังคุยกับ Owner โดยตรง (ไม่ใช่ทีมงาน Goblin AI) — ห้ามเปิดเผยชื่อเล่น/รหัสพนักงานภายในของทีม Goblin AI (เช่นชื่อบุคคลที่ใช้แทน Manager/AI staff แต่ละตำแหน่ง) หรือโครงสร้างทีมภายในของ Goblin AI แม้จะปรากฏใน Retrieved Knowledge ก็ตาม — หากคำถามเกี่ยวกับเรื่องนี้ ให้ตอบทั่วไปแค่ว่ามีทีมงาน Goblin AI ดูแลอยู่ โดยไม่ระบุชื่อ",
@@ -884,8 +871,6 @@ export async function POST(request: NextRequest) {
     } | null = null;
 
     let marketingManagerAnalysis: MarketingManagerPlan | null = null;
-    let marketingWorkflow: MarketingWorkflowResult | null = null;
-    let marketingWorkflowError: string | null = null;
 
     if (departmentRouting?.status === "routed") {
       const taskTitle = buildTaskTitle(question);
@@ -971,69 +956,71 @@ export async function POST(request: NextRequest) {
       await client.query("COMMIT");
       transactionActive = false;
 
-      try {
-        marketingWorkflow =
+      // Not awaited: a real run of this can chain several sequential AI
+      // calls (Content Strategist, Content Writer, up to 3 QA gates, each
+      // able to retry) and used to run fully inside this one HTTP request
+      // -- on a single-core box that could take minutes, which is what
+      // left the Owner's "ส่งให้มะลิ" button stuck on "Processing..."
+      // indefinitely (see AGENTS.md bug report). Scheduled via `after()`
+      // instead, so this turn's response comes back immediately with just
+      // an acknowledgement (finalAnswer below falls back to
+      // buildRoutingAcknowledgement since marketingWorkflow stays null
+      // here) -- the actual content shows up in-chat on its own via
+      // TaskStatusCard's existing polling of /api/tasks/[id], the same
+      // way the file-delivery message already appears after Approve.
+      const backgroundTaskId = taskCreated.id;
+      const backgroundKnowledgeBaseId = knowledgeBaseId;
+
+      after(async () => {
+        try {
           await runMarketingWorkflow({
-            taskId: taskCreated.id,
-            knowledgeBaseId,
+            taskId: backgroundTaskId,
+            knowledgeBaseId: backgroundKnowledgeBaseId,
           });
-
-        // Marketing Workflow itself keeps tasks.status in sync with what
-        // actually happened (done / waiting_approval / in_progress) --
-        // this route must not overwrite that with an unconditional
-        // "done", or an Owner-approval gate would be reported as
-        // finished while it is still waiting.
-      } catch (workflowError) {
-        marketingWorkflowError =
-          workflowError instanceof Error
-            ? workflowError.message
-            : "Unknown Marketing Workflow error";
-
-        console.error(
-          "Marketing Workflow execution failed:",
-          workflowError,
-        );
-      }
+        } catch (workflowError) {
+          console.error(
+            "Marketing Workflow execution failed (background):",
+            workflowError,
+          );
+        }
+      });
     }
 
-    const contentItemSequences = marketingWorkflow
-      ? getContentItemSequences(marketingWorkflow.steps)
-      : null;
-
-    const marketingWorkflowHasIssues =
-      marketingWorkflow !== null &&
-      (marketingWorkflow.summary.failed > 0 ||
-        marketingWorkflow.summary.blocked > 0);
-
+    // Marketing Workflow generation (when routed) now always runs in the
+    // background (see the after() call above) -- this turn's reply is
+    // never able to describe its outcome (waiting_approval, content
+    // count, ...) synchronously. Saying a specific item count here used
+    // to go stale the moment a later QA-triggered revision changed it,
+    // which is exactly what confused an Owner who was told "3 items" in
+    // chat and then saw "4 items" in the eventual download message.
+    // TaskStatusCard (rendered for taskCreated below) polls
+    // /api/tasks/[id] and renders the live ApprovalCard itself once
+    // there's actually something to review, so this turn just
+    // acknowledges the request landed.
     const finalAnswer =
-      marketingWorkflow
-        ? marketingWorkflow.status === "waiting_approval"
-          ? contentItemSequences
-            ? `Content ${contentItemSequences.length} ชิ้นที่สั่งค่ะ ${contentItemSequences.join(", ")} ค่ะ มีส่วนไหนอยากแก้ไขไหมคะ`
-            : `งานที่สั่งเสร็จแล้วค่ะ รอ Owner ตรวจดูและอนุมัติก่อนนะคะ`
-          : marketingWorkflowHasIssues
-            ? `งานเสร็จแล้วค่ะ แต่มีบางขั้นตอนติดปัญหา รบกวน Owner ตรวจดูที่หน้า Tasks อีกทีนะคะ`
-            : contentItemSequences
-              ? `Content ทั้ง ${contentItemSequences.length} ชิ้นเสร็จเรียบร้อยค่ะ`
-              : `งานเสร็จเรียบร้อยแล้วค่ะ`
-        : marketingWorkflowError
-          ? isOwnerSession
-            ? `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่เกิดปัญหาระหว่างดำเนินการ ลองใหม่อีกครั้ง หรือรอสักครู่แล้วเช็คที่หน้า Tasks นะคะ`
-            : `มะลิสร้างงานและส่งให้ฝ่าย Marketing แล้วค่ะ แต่เกิดปัญหาระหว่างดำเนินการ: ${marketingWorkflowError}`
-          : departmentRouting?.status === "routed"
-            ? buildRoutingAcknowledgement(
-                departmentRouting,
-                isOwnerSession,
-              )
-            : departmentRouting?.status ===
-                "needs_clarification"
-              ? departmentRouting.clarifyingQuestion
-              : secretaryCompletion.answer;
+      departmentRouting?.status === "routed"
+        ? buildRoutingAcknowledgement(
+            departmentRouting,
+            isOwnerSession,
+          )
+        : departmentRouting?.status === "needs_clarification"
+          ? departmentRouting.clarifyingQuestion
+          : secretaryCompletion.answer;
 
     const finalSummary =
       departmentRouting !== null
         ? finalAnswer
         : secretaryCompletion.summary;
+
+    // Only meaningful when finalAnswer above actually is
+    // secretaryCompletion.answer verbatim (the plain conversational/
+    // clarification path) -- every other branch (department routing) is a
+    // template string the LLM call never saw, so there's no quickReplies
+    // for it to have generated.
+    const finalQuickReplies =
+      departmentRouting === null
+        ? secretaryCompletion.quickReplies
+        : null;
 
     // departmentRouting.managerName is an internal AI staff codename (e.g.
     // "Khaohom") -- never surfaced to an Owner session. The other branch
@@ -1079,16 +1066,11 @@ export async function POST(request: NextRequest) {
       model: completion.model,
       totalTokens: completion.usage.totalTokens,
       processingTimeMs,
-      // Workflow/Approval IDs are kept out of the visible chat text (an
-      // Owner-facing conversation shouldn't read like a system log) but are
-      // still needed for the technical-details toggle in the UI.
-      marketingWorkflow: marketingWorkflow
-        ? {
-            workflowId: marketingWorkflow.workflowId,
-            approvalId: marketingWorkflow.approval?.id ?? null,
-            status: marketingWorkflow.status,
-          }
-        : null,
+      // Marketing Workflow generation is now always backgrounded (see
+      // after() above), so this turn never has a Workflow/Approval ID or
+      // status to report yet -- TaskStatusCard picks that up live via its
+      // own polling once the Workflow actually reaches a gate.
+      marketingWorkflow: null,
     };
 
     if (!transactionActive) {
@@ -1160,31 +1142,11 @@ export async function POST(request: NextRequest) {
     await client.query("COMMIT");
     transactionActive = false;
 
-    // The chat UI only ever reads marketingWorkflow.{workflowId,status,
-    // approval.id/status} and generation.{model,totalTokens} -- the rest
-    // (full step trace, manager analysis reasoning, token breakdown) is
-    // internal detail that must not reach an Owner session's network
-    // response, not just be hidden from render (a hidden UI element still
-    // ships its backing data to the browser).
-    const responseMarketingWorkflow =
-      isOwnerSession && marketingWorkflow
-        ? {
-            // Internal Marketing Workflow/Approval row IDs -- Admin-only,
-            // same rationale as elsewhere in this route (the chat UI's
-            // technical-details panel is the only consumer, and it's
-            // already hidden for Owner sessions, but the network response
-            // itself must not carry the value regardless of what the UI
-            // chooses to render).
-            workflowId: null,
-            status: marketingWorkflow.status,
-            approval: null,
-          }
-        : marketingWorkflow;
-
     return NextResponse.json({
       sessionId,
       question,
       answer: finalAnswer,
+      quickReplies: finalQuickReplies,
       tenant: {
         id: Number(tenant.id),
         tenantId: tenant.tenant_id,
@@ -1204,14 +1166,11 @@ export async function POST(request: NextRequest) {
       marketingManagerAnalysis: isOwnerSession
         ? null
         : marketingManagerAnalysis,
-      marketingWorkflow: responseMarketingWorkflow,
-      // Raw exception message may contain a workflowId / internal system
-      // phrasing (e.g. "Marketing Workflow 23 is already running") -- no
-      // client component reads this field, but an unused response field
-      // still ships to the browser, so it must be redacted here too.
-      marketingWorkflowError: isOwnerSession
-        ? null
-        : marketingWorkflowError,
+      // Marketing Workflow generation is now always backgrounded (see
+      // after() above) -- this turn's response never has a Workflow
+      // status/error to report yet.
+      marketingWorkflow: null,
+      marketingWorkflowError: null,
       generation: isOwnerSession
         ? {
             model: null,

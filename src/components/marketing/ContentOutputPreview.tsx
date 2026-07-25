@@ -2,17 +2,29 @@ import type { ContentWriterOutput } from "@/lib/content-writer";
 import type { ImageCreatorOutput } from "@/lib/image-creator";
 import type { VideoCreatorOutput } from "@/lib/video-creator";
 
+// Owner-facing surfaces (/app/*) must not show employeeName as-is -- it's
+// the raw registry role string ("Content Writer", "Image Creator", ...),
+// English and (via the uppercase heading style below) rendered in all
+// caps. Rather than plumb an employeeKey->persona-name lookup through
+// every caller just for this, hideTechnicalDetails simply drops it from
+// the heading -- the generic Thai label alone is enough context here.
+// item.format/item.funnelStage are raw AI-schema enum values (e.g.
+// "image_post"), not Owner-facing copy at all, so those are hidden
+// outright rather than translated.
+
 export function ContentPreview({
   employeeName,
   output,
+  hideTechnicalDetails,
 }: {
   employeeName: string;
   output: ContentWriterOutput;
+  hideTechnicalDetails?: boolean;
 }) {
   return (
     <div className="space-y-3">
       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-        {employeeName} · เนื้อหา/แคปชั่น
+        {hideTechnicalDetails ? "เนื้อหา/แคปชั่น" : `${employeeName} · เนื้อหา/แคปชั่น`}
       </p>
 
       {output.contentItems.map((item) => (
@@ -23,9 +35,11 @@ export function ContentPreview({
           <p className="text-sm font-bold text-slate-950">
             {item.sequence}. {item.title}
           </p>
-          <p className="mt-1 text-xs font-semibold uppercase text-slate-500">
-            {item.format} · {item.funnelStage}
-          </p>
+          {hideTechnicalDetails ? null : (
+            <p className="mt-1 text-xs font-semibold uppercase text-slate-500">
+              {item.format} · {item.funnelStage}
+            </p>
+          )}
           <p className="mt-2 text-sm font-semibold text-slate-800">
             {item.hook}
           </p>
@@ -33,7 +47,7 @@ export function ContentPreview({
             {item.caption}
           </p>
           <p className="mt-2 text-sm font-semibold text-emerald-700">
-            CTA: {item.callToAction}
+            {hideTechnicalDetails ? "คำกระตุ้นให้ทำ" : "CTA"}: {item.callToAction}
           </p>
         </div>
       ))}
@@ -44,17 +58,25 @@ export function ContentPreview({
 export function ImagePlanPreview({
   employeeName,
   output,
+  hideTechnicalDetails,
 }: {
   employeeName: string;
   output: ImageCreatorOutput;
+  hideTechnicalDetails?: boolean;
 }) {
+  const allMissingImages = output.assets.every(
+    (asset) => !asset.imageUrl,
+  );
+
   return (
     <div className="space-y-3">
       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-        {employeeName} · แผนสร้างภาพ
-        <span className="ml-2 font-normal normal-case text-slate-400">
-          (ยังไม่มีไฟล์รูปจริงให้แสดง — แสดงเป็นแผนงานที่ AI จะใช้สร้างภาพ)
-        </span>
+        {hideTechnicalDetails ? "รูปภาพ" : `${employeeName} · รูปภาพ`}
+        {allMissingImages ? (
+          <span className="ml-2 font-normal normal-case text-slate-400">
+            (ยังไม่มีไฟล์รูปจริงให้แสดง — แสดงเป็นแผนงานที่ AI จะใช้สร้างภาพ)
+          </span>
+        ) : null}
       </p>
 
       {output.assets.map((asset) => (
@@ -62,6 +84,13 @@ export function ImagePlanPreview({
           key={asset.sequence}
           className="rounded-xl border border-slate-200 bg-slate-50 p-4"
         >
+          {asset.imageUrl ? (
+            <img
+              src={asset.imageUrl}
+              alt={asset.title}
+              className="mb-3 w-full max-w-xs rounded-lg border border-slate-200 object-cover"
+            />
+          ) : null}
           <p className="text-sm font-bold text-slate-950">{asset.title}</p>
           <p className="mt-1 text-sm text-slate-700">
             {asset.visualConcept}
@@ -78,14 +107,16 @@ export function ImagePlanPreview({
 export function VideoPlanPreview({
   employeeName,
   output,
+  hideTechnicalDetails,
 }: {
   employeeName: string;
   output: VideoCreatorOutput;
+  hideTechnicalDetails?: boolean;
 }) {
   return (
     <div className="space-y-3">
       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-        {employeeName} · แผนสร้างวิดีโอ
+        {hideTechnicalDetails ? "แผนสร้างวิดีโอ" : `${employeeName} · แผนสร้างวิดีโอ`}
         <span className="ml-2 font-normal normal-case text-slate-400">
           (ยังไม่มีไฟล์วิดีโอจริงให้แสดง — แสดงเป็นแผนงานที่ AI จะใช้สร้างวิดีโอ)
         </span>

@@ -17,7 +17,15 @@ import {
 } from "@/lib/provider-router";
 
 const DEFAULT_MODEL = "gpt-4.1-mini";
-const IMAGE_GENERATION_MODEL = "gpt-image-1";
+// gpt-image-1 -- the sole option when this pipeline was first built --
+// reliably fell back to a plain "photo with text stamped on top" even with
+// a fully detailed poster-style prompt (see enhanceImagePromptForPoster
+// below); side-by-side testing against gpt-image-2 with the *same*
+// enhanced prompt produced a real layered poster design (ribbon banners,
+// circular price badges, decorative border, icon row) on the first try.
+// The gap the Owner flagged was the underlying model's design capability,
+// not just prompt wording.
+const IMAGE_GENERATION_MODEL = "gpt-image-2";
 
 // Dedicated model for the prompt-enhancement pass below -- the planning
 // step's own model (DEFAULT_MODEL, a "mini" model by default) is busy
@@ -123,6 +131,7 @@ export async function enhanceImagePromptForPoster(input: {
             "- If a headline/sub-headline/price text is given below, describe exactly how it's laid out: large, bold, high-contrast typography (numbers especially large for a price); a clear badge/ribbon/tag shape behind or around the price/discount text, not floating loosely on the photo; readable, modern Thai typography if the text is Thai.",
             "- Describe decorative elements appropriate to the product/mood (ribbons, stars, decorative frames, dynamic lines, subtle patterns or halftone) that reinforce a promotional feel.",
             "- Describe a layered poster composition (product as the clear focal point, text/badges as a distinctly designed layer on top), not a flat single-layer photo.",
+            "- Explicitly state that every text block, badge, ribbon, and decorative element must sit with comfortable margin fully inside the canvas -- nothing touching or extending past the image edges/corners, since this gets cropped when displayed.",
             "- Keep the original product, scene, and mood intent from the brief below -- never invent a different product, price, or detail not present in it.",
             "- Never mention any AI model or provider name.",
             "- Respond in English (image models follow English prompts most reliably) except any text that must literally appear rendered in the image (headline/sub-headline/price) -- write that exact text in its original language, in quotes, exactly as given.",

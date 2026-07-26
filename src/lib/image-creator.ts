@@ -228,15 +228,15 @@ export async function generateImageAssetFile(input: {
   // the right trade for content the Owner is about to publish.
   //
   // maxRetries/timeout explicit rather than the SDK's defaults (2 retries,
-  // 10-minute-per-attempt timeout, and per the SDK's own docs "request
-  // timeouts are retried by default, so in a worst-case scenario you may
-  // wait much longer than this timeout") -- a single slow/failed attempt
-  // could otherwise silently retry twice more with no visibility, which is
-  // the leading suspect for the multi-minute waits observed in testing
-  // (each image_creator step's own duration in the DB matches roughly
-  // 1 high-quality generation, but 2-3x that on the slower runs -- exactly
-  // what one hidden SDK-level retry would look like). One retry, 90s cap
-  // per attempt: fails fast and predictably instead of silently compounding.
+  // 10-minute-per-attempt timeout, retried on timeout too per the SDK's own
+  // docs -- unbounded worst case). A 90s cap was tried first on the theory
+  // that the multi-minute waits seen in testing were a hidden SDK retry;
+  // live testing immediately disproved that -- a single gpt-image-2 "high"
+  // quality call genuinely takes up to ~200s on its own (confirmed against
+  // this app's own step timing: 170-216s single-attempt durations), so 90s
+  // was timing out completely normal requests and failing the whole step.
+  // 240s covers the observed range with real headroom; one retry still
+  // bounds the worst case (~8 min) far below the SDK's unbounded default.
   const response = await client.images.generate(
     {
       model: IMAGE_GENERATION_MODEL,
@@ -245,7 +245,7 @@ export async function generateImageAssetFile(input: {
       quality: "high",
       n: 1,
     },
-    { maxRetries: 1, timeout: 90000 },
+    { maxRetries: 1, timeout: 240000 },
   );
 
   const base64 = response.data?.[0]?.b64_json;

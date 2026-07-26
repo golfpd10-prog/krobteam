@@ -5,9 +5,9 @@ import type {
   ContentWriterOutput,
 } from "@/lib/content-writer";
 import {
-  GATE_REVISABLE_EMPLOYEE_KEYS,
+  AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS,
   getMarketingEmployee,
-  type GateRevisableEmployeeKey,
+  type AutomatedGateRevisableEmployeeKey,
   type QaGateEmployeeKey,
 } from "@/lib/employee-registry";
 import type {
@@ -29,7 +29,7 @@ export type QaGateDecision =
   | "blocked";
 
 export type QaGateRevisionTarget = {
-  employeeKey: GateRevisableEmployeeKey;
+  employeeKey: AutomatedGateRevisableEmployeeKey;
   instructions: string;
 };
 
@@ -78,6 +78,13 @@ export type QaGateReviewInput = {
   // -- lets the gate's prompt acknowledge it's re-checking, not starting
   // fresh.
   previousDecisionNotes: string[];
+  // Result of the dedicated vision-based check that already ran right
+  // after Image Creator (see qa-image-reviewer.ts) -- null only when there
+  // was no image asset at all this round. None of these 3 gates can see
+  // the image themselves (their revisionTargets schema no longer even
+  // accepts "image_creator", see AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS),
+  // so this is the only image-quality signal they get.
+  imageQaSummary: string | null;
 };
 
 const GATE_FOCUS: Record<
@@ -89,10 +96,11 @@ const GATE_FOCUS: Record<
     role: "หัวหน้าฝ่ายการตลาด -- ด่านที่ 1",
     focusLines: [
       "คุณคือเหนือ หัวหน้าฝ่ายการตลาด ตรวจงาน ด่านที่ 1",
-      "โฟกัสของด่านนี้: ตรวจงานสร้างที่ทีมภาพ ทีมวิดีโอ และเสียงพากย์ส่งมา",
-      "- ภาพ วิดีโอ และเสียงพากย์ตรงกับ Strategy Brief และ Content Draft หรือไม่",
-      "- คุณภาพงานสร้างในเชิง UI/สื่อ (มุมกล้อง โทนสี จังหวะ เสียง) เหมาะสมหรือไม่",
-      "- ยังไม่ต้องตรวจความถูกต้องของข้อมูลเชิงลึก (ราคา โลโก้ ข้อเท็จจริง) นั่นเป็นหน้าที่ด่านที่ 2",
+      "โฟกัสของด่านนี้: ตรวจงานสร้างที่ทีมวิดีโอและเสียงพากย์ส่งมา และภาพรวมงานตรงกับ Strategy Brief และ Content Draft หรือไม่",
+      "- วิดีโอและเสียงพากย์ (ถ้ามี) ตรงกับ Strategy Brief และ Content Draft หรือไม่ คุณภาพงานสร้างในเชิง UI/สื่อเหมาะสมหรือไม่",
+      "- ภาพ: มีทีมตรวจภาพเฉพาะทาง (พลอย) ตรวจด้วยการดูภาพจริงมาแล้วก่อนถึงด่านนี้ (ดู Image QA Report ด้านล่าง) ห้ามวิเคราะห์คุณภาพภาพเองซ้ำ และห้ามระบุ image_creator ใน revisionTargets เด็ดขาด ไม่ว่าจะเห็นด้วยกับผลตรวจหรือไม่",
+      "- ถ้าไม่เห็นด้วยกับผลตรวจภาพ (Image QA Report) ให้ใช้ blocked พร้อมระบุเหตุผลใน blockingIssues เพื่อส่งให้ Owner ตัดสินใจเองแทน ห้ามพยายามสั่งแก้ภาพเองผ่านทางอื่น",
+      "- ยังไม่ต้องตรวจความถูกต้องของข้อมูลเชิงลึกของข้อความ (ราคา โลโก้ ข้อเท็จจริงในแคปชั่น) นั่นเป็นหน้าที่ด่านที่ 2",
     ],
   },
   ploy_review: {
@@ -100,10 +108,10 @@ const GATE_FOCUS: Record<
     role: "ตรวจสอบคุณภาพ (QA) -- ด่านที่ 2",
     focusLines: [
       "คุณคือพลอย ผู้ตรวจสอบคุณภาพ ตรวจงาน ด่านที่ 2 ต่อจากเหนือ",
-      "โฟกัสของด่านนี้: ตรวจความถูกต้องของเนื้อหาทั้งหมดที่ผ่านด่านที่ 1 มาแล้ว",
-      "- โลโก้แบรนด์ สี และอัตลักษณ์แบรนด์ถูกต้องหรือไม่",
-      "- ราคา โปรโมชั่น และข้อมูลข้อเท็จจริงอื่นตรงกับข้อมูลที่มีจริงหรือไม่ (ห้ามมีการแต่งข้อมูล)",
-      "- พิจารณาจากเนื้อหาจริงทั้งหมด ไม่ใช่แค่เช็คว่ามีครบ",
+      "โฟกัสของด่านนี้: ตรวจความถูกต้องของ 'ข้อความ' ทั้งหมดที่ผ่านด่านที่ 1 มาแล้ว (แคปชั่น, การอ้างอิงราคา/โปรโมชั่นในข้อความ)",
+      "- ราคา โปรโมชั่น และข้อมูลข้อเท็จจริงอื่นที่พูดถึงในแคปชั่น/ข้อความตรงกับข้อมูลที่มีจริงหรือไม่ (ห้ามมีการแต่งข้อมูล)",
+      "- ภาพ: คุณ (พลอย) เป็นคนตรวจภาพจริงไปแล้วก่อนถึงด่านนี้ (ดู Image QA Report ด้านล่าง เป็นผลตรวจของคุณเอง) ห้ามวิเคราะห์ภาพซ้ำในด่านนี้ และห้ามระบุ image_creator ใน revisionTargets อีก เพราะได้ให้โอกาสแก้ไปแล้วในขั้นตอนก่อนหน้า",
+      "- พิจารณาจากเนื้อหาข้อความจริงทั้งหมด ไม่ใช่แค่เช็คว่ามีครบ",
     ],
   },
   mali_review: {
@@ -111,9 +119,10 @@ const GATE_FOCUS: Record<
     role: "เลขานุการ AI -- ด่านที่ 3",
     focusLines: [
       "คุณคือมะลิ เลขานุการ AI ตรวจงาน ด่านที่ 3 เป็นด่านสุดท้ายก่อนถึง Owner",
-      "โฟกัสของด่านนี้: ตรวจความครบถ้วนของงานทั้งหมด",
+      "โฟกัสของด่านนี้: ตรวจความครบถ้วนของงานทั้งหมด (ไม่ใช่ตรวจคุณภาพซ้ำ)",
       "- ทุกชิ้นงานที่ Strategy Brief กำหนดไว้มีครบหรือไม่ (เนื้อหา ภาพ วิดีโอ เสียงพากย์ ตามที่ควรมี)",
       "- ไม่มีข้อมูลใดที่ยังขาดหรือเป็นค่าว่างที่ไม่ควรว่าง",
+      "- ภาพผ่านการตรวจจากพลอยมาแล้ว (ดู Image QA Report) ห้ามวิเคราะห์คุณภาพภาพเอง และห้ามระบุ image_creator ใน revisionTargets",
       "- นี่คือด่านสุดท้ายก่อนส่งให้ Owner ตัดสินใจ ต้องมั่นใจว่าพร้อมจริง",
     ],
   },
@@ -138,7 +147,7 @@ const QA_GATE_RESPONSE_SCHEMA = {
         properties: {
           employeeKey: {
             type: "string",
-            enum: [...GATE_REVISABLE_EMPLOYEE_KEYS],
+            enum: [...AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS],
           },
           instructions: { type: "string" },
         },
@@ -224,9 +233,9 @@ function parseRevisionTargets(
     const employeeKey =
       typeof target.employeeKey === "string" &&
       (
-        GATE_REVISABLE_EMPLOYEE_KEYS as readonly string[]
+        AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS as readonly string[]
       ).includes(target.employeeKey)
-        ? (target.employeeKey as GateRevisableEmployeeKey)
+        ? (target.employeeKey as AutomatedGateRevisableEmployeeKey)
         : null;
 
     if (!employeeKey) {
@@ -347,6 +356,9 @@ export async function runQaGateReview(
           "",
           "Image Creator Output:",
           JSON.stringify(input.imageCreatorOutput, null, 2),
+          "",
+          "Image QA Report (พลอยตรวจภาพจริงมาแล้ว ห้ามวิเคราะห์ภาพเองซ้ำ ห้ามระบุ image_creator ใน revisionTargets):",
+          input.imageQaSummary ?? "(ไม่มีภาพในรอบนี้)",
           "",
           "Video Creator Output:",
           JSON.stringify(input.videoCreatorOutput, null, 2),

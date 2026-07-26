@@ -357,6 +357,23 @@ function getLatestImageCreatorOutput(
   return result.output as ImageCreatorOutput;
 }
 
+// The dedicated vision QA check's summary (see qa-image-reviewer.ts /
+// image-creator.ts's ImageCreatorResult.imageQaSummary) -- read-only
+// context handed to the 3 ด่าน gates, none of which can see the image or
+// trigger a regeneration themselves anymore.
+function getLatestImageQaSummary(
+  steps: MarketingWorkflowStepResult[],
+): string | null {
+  const result = getCompletedEmployeeOutput(
+    steps,
+    "image_creator",
+  ) as { imageQaSummary?: unknown } | null;
+
+  return typeof result?.imageQaSummary === "string"
+    ? result.imageQaSummary
+    : null;
+}
+
 function getLatestVideoCreatorOutput(
   steps: MarketingWorkflowStepResult[],
 ): VideoCreatorOutput | null {
@@ -1023,6 +1040,7 @@ async function runSingleQaGate(args: {
         ),
         priorGateNotes,
         previousDecisionNotes,
+        imageQaSummary: getLatestImageQaSummary(steps),
       });
     } catch (error) {
       // The Owner-facing escalation `description` must never carry a raw
@@ -1401,6 +1419,35 @@ async function runExecutionPlanSteps(
             strategyBrief,
             contentWriterOutput,
           });
+
+        // The dedicated vision QA check (qa-image-reviewer.ts) already
+        // gave this image one retry and it still failed on factual
+        // grounds -- go straight to the Owner instead of letting the
+        // step read as a normal "completed" and flowing into the ด่าน
+        // 1-2-3 pipeline (which can no longer act on image_creator
+        // anyway, see AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS). Reuses the
+        // same escalation machinery a gate hitting MAX_GATE_ATTEMPTS
+        // uses, attributed to พลอย since she's the one who actually
+        // checked the image.
+        if (result.qaEscalation) {
+          const outcome = await escalateGateToOwner({
+            ctx,
+            gateKey: "ploy_review",
+            stepOrder: storedStepOrder,
+            employeeProfile: getMarketingEmployee("ploy_review"),
+            reason: result.qaEscalation.reason,
+            gateOutputForAudit: result,
+            steps,
+          });
+
+          // escalateGateToOwner always returns "paused" -- it has no other
+          // code path -- but the type is shared with runSingleQaGate's
+          // outcome (which can be "passed"), so this narrows explicitly
+          // rather than asserting.
+          if (outcome.kind === "paused") {
+            return outcome.result;
+          }
+        }
 
         stepResult = createStepResult(
           executionStep,

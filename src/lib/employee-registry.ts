@@ -76,6 +76,26 @@ export const GATE_REVISABLE_EMPLOYEE_KEYS = [
 export type GateRevisableEmployeeKey =
   (typeof GATE_REVISABLE_EMPLOYEE_KEYS)[number];
 
+// The automated ด่านที่ 1-2-3 gates (nua_review/ploy_review/mali_review) may
+// no longer independently bounce a revision back to image_creator -- each
+// gate reasoning about the image from its own text-only description (none
+// of the 3 gates can actually see the picture) let all three trigger a
+// regeneration on the same image, with no combined cap across them (each
+// gate has its own independent MAX_GATE_ATTEMPTS budget). Image
+// correctness/quality is now decided exactly once, right after generation,
+// by the dedicated vision-based check in qa-image-reviewer.ts, which has
+// its own hard single-retry cap. GATE_REVISABLE_EMPLOYEE_KEYS above still
+// includes image_creator because it's also used for the Owner's own manual
+// "ส่งกลับให้แก้" guidance when resolving a QA escalation by hand -- that's
+// a human decision, not an automated loop, and stays unrestricted.
+export const AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS = [
+  "content_writer",
+  "video_creator",
+] as const;
+
+export type AutomatedGateRevisableEmployeeKey =
+  (typeof AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS)[number];
+
 export type EmployeeCapability =
   | "marketing_analysis"
   | "marketing_strategy"

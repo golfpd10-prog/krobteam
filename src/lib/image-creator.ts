@@ -15,6 +15,10 @@ import {
   getOpenAIClient,
   routeChatCompletion,
 } from "@/lib/provider-router";
+import {
+  reviewGeneratedImage,
+  type ImageQaOutput,
+} from "@/lib/qa-image-reviewer";
 
 const DEFAULT_MODEL = "gpt-4.1-mini";
 // gpt-image-1 -- the sole option when this pipeline was first built --
@@ -189,7 +193,12 @@ export async function generateImageAssetFile(input: {
     | "environment"
     | "mood"
   >;
-}): Promise<string> {
+  // Folded in verbatim after the enhanced prompt -- used for the single
+  // vision-QA-triggered retry (see generateAndReviewImageAsset), which
+  // needs the *exact* factual fix applied, not re-run through the creative
+  // rewrite pass a second time.
+  extraInstructions?: string;
+}): Promise<{ url: string; base64: string }> {
   const client = getOpenAIClient();
 
   const enhancedPrompt = await enhanceImagePromptForPoster({
@@ -204,9 +213,13 @@ export async function generateImageAssetFile(input: {
     aspectRatio: input.asset.aspectRatio,
   });
 
-  const prompt = input.asset.negativePrompt
-    ? `${enhancedPrompt}\n\nAvoid: ${input.asset.negativePrompt}`
+  const promptWithFix = input.extraInstructions
+    ? `${enhancedPrompt}\n\nRequired correction: ${input.extraInstructions}`
     : enhancedPrompt;
+
+  const prompt = input.asset.negativePrompt
+    ? `${promptWithFix}\n\nAvoid: ${input.asset.negativePrompt}`
+    : promptWithFix;
 
   // Explicit "high" rather than "auto" -- auto lets the model pick a lower
   // internal quality tier on its own when it judges the prompt "simple
@@ -249,7 +262,100 @@ export async function generateImageAssetFile(input: {
     data: Buffer.from(base64, "base64"),
   });
 
-  return saved.url;
+  return { url: saved.url, base64 };
+}
+
+/**
+ * Generates one image and runs it through the single vision-capable QA
+ * check (see qa-image-reviewer.ts), retrying the generation itself exactly
+ * once if that check finds a "factual" problem (wrong price/product/date,
+ * missing required text, visibly corrupted) -- never more than that, and
+ * never for "aesthetic" issues (those pass through with a note, by design;
+ * see reviewGeneratedImage). This replaces the old arrangement where each
+ * of the 3 downstream ด่าน gates could *also* independently bounce the
+ * image back for a redo with no shared cap across them.
+ */
+export async function generateAndReviewImageAsset(input: {
+  tenantId?: number | null;
+  workflowId: number;
+  requestText: string;
+  contentCaption: string;
+  asset: Pick<
+    ImageAssetPlan,
+    | "sequence"
+    | "imagePrompt"
+    | "negativePrompt"
+    | "aspectRatio"
+    | "textOverlay"
+    | "title"
+    | "visualConcept"
+    | "subject"
+    | "environment"
+    | "mood"
+  >;
+}): Promise<{
+  imageUrl: string;
+  qaReport: ImageQaOutput;
+  attempts: number;
+}> {
+  const first = await generateImageAssetFile({
+    tenantId: input.tenantId,
+    workflowId: input.workflowId,
+    asset: input.asset,
+  });
+
+  const firstReview = await reviewGeneratedImage({
+    tenantId: input.tenantId,
+    imageBase64: first.base64,
+    mimeType: "image/png",
+    title: input.asset.title,
+    visualConcept: input.asset.visualConcept,
+    textOverlay: input.asset.textOverlay,
+    requestText: input.requestText,
+    contentCaption: input.contentCaption,
+    aspectRatio: input.asset.aspectRatio,
+    isRetry: false,
+    previousIssues: [],
+  });
+
+  if (firstReview.output.passed) {
+    return {
+      imageUrl: first.url,
+      qaReport: firstReview.output,
+      attempts: 1,
+    };
+  }
+
+  // One retry only, and only because the first attempt failed on a
+  // "factual" ground (parseImageQaResponse already guarantees passed:false
+  // only ever pairs with severity: "factual" and a non-empty
+  // fixInstructions -- see qa-image-reviewer.ts).
+  const second = await generateImageAssetFile({
+    tenantId: input.tenantId,
+    workflowId: input.workflowId,
+    asset: input.asset,
+    extraInstructions: firstReview.output.fixInstructions ?? undefined,
+  });
+
+  const secondReview = await reviewGeneratedImage({
+    tenantId: input.tenantId,
+    imageBase64: second.base64,
+    mimeType: "image/png",
+    title: input.asset.title,
+    visualConcept: input.asset.visualConcept,
+    textOverlay: input.asset.textOverlay,
+    requestText: input.requestText,
+    contentCaption: input.contentCaption,
+    aspectRatio: input.asset.aspectRatio,
+    isRetry: true,
+    previousIssues: firstReview.output.issues,
+  });
+
+  return {
+    imageUrl: second.url,
+    qaReport: secondReview.output,
+    attempts: 2,
+  };
 }
 
 export type ImageCreatorInput = {
@@ -319,6 +425,18 @@ export type ImageCreatorResult = {
     completionTokens: number | null;
     totalTokens: number | null;
   };
+  // Non-null when any asset still failed the vision QA check's "factual"
+  // bar after its one allowed retry (2 generations total) -- the caller
+  // (marketing-workflow.ts) must escalate straight to the Owner instead of
+  // proceeding into the normal ด่านที่ 1-2-3 pipeline, and never attempt a
+  // 3rd generation. See AUTOMATED_GATE_REVISABLE_EMPLOYEE_KEYS.
+  qaEscalation: { reason: string } | null;
+  // One line per asset, e.g. "Asset 1 (ผ่าน): ...summary...". Passed
+  // through to the 3 ด่าน gates as read-only context (see
+  // QaGateReviewInput.imageQaSummary) -- they can no longer see the image
+  // or trigger a regeneration themselves, this is the only signal they get
+  // about image quality.
+  imageQaSummary: string | null;
 };
 
 const IMAGE_ASSET_JSON_SCHEMA = {
@@ -811,17 +929,30 @@ export async function runImageCreator(
   // whole step (existing catch in the caller marks it 'failed', which the
   // QA/revision machinery already knows how to handle) rather than
   // silently shipping a card with a missing image nobody would notice
-  // until review.
-  const assetsWithImages = await Promise.all(
-    output.assets.map(async (asset) => ({
-      ...asset,
-      imageUrl: await generateImageAssetFile({
+  // until review. Each asset also gets the one-shot vision QA + at-most-
+  // one-retry pass (generateAndReviewImageAsset) instead of leaving image
+  // correctness to the 3 text-only ด่าน gates downstream.
+  const reviewedAssets = await Promise.all(
+    output.assets.map(async (asset) => {
+      const contentItem = input.contentWriterOutput.contentItems.find(
+        (item) => item.sequence === asset.contentSequence,
+      );
+
+      const { imageUrl, qaReport } = await generateAndReviewImageAsset({
         tenantId: input.tenantId,
         workflowId: input.workflowId,
+        requestText: input.requestText,
+        contentCaption: contentItem?.caption ?? "",
         asset,
-      }),
-    })),
+      });
+
+      return { asset: { ...asset, imageUrl }, qaReport };
+    }),
   );
+
+  const qaEscalation = reviewedAssets
+    .map((entry) => entry.qaReport)
+    .find((report) => !report.passed);
 
   return {
     employee: {
@@ -836,8 +967,25 @@ export async function runImageCreator(
     },
     output: {
       ...output,
-      assets: assetsWithImages,
+      assets: reviewedAssets.map((entry) => entry.asset),
     },
+    qaEscalation: qaEscalation
+      ? {
+          reason: `พลอยตรวจภาพแล้วพบปัญหาที่แก้ไม่ผ่านหลังลองแก้ 1 ครั้ง: ${qaEscalation.summary}`,
+        }
+      : null,
+    imageQaSummary:
+      reviewedAssets.length > 0
+        ? reviewedAssets
+            .map(
+              (entry, index) =>
+                `Asset ${index + 1} (${entry.qaReport.passed ? "ผ่าน" : "ไม่ผ่าน"}): ${entry.qaReport.summary}` +
+                (entry.qaReport.issues.length > 0
+                  ? ` [${entry.qaReport.issues.join("; ")}]`
+                  : ""),
+            )
+            .join("\n")
+        : null,
     generation: {
       model: completion.model,
       promptTokens: completion.usage.promptTokens,
@@ -1046,13 +1194,15 @@ export async function reviseImageItem(
     input.targetAsset.contentSequence,
   );
 
+  const generated = await generateImageAssetFile({
+    tenantId: input.tenantId,
+    workflowId: input.workflowId,
+    asset: revisedAsset,
+  });
+
   const asset: ImageAssetPlan = {
     ...revisedAsset,
-    imageUrl: await generateImageAssetFile({
-      tenantId: input.tenantId,
-      workflowId: input.workflowId,
-      asset: revisedAsset,
-    }),
+    imageUrl: generated.url,
   };
 
   return {

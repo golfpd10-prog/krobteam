@@ -38,9 +38,24 @@ function isProviderKey(value: string): value is ProviderKey {
 
 export type ChatRole = "system" | "user" | "assistant";
 
+// Multi-part content -- only needed for messages that attach an image (the
+// image QA check, see qa-image-reviewer.ts). Every existing call site keeps
+// passing a plain string, unaffected. imageBase64 is sent as a data: URI,
+// not a fetchable URL -- this app's /media/... route isn't guaranteed to be
+// reachable from OpenAI's servers (no public domain in every deployment),
+// so the image bytes travel in the request body instead.
+export type ChatContentPart =
+  | { type: "text"; text: string }
+  | {
+      type: "image";
+      imageBase64: string;
+      mimeType: string;
+      detail?: "low" | "high" | "auto";
+    };
+
 export interface ChatMessage {
   role: ChatRole;
-  content: string;
+  content: string | ChatContentPart[];
 }
 
 export interface ChatJsonSchemaResponseFormat {
@@ -243,6 +258,26 @@ function isRetryableOpenAIError(error: unknown): boolean {
   return typeof error.status === "number" && error.status >= 500;
 }
 
+function toOpenAIMessageContent(
+  content: string | ChatContentPart[],
+) {
+  if (typeof content === "string") {
+    return content;
+  }
+
+  return content.map((part) =>
+    part.type === "text"
+      ? { type: "text" as const, text: part.text }
+      : {
+          type: "image_url" as const,
+          image_url: {
+            url: `data:${part.mimeType};base64,${part.imageBase64}`,
+            detail: part.detail ?? "auto",
+          },
+        },
+  );
+}
+
 const openAIAdapter: ProviderAdapter = {
   key: "openai",
 
@@ -257,8 +292,8 @@ const openAIAdapter: ProviderAdapter = {
       ),
       messages: request.messages.map((message) => ({
         role: message.role,
-        content: message.content,
-      })),
+        content: toOpenAIMessageContent(message.content),
+      })) as OpenAI.Chat.ChatCompletionMessageParam[],
     });
 
     return {

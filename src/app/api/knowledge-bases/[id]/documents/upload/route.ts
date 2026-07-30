@@ -13,6 +13,7 @@ import {
   generateEmbeddings,
   type GeneratedEmbedding,
 } from "@/lib/openai";
+import { assertTenantAccessible, TenantScopeError } from "@/lib/owner-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -322,6 +323,20 @@ export async function POST(
           status: 404,
         },
       );
+    }
+
+    try {
+      await assertTenantAccessible(
+        Number(knowledgeBase.tenant_id),
+      );
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     const formData =

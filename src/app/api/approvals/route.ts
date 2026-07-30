@@ -5,6 +5,10 @@ import {
   listApprovals,
   type ApprovalStatus,
 } from "@/lib/approvals";
+import {
+  resolveAuthorizedTenantId,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -85,11 +89,27 @@ export async function GET(request: NextRequest) {
     const departmentKeyParam =
       searchParams.get("departmentKey");
 
-    const approvals = await listApprovals({
-      tenantId:
+    let tenantId: number;
+
+    try {
+      const resolved = await resolveAuthorizedTenantId(
         tenantIdParam === null
-          ? undefined
+          ? null
           : parsePositiveInteger(tenantIdParam)!,
+      );
+      tenantId = resolved.tenantId;
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
+    }
+
+    const approvals = await listApprovals({
+      tenantId,
       taskId:
         taskIdParam === null
           ? undefined

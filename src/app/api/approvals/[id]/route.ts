@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { ApprovalError, getApprovalById } from "@/lib/approvals";
+import {
+  assertTenantAccessible,
+  TenantScopeError,
+} from "@/lib/owner-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -49,32 +53,7 @@ export async function GET(
       );
     }
 
-    const tenantIdParam =
-      request.nextUrl.searchParams.get("tenantId");
-
-    if (
-      tenantIdParam !== null &&
-      parsePositiveInteger(tenantIdParam) === null
-    ) {
-      return NextResponse.json(
-        {
-          error: "Validation error",
-          message:
-            "tenantId must be a positive integer",
-        },
-        { status: 400 },
-      );
-    }
-
-    const tenantId =
-      tenantIdParam === null
-        ? undefined
-        : parsePositiveInteger(tenantIdParam)!;
-
-    const approval = await getApprovalById(
-      approvalId,
-      { tenantId },
-    );
+    const approval = await getApprovalById(approvalId);
 
     if (!approval) {
       return NextResponse.json(
@@ -83,6 +62,18 @@ export async function GET(
         },
         { status: 404 },
       );
+    }
+
+    try {
+      await assertTenantAccessible(approval.tenantId);
+    } catch (scopeError) {
+      if (scopeError instanceof TenantScopeError) {
+        return NextResponse.json(
+          { error: scopeError.message },
+          { status: scopeError.status },
+        );
+      }
+      throw scopeError;
     }
 
     return NextResponse.json({

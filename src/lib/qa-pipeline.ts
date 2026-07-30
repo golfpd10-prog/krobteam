@@ -1,6 +1,6 @@
 import {
-  QA_GATE_EMPLOYEE_KEYS,
-  type QaGateEmployeeKey,
+  REVIEW_ESCALATION_EMPLOYEE_KEYS,
+  type ReviewEscalationEmployeeKey,
 } from "@/lib/employee-registry";
 
 // Shared constants between the workflow engine (marketing-workflow.ts,
@@ -27,19 +27,22 @@ export const MAX_GATE_ATTEMPTS = 3;
 export const QA_ESCALATION_APPROVAL_TYPE = "qa_escalation";
 
 export const GATE_REVIEW_LABELS: Record<
-  QaGateEmployeeKey,
+  ReviewEscalationEmployeeKey,
   string
 > = {
   nua_review: "เหนือกำลังตรวจ",
   ploy_review: "พลอยกำลังตรวจสอบ",
   mali_review: "มะลิกำลังตรวจความครบถ้วน",
+  mali_content_review: "มะลิกำลังตรวจความครบถ้วน",
 };
 
 export function isQaGateEmployeeKey(
   value: string | null,
-): value is QaGateEmployeeKey {
+): value is ReviewEscalationEmployeeKey {
   return (
     value !== null &&
-    (QA_GATE_EMPLOYEE_KEYS as readonly string[]).includes(value)
+    (REVIEW_ESCALATION_EMPLOYEE_KEYS as readonly string[]).includes(
+      value,
+    )
   );
 }

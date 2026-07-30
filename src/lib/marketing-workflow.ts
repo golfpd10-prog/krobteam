@@ -29,6 +29,7 @@ import {
   type EmployeeProfile,
   type GateRevisableEmployeeKey,
   type QaGateEmployeeKey,
+  type ReviewEscalationEmployeeKey,
 } from "@/lib/employee-registry";
 import {
   reviseImageItem,
@@ -61,6 +62,7 @@ import {
   type StoredMarketingWorkflow,
   type StoredMarketingWorkflowStep,
 } from "@/lib/marketing-workflow-store";
+import { runMaliContentReview } from "@/lib/mali-content-review";
 import { runPublisher } from "@/lib/publisher";
 import {
   isQaGateEmployeeKey,
@@ -127,6 +129,16 @@ export type MarketingWorkflowResult = {
 
 const MARKETING_WORKFLOW_TYPE = "marketing_workflow";
 const PUBLISHER_APPROVAL_TYPE = "publisher_gate";
+// Gate 1 (2026-07-30 workflow redesign) -- Owner reviews the plan/draft
+// before production (image/video generation) starts, to catch direction
+// problems before spending time+cost on assets. New pause point; nothing
+// occupied this position before.
+const PLAN_APPROVAL_TYPE = "plan_approval";
+// Gate 2 -- unchanged mechanism, same approval_type as before this
+// redesign (was the only gate; now the second and last one). Currently
+// still just completes the workflow; Phase 4 (Publishing Department) will
+// change what happens after this approval to hand off to Publishing
+// instead of completing directly.
 const FINAL_APPROVAL_TYPE = "final_completion";
 
 type TaskRow = {
@@ -499,6 +511,35 @@ function findGateStepOrder(
     : null;
 }
 
+/**
+ * Gate 1 fires right before the first production step (image_creator or
+ * video_creator, whichever the plan assigns first) -- i.e. after
+ * content_strategist/content_writer have drafted the plan/copy, before any
+ * image/video generation cost is spent. Only relevant for non-legacy plans
+ * (findGateStepOrder returns null for these); a legacy publisher-gated
+ * plan never reaches this since it takes the older gateStepOrder path.
+ */
+function findPlanApprovalStepOrder(
+  managerPlan: MarketingManagerPlan,
+): number | null {
+  const productionSteps =
+    managerPlan.executionPlan.filter(
+      (step) =>
+        step.assignedEmployeeKey === "image_creator" ||
+        step.assignedEmployeeKey === "video_creator",
+    );
+
+  if (productionSteps.length === 0) {
+    return null;
+  }
+
+  const earliestStep = Math.min(
+    ...productionSteps.map((step) => step.step),
+  );
+
+  return earliestStep + 1;
+}
+
 function buildSeedState(
   persistedSteps: StoredMarketingWorkflowStep[],
 ): {
@@ -535,6 +576,7 @@ type ExecutionContext = {
   seedSteps: MarketingWorkflowStepResult[];
   completedOrders: Set<number>;
   gateStepOrder: number | null;
+  planApprovalStepOrder: number | null;
   persistedSteps: StoredMarketingWorkflowStep[];
 };
 
@@ -547,15 +589,6 @@ async function passApprovalGate(args: {
 }): Promise<MarketingWorkflowResult | null> {
   const { ctx } = args;
 
-  const existing = await checkWorkflowApprovalStatus({
-    workflowType: MARKETING_WORKFLOW_TYPE,
-    workflowId: ctx.workflowId,
-  });
-
-  if (existing?.status === "approved") {
-    return null;
-  }
-
   const stepId =
     args.stepOrder === null
       ? null
@@ -563,6 +596,22 @@ async function passApprovalGate(args: {
           (row) =>
             row.stepOrder === args.stepOrder,
         )?.id ?? null;
+
+  // Scoped by workflowStepId (Gate 1 has a real step id, Gate 2 is null)
+  // -- a workflow can now legitimately pass through 2 separate approvals
+  // in sequence, so "any approved row on this workflow" would wrongly let
+  // Gate 1's approval also satisfy Gate 2. See workflow_approvals_pending_gate_unique,
+  // which already keys pending rows by (workflow, COALESCE(step, 0)) for
+  // the same reason.
+  const existing = await checkWorkflowApprovalStatus({
+    workflowType: MARKETING_WORKFLOW_TYPE,
+    workflowId: ctx.workflowId,
+    workflowStepId: stepId,
+  });
+
+  if (existing?.status === "approved") {
+    return null;
+  }
 
   const approval =
     existing?.status === "pending"
@@ -654,7 +703,7 @@ type QaGateOutcome =
  */
 async function escalateGateToOwner(args: {
   ctx: ExecutionContext;
-  gateKey: QaGateEmployeeKey;
+  gateKey: ReviewEscalationEmployeeKey;
   stepOrder: number;
   employeeProfile: EmployeeProfile;
   reason: string;
@@ -1194,6 +1243,257 @@ async function runQaGatePipeline(
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Single-pass Mali review -- replaces the ด่านที่ 1-2-3 pipeline above as the
+// default (QA Department dissolved 2026-07-30). The functions above
+// (runQaGatePipeline, runSingleQaGate, GATE_STEP_OFFSET) are kept fully
+// intact and untouched -- to force every workflow back onto the old 3-gate
+// pipeline, set env var MARKETING_QA_MODE=legacy_3_gate. A workflow that
+// already has legacy gate step rows (started before this change, or not
+// yet migrated) keeps using the pipeline it started with regardless of the
+// env var, so this change can't strand an in-flight workflow -- see
+// shouldUseLegacyQaPipeline() below.
+// ---------------------------------------------------------------------------
+
+const MALI_REVIEW_STEP_OFFSET = 1;
+
+/**
+ * Mirrors runSingleQaGate's control flow (review -> approved | revision
+ * bounce-back | blocked/max-retries escalate) but for exactly one review
+ * pass instead of iterating 3 gate keys. Resumable the same way: a
+ * completed mali_review step in `steps` short-circuits, and a persisted
+ * row sitting at waiting_approval (Owner already approved the escalation)
+ * is marked passed without re-reviewing.
+ */
+async function runSingleMaliReview(args: {
+  ctx: ExecutionContext;
+  steps: MarketingWorkflowStepResult[];
+  nextStepOrderRef: { value: number };
+}): Promise<QaGateOutcome> {
+  const { ctx, steps, nextStepOrderRef } = args;
+
+  const gateKey: ReviewEscalationEmployeeKey = "mali_content_review";
+  const stepOrder = ctx.totalSteps + MALI_REVIEW_STEP_OFFSET;
+  const employeeProfile = getMarketingEmployee(gateKey);
+  const stepTitle = `ตรวจสอบงานก่อนส่ง Owner: ${employeeProfile.name}`;
+
+  const alreadyPassed = steps.find(
+    (step) =>
+      step.assignedEmployeeKey === gateKey &&
+      step.status === "completed",
+  );
+
+  if (alreadyPassed) {
+    return { kind: "passed" };
+  }
+
+  const persistedRow = ctx.persistedSteps.find(
+    (row) => row.stepOrder === stepOrder,
+  );
+
+  if (persistedRow?.status === "waiting_approval") {
+    await completeMarketingWorkflowStep({
+      workflowId: ctx.workflowId,
+      stepOrder,
+      outputJson:
+        persistedRow.outputJson ?? {
+          decision: "approved",
+          summary: "อนุมัติโดย Owner หลังตรวจเอง",
+          notes: [],
+          revisionTargets: [],
+          blockingIssues: [],
+        },
+    });
+
+    steps.push({
+      step: stepOrder - 1,
+      title: persistedRow.stepTitle,
+      purpose: persistedRow.stepPurpose ?? "",
+      assignedEmployeeKey: gateKey,
+      assignedEmployeeName: persistedRow.employeeName,
+      assignedEmployeeRole: persistedRow.employeeRole,
+      status: "completed",
+      output: persistedRow.outputJson,
+      error: null,
+    });
+
+    return { kind: "passed" };
+  }
+
+  await createMarketingWorkflowStep({
+    workflowId: ctx.workflowId,
+    taskId: ctx.taskId,
+    tenantId: ctx.tenantId,
+    stepOrder,
+    stepKey: gateKey,
+    stepTitle,
+    stepPurpose: "ตรวจสอบคุณภาพและความครบถ้วนก่อนส่งต่อ Owner",
+    employeeKey: gateKey,
+    employeeName: employeeProfile.name,
+    employeeRole: employeeProfile.role,
+  });
+
+  let attemptCount = persistedRow?.attemptCount ?? 1;
+  let previousDecisionNotes: string[] = [];
+
+  for (;;) {
+    await startMarketingWorkflowStep(ctx.workflowId, stepOrder);
+
+    let review: Awaited<ReturnType<typeof runMaliContentReview>>;
+
+    try {
+      review = await runMaliContentReview({
+        tenantId: ctx.tenantId,
+        requestText: ctx.requestText,
+        managerAnalysis: ctx.managerPlan.managerAnalysis,
+        strategyBrief: getLatestStrategyBrief(steps),
+        contentWriterOutput: getLatestContentWriterOutput(steps),
+        imageCreatorOutput: getLatestImageCreatorOutput(steps),
+        videoCreatorOutput: getLatestVideoCreatorOutput(steps),
+        voiceNarratorOutput: getCompletedEmployeeOutput(
+          steps,
+          "voice_narrator",
+        ),
+        previousDecisionNotes,
+        imageQaSummary: getLatestImageQaSummary(steps),
+      });
+    } catch (error) {
+      console.error(
+        `Mali review failed:`,
+        getErrorMessage(error, "Unknown Mali review error"),
+      );
+
+      return escalateGateToOwner({
+        ctx,
+        gateKey,
+        stepOrder,
+        employeeProfile,
+        reason: `${employeeProfile.name}ตรวจสอบไม่สำเร็จเนื่องจากข้อผิดพลาดทางเทคนิค กรุณาตรวจงานนี้ด้วยตัวเองก่อนตัดสินใจ`,
+        gateOutputForAudit: null,
+        steps,
+      });
+    }
+
+    if (review.output.decision === "approved") {
+      await completeMarketingWorkflowStep({
+        workflowId: ctx.workflowId,
+        stepOrder,
+        outputJson: review.output,
+      });
+
+      steps.push({
+        step: stepOrder - 1,
+        title: stepTitle,
+        purpose: "ตรวจสอบคุณภาพและความครบถ้วนก่อนส่งต่อ Owner",
+        assignedEmployeeKey: gateKey,
+        assignedEmployeeName: employeeProfile.name,
+        assignedEmployeeRole: employeeProfile.role,
+        status: "completed",
+        output: review.output,
+        error: null,
+      });
+
+      return { kind: "passed" };
+    }
+
+    if (
+      review.output.decision === "blocked" ||
+      attemptCount >= MAX_GATE_ATTEMPTS
+    ) {
+      const reason =
+        review.output.blockingIssues.join("; ") || review.output.summary;
+
+      return escalateGateToOwner({
+        ctx,
+        gateKey,
+        stepOrder,
+        employeeProfile,
+        reason,
+        gateOutputForAudit: review.output,
+        steps,
+      });
+    }
+
+    // revision_required, and attempts remain -- bounce back to the
+    // targeted creative step(s), then retry this same review (never
+    // restarts the whole pipeline).
+    await markMarketingWorkflowStepRevisionRequested(
+      ctx.workflowId,
+      stepOrder,
+      review.output,
+    );
+
+    previousDecisionNotes =
+      review.output.notes.length > 0
+        ? review.output.notes
+        : [review.output.summary];
+
+    for (const target of review.output.revisionTargets) {
+      const newStepOrder = nextStepOrderRef.value;
+      nextStepOrderRef.value += 1;
+
+      const revisedResult = await rerunCreativeStepForRevision({
+        ctx,
+        employeeKey: target.employeeKey,
+        instructions: target.instructions,
+        newStepOrder,
+        steps,
+        markContentItemAsRevised: false,
+      });
+
+      steps.push(revisedResult);
+    }
+
+    attemptCount += 1;
+    await retryMarketingWorkflowStepGate(ctx.workflowId, stepOrder);
+  }
+}
+
+/**
+ * True if this workflow must keep using the old ด่านที่ 1-2-3 pipeline:
+ * either forced by env var, or it already has a persisted step row for one
+ * of the 3 legacy gate keys (started before this change, or awaiting
+ * Phase 3 migration) -- never silently switch an in-flight workflow onto a
+ * pipeline shape it didn't start with.
+ */
+function shouldUseLegacyQaPipeline(ctx: ExecutionContext): boolean {
+  const mode = process.env.MARKETING_QA_MODE?.trim();
+
+  if (mode === "legacy_3_gate") {
+    return true;
+  }
+
+  if (mode === "mali") {
+    return false;
+  }
+
+  return ctx.persistedSteps.some((row) =>
+    (QA_GATE_EMPLOYEE_KEYS as readonly string[]).includes(row.employeeKey),
+  );
+}
+
+async function runContentReviewPipeline(
+  ctx: ExecutionContext,
+  steps: MarketingWorkflowStepResult[],
+): Promise<MarketingWorkflowResult | null> {
+  if (shouldUseLegacyQaPipeline(ctx)) {
+    return runQaGatePipeline(ctx, steps);
+  }
+
+  const highestKnownStepOrder = ctx.persistedSteps.reduce(
+    (max, row) => Math.max(max, row.stepOrder),
+    ctx.totalSteps + MALI_REVIEW_STEP_OFFSET,
+  );
+
+  const outcome = await runSingleMaliReview({
+    ctx,
+    steps,
+    nextStepOrderRef: { value: highestKnownStepOrder + 1 },
+  });
+
+  return outcome.kind === "paused" ? outcome.result : null;
+}
+
 async function runExecutionPlanSteps(
   ctx: ExecutionContext,
 ): Promise<MarketingWorkflowResult> {
@@ -1220,6 +1520,30 @@ async function runExecutionPlanSteps(
         approvalType: PUBLISHER_APPROVAL_TYPE,
         stepOrder: storedStepOrder,
         title: `รออนุมัติก่อนเผยแพร่: ${executionStep.title}`,
+        steps,
+      });
+
+      if (gateOutcome) {
+        return gateOutcome;
+      }
+    }
+
+    // Gate 1: pause for Owner plan/draft approval right before the first
+    // production step (image or video generation) -- only for non-legacy
+    // plans (a legacy publisher-gated plan already took the branch above
+    // and never has planApprovalStepOrder set to this same value). Once
+    // this step is completed, completedOrders short-circuits the loop
+    // above on every future resume, so this can never re-fire for a step
+    // already past this point.
+    if (
+      ctx.gateStepOrder === null &&
+      storedStepOrder === ctx.planApprovalStepOrder
+    ) {
+      const gateOutcome = await passApprovalGate({
+        ctx,
+        approvalType: PLAN_APPROVAL_TYPE,
+        stepOrder: storedStepOrder,
+        title: `รออนุมัติแผน/ร่างเนื้อหาก่อนเริ่มผลิต: ${executionStep.title}`,
         steps,
       });
 
@@ -1638,12 +1962,14 @@ async function runExecutionPlanSteps(
 
   if (ctx.gateStepOrder === null) {
     // No legacy `publisher` step in this plan (true for every plan the
-    // Manager can generate post-Phase 2) -- run ด่านที่ 1-2-3 before the
-    // Owner ever sees this. A workflow created before the QA pipeline
-    // existed and still has a `publisher` step takes the pre-existing
-    // path above (gateStepOrder set to the publisher step) and never
-    // reaches here.
-    const qaOutcome = await runQaGatePipeline(ctx, steps);
+    // Manager can generate post-Phase 2) -- run the content review before
+    // the Owner ever sees this (single-pass Mali review by default since
+    // 2026-07-30, or the old ด่านที่ 1-2-3 pipeline -- see
+    // runContentReviewPipeline/shouldUseLegacyQaPipeline above). A
+    // workflow created before the QA pipeline existed and still has a
+    // `publisher` step takes the pre-existing path above (gateStepOrder
+    // set to the publisher step) and never reaches here.
+    const qaOutcome = await runContentReviewPipeline(ctx, steps);
 
     if (qaOutcome) {
       return qaOutcome;
@@ -1802,6 +2128,8 @@ async function startNewMarketingWorkflow(
       completedOrders: new Set<number>(),
       gateStepOrder:
         findGateStepOrder(managerPlan),
+      planApprovalStepOrder:
+        findPlanApprovalStepOrder(managerPlan),
       persistedSteps:
         persisted?.steps ?? [],
       knowledgeBaseId:
@@ -1894,6 +2222,8 @@ export async function resumeMarketingWorkflow(
       completedOrders,
       gateStepOrder:
         findGateStepOrder(managerPlan),
+      planApprovalStepOrder:
+        findPlanApprovalStepOrder(managerPlan),
       persistedSteps,
       knowledgeBaseId:
         workflow.knowledgeBaseId,
@@ -2059,6 +2389,8 @@ export async function requestQaGateRevisionForApproval(
     seedSteps,
     completedOrders: new Set(),
     gateStepOrder: findGateStepOrder(managerPlan),
+    planApprovalStepOrder:
+      findPlanApprovalStepOrder(managerPlan),
     persistedSteps,
   };
 

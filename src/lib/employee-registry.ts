@@ -17,6 +17,7 @@ export const MARKETING_EMPLOYEE_KEYS = [
   "nua_review",
   "ploy_review",
   "mali_review",
+  "mali_content_review",
 ] as const;
 
 export type MarketingEmployeeKey =
@@ -52,6 +53,17 @@ export type ExecutionPlanEmployeeKey =
 // execution plan finishes. Order here is the bounce-back contract: a
 // gate's revision_required always re-enters that same gate once the
 // targeted creative step is redone -- it never restarts from nua_review.
+// STRICTLY the legacy pipeline's 3 keys -- this exact array is what
+// shouldUseLegacyQaPipeline() (marketing-workflow.ts) checks persisted
+// step rows against to decide "this workflow already started on the old
+// pipeline, don't switch it". Do NOT add mali_content_review here even
+// though it's also a review step -- see REVIEW_ESCALATION_EMPLOYEE_KEYS
+// below for the broader set that includes it. (A 2026-07-30 bug: the new
+// single-pass reviewer originally reused the "mali_review" key, which
+// satisfied this check and silently bounced brand-new workflows back onto
+// the retired legacy pipeline the moment they needed a 2nd review round.
+// mali_content_review is a distinct key specifically so that can't
+// happen again.)
 export const QA_GATE_EMPLOYEE_KEYS = [
   "nua_review",
   "ploy_review",
@@ -60,6 +72,21 @@ export const QA_GATE_EMPLOYEE_KEYS = [
 
 export type QaGateEmployeeKey =
   (typeof QA_GATE_EMPLOYEE_KEYS)[number];
+
+// Broader than QA_GATE_EMPLOYEE_KEYS -- everything that behaves like a
+// review gate for escalation/display purposes (Owner-facing "gate is
+// running" status, "request revision" on an escalation), whether it's a
+// legacy ด่าน 1-2-3 step or the new single-pass Mali review. Used by
+// qa-pipeline.ts's isQaGateEmployeeKey()/GATE_REVIEW_LABELS. Deliberately
+// NOT used by shouldUseLegacyQaPipeline() -- that one needs the strict
+// legacy-only set above.
+export const REVIEW_ESCALATION_EMPLOYEE_KEYS = [
+  ...QA_GATE_EMPLOYEE_KEYS,
+  "mali_content_review",
+] as const;
+
+export type ReviewEscalationEmployeeKey =
+  (typeof REVIEW_ESCALATION_EMPLOYEE_KEYS)[number];
 
 // The subset of EXECUTION_PLAN_EMPLOYEE_KEYS a QA gate is allowed to bounce
 // a revision back to. Deliberately excludes content_strategist -- asking a
@@ -423,16 +450,25 @@ const MARKETING_EMPLOYEE_REGISTRY: Record<
     active: true,
   },
 
+  // Legacy ด่านที่ 3 profile -- kept only so pre-2026-07-30 / still-legacy
+  // (MARKETING_QA_MODE=legacy_3_gate, or already-in-flight) workflow rows
+  // resolve a name/role. Its actual scope was completeness-only (see
+  // qa-gate-reviewer.ts's mali_review prompt config); the broader
+  // consolidated review now lives under mali_content_review below. New
+  // plans never target this key directly -- it's appended by
+  // runQaGatePipeline() only when shouldUseLegacyQaPipeline() is true.
   mali_review: {
     key: "mali_review",
     name: "มะลิ",
-    role: "เลขานุการ AI",
+    role: "เลขานุการ AI -- ด่านที่ 3",
     department: "Marketing",
     reportsTo: "ploy_review",
-    capabilities: ["completeness_review"],
+    capabilities: [
+      "completeness_review",
+    ],
     responsibilities: [
-      "ตรวจความครบถ้วนของงานก่อนส่งถึง Owner (ด่านที่ 3)",
-      "ตรวจว่าทุกชิ้นงานที่ Strategy Brief กำหนดไว้มีครบ",
+      "ตรวจความครบถ้วนของงานทั้งหมดก่อนส่งถึง Owner (ด่านที่ 3)",
+      "ตรวจว่าทุกชิ้นงานที่ Strategy Brief กำหนดไว้มีครบ ไม่มีข้อมูลขาดหรือว่างเปล่า",
       "อนุมัติ ส่งกลับแก้ไข หรือ Block งานก่อนส่งให้ Owner ตัดสินใจ",
     ],
     inputContract: [
@@ -444,6 +480,55 @@ const MARKETING_EMPLOYEE_REGISTRY: Record<
     ],
     outputContract: [
       "ด่านที่ 3 Review Decision",
+      "Review Notes",
+    ],
+    active: true,
+  },
+
+  mali_content_review: {
+    key: "mali_content_review",
+    name: "มะลิ",
+    role: "เลขานุการ AI",
+    department: "Marketing",
+    // QA Department dissolved 2026-07-30 -- mali_content_review absorbed
+    // the checks that used to belong to nua_review (creative-vs-brief
+    // match) and ploy_review (text/price accuracy), on top of the
+    // original ด่านที่ 3 completeness check, into one single-pass review.
+    // See src/lib/mali-content-review.ts for the actual review call and
+    // marketing-workflow.ts's runContentReviewPipeline() for how this is
+    // wired in (legacy 3-gate pipeline kept intact, re-enable via
+    // MARKETING_QA_MODE=legacy_3_gate). Deliberately a DISTINCT key from
+    // the legacy mali_review above -- shouldUseLegacyQaPipeline() detects
+    // "already on the old pipeline" by employee_key membership, so this
+    // step must never share a key with any legacy gate (2026-07-30 bug:
+    // it originally did, which silently bounced new workflows back onto
+    // the retired pipeline after their first review round). nua_review/
+    // ploy_review profiles below are kept unchanged -- still needed to
+    // resolve names for historical workflow rows and for
+    // qa-image-reviewer.ts's separate, still-active image QA (also
+    // "พลอย", but a different check entirely).
+    reportsTo: "marketing_manager",
+    capabilities: [
+      "completeness_review",
+      "creative_review",
+      "accuracy_review",
+    ],
+    responsibilities: [
+      "ตรวจงานการตลาดทั้งชุดก่อนส่งถึง Owner ในการตรวจครั้งเดียว (เดิมแบ่งเป็น 3 ด่าน)",
+      "ตรวจว่างานสร้าง (วิดีโอ/เสียงพากย์) ตรงกับ Strategy Brief และ Content Draft",
+      "ตรวจความถูกต้องของข้อความ ราคา และโปรโมชั่นในแคปชั่น",
+      "ตรวจความครบถ้วนของงานตามที่ Strategy Brief กำหนดไว้",
+      "อนุมัติ ส่งกลับแก้ไข หรือ Block งานก่อนส่งให้ Owner ตัดสินใจ",
+    ],
+    inputContract: [
+      "Strategy Brief",
+      "Content Draft",
+      "Image Deliverables",
+      "Video Deliverables",
+      "Audio Deliverables",
+    ],
+    outputContract: [
+      "Review Decision",
       "Review Notes",
       "Approved Content Package",
     ],

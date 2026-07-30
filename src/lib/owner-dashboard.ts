@@ -14,9 +14,10 @@ export type OwnerEmployeeStatuses = Record<
 /**
  * Real busy/idle per persona, derived from marketing_workflow_steps.status
  * = 'running' for this tenant right now -- never hardcoded. "mali" is busy
- * when the routing/analysis step (marketing_manager) is running OR her
- * ด่านที่ 3 gate (mali_review) is running, since she has no single
- * dedicated step. "ploy" is busy when her ด่านที่ 2 gate (ploy_review) is
+ * when the routing/analysis step (marketing_manager) is running, OR her
+ * single-pass review step (mali_content_review) is running, OR (legacy
+ * workflows only) her old ด่านที่ 3 gate (mali_review) is running. "ploy" is
+ * busy when her ด่านที่ 2 gate (ploy_review) is
  * running -- both QA gates are now real workflow steps, not the always-idle
  * placeholder they used to be. "animationTeam" has no backing employee_key
  * at all (see owner-personas.ts, `reserved: true`) so it's excluded from

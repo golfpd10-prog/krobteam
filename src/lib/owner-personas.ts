@@ -155,6 +155,7 @@ const EMPLOYEE_KEY_TO_PERSONA: Record<
   nua_review: "nua",
   ploy_review: "ploy",
   mali_review: "mali",
+  mali_content_review: "mali",
   // Legacy -- no new plan can produce a `publisher` step (see
   // employee-registry.ts), but rows from before the ด่าน 1-2-3 QA
   // pipeline still need to resolve a team for old activity/dashboard reads.

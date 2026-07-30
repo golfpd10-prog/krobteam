@@ -41,7 +41,10 @@ function isSharedApiPath(pathname: string): boolean {
     return true;
   }
 
-  if (pathname.startsWith("/api/approvals/")) {
+  if (
+    pathname === "/api/approvals" ||
+    pathname.startsWith("/api/approvals/")
+  ) {
     return true;
   }
 

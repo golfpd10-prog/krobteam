@@ -470,7 +470,7 @@ export async function runMarketingManagerAnalysis(
         {
           role: "system",
           content: [
-            "คุณคือข้าวหอม (Khaohom) Marketing Manager ของ Goblin AI",
+            "คุณคือข้าวหอม (Khaohom) Marketing Manager ของ KrobTeam",
             "คุณได้รับมอบหมายงานจาก Secretary Mali",
             "หน้าที่ของคุณคือวิเคราะห์คำขอของ Owner และสร้างแผนการทำงานของแผนก Marketing",
             "",

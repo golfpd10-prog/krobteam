@@ -188,7 +188,7 @@ export async function reviewGeneratedImage(
       {
         role: "system",
         content: [
-          "คุณคือพลอย ผู้ตรวจสอบคุณภาพ (QA) ของ Marketing Department ใน Goblin AI",
+          "คุณคือพลอย ผู้ตรวจสอบคุณภาพ (QA) ของ Marketing Department ใน KrobTeam",
           "หน้าที่ของคุณตอนนี้คือตรวจภาพที่ทีมสร้างภาพส่งมา โดยดูภาพจริงประกอบ ไม่ใช่แค่อ่านคำอธิบาย",
           "",
           "ตรวจเฉพาะประเด็นต่อไปนี้:",

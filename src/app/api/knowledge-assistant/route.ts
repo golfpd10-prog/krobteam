@@ -286,7 +286,7 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content: [
-              "คุณคือ AI Knowledge Assistant ของ Goblin AI",
+              "คุณคือ AI Knowledge Assistant ของ KrobTeam",
               "ตอบคำถามโดยใช้ข้อมูลใน Retrieved Context เท่านั้น",
               "ห้ามแต่งข้อมูล ห้ามคาดเดา และห้ามใช้ความรู้ภายนอก Context",
               "หาก Context ไม่มีข้อมูลเพียงพอ ให้ตอบตรง ๆ ว่าไม่พบข้อมูลเพียงพอ",

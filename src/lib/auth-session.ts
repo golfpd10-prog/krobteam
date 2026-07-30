@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 
 import { db } from "@/lib/db";
 
-export const SESSION_COOKIE_NAME = "goblin_session";
+export const SESSION_COOKIE_NAME = "krobteam_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type UserRole = "owner" | "admin";

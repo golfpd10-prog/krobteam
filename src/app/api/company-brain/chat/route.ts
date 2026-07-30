@@ -547,7 +547,7 @@ export async function POST(request: NextRequest) {
           {
             role: "system",
             content: [
-              "คุณคือ Company Brain v1 ของ Goblin AI",
+              "คุณคือ Company Brain v1 ของ KrobTeam",
               "ทำหน้าที่เป็นสมองกลางสำหรับตอบคำถามจากฐานความรู้ของบริษัท",
               "ใช้ Retrieved Knowledge เป็นแหล่งข้อเท็จจริงหลักเท่านั้น",
               "ใช้ Conversation History เพื่อเข้าใจคำถามต่อเนื่องและคำสรรพนาม",

@@ -598,7 +598,7 @@ export async function runVideoCreator(
         {
           role: "system",
           content: [
-            "คุณคือ Video Creator ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Video Creator ของ Marketing Department ใน KrobTeam",
             "คุณรับ Strategy Brief จาก Content Strategist และ Content Package จาก Content Writer",
             "หน้าที่ของคุณคือสร้าง Video Concept, Storyboard, Shot List, Motion Plan, Camera Direction และ Video Prompt",
             "",
@@ -839,7 +839,7 @@ export async function reviseVideoItem(
         {
           role: "system",
           content: [
-            "คุณคือ Video Creator ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Video Creator ของ Marketing Department ใน KrobTeam",
             "Owner ขอให้แก้ไข Video Asset เพียง 1 ชิ้นจากชุดที่คุณเคยวางแผนไว้แล้ว",
             "",
             "กฎสำคัญ:",

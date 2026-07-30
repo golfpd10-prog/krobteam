@@ -161,7 +161,7 @@ export async function routeDepartmentRequest(input: {
       {
         role: "system",
         content: [
-          "คุณคือ Department Router ของ Goblin AI",
+          "คุณคือ Department Router ของ KrobTeam",
           "หน้าที่ของคุณคือจัดหมวดหมู่คำขอของ Owner ให้ตรงกับ Department ที่มีอยู่จริงเท่านั้น",
           "ห้ามเลือก Department ที่ไม่อยู่ในรายการที่ให้มา",
           "ห้ามเดาโดยไม่มั่นใจ ให้ประเมิน confidence ตามความเป็นจริงเท่านั้น",

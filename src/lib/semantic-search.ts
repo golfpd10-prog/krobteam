@@ -33,7 +33,7 @@ export type SemanticSearchInput = {
   tenantId: number;
   knowledgeBaseId: number;
   topK?: number;
-  // Excludes documents flagged internal_only (e.g. Goblin AI's own company
+  // Excludes documents flagged internal_only (e.g. KrobTeam's own company
   // structure/staff codenames) -- set for Owner-facing chat sessions so
   // internal documents mixed into a tenant's Knowledge Base never reach the
   // LLM's context in the first place. Admin sessions leave this unset.

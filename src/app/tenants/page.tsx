@@ -57,7 +57,7 @@ export default async function TenantsPage() {
           <PageHeader
             eyebrow="Tenant Management"
             title="Tenants"
-            description="จัดการบริษัทลูกค้าที่เชื่อมต่อกับ Goblin AI"
+            description="จัดการบริษัทลูกค้าที่เชื่อมต่อกับ KrobTeam"
           />
 
           <section className="mt-6 grid gap-4 sm:grid-cols-3">

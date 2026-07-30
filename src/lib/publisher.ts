@@ -468,7 +468,7 @@ export async function runPublisher(
         {
           role: "system",
           content: [
-            "คุณคือ Publisher ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Publisher ของ Marketing Department ใน KrobTeam",
             "คุณเป็น Quality Gate ก่อนส่งงานกลับ Khaohom และ Secretary Mali",
             "",
             "หน้าที่:",

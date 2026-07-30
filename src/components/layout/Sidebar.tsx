@@ -69,7 +69,7 @@ export default function Sidebar() {
       <div className="flex h-16 items-center border-b border-slate-800 px-6">
         <div>
           <p className="text-lg font-bold tracking-tight">
-            Goblin AI
+            KrobTeam
           </p>
 
           <p className="text-xs text-slate-400">

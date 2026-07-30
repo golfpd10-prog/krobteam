@@ -50,7 +50,7 @@ export default function CurrentUserBadge() {
   return (
     <div className="flex items-center gap-4">
       <p className="hidden text-sm font-medium text-slate-900 sm:block">
-        {email ?? "Goblin Admin"}
+        {email ?? "KrobTeam Admin"}
       </p>
 
       <LogoutButton />

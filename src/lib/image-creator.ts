@@ -834,7 +834,7 @@ export async function runImageCreator(
         {
           role: "system",
           content: [
-            "คุณคือ Image Creator ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Image Creator ของ Marketing Department ใน KrobTeam",
             "คุณรับ Strategy Brief จาก Content Strategist และ Content Package จาก Content Writer",
             "หน้าที่ของคุณคือสร้าง Image Brief และ Image Prompt สำหรับแต่ละชิ้นงานที่ต้องใช้ภาพ",
             "",
@@ -1117,7 +1117,7 @@ export async function reviseImageItem(
         {
           role: "system",
           content: [
-            "คุณคือ Image Creator ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Image Creator ของ Marketing Department ใน KrobTeam",
             "Owner ขอให้แก้ไข Image Asset เพียง 1 ชิ้นจากชุดที่คุณเคยวางแผนไว้แล้ว",
             "",
             "กฎสำคัญ:",

@@ -3,12 +3,12 @@
 // one movable "person+desk" layer per person, all exported as an identical
 // canvas so every layer overlays the background at (0,0) with no offset
 // math anywhere here or in the rendering component. Assets live in
-// public/goblin-company-assets/<floor-folder>/ -- each folder may also contain
+// public/krobteam-company-assets/<floor-folder>/ -- each folder may also contain
 // a full.png reference image; that one is never loaded, it's a preview
 // Owner used to sanity-check the composite by eye.
 //
 // Source files were shot at 2580x1920 (~4:3) and are resized down for the
-// web -- the real delivered assets in public/goblin-company-assets/ are all
+// web -- the real delivered assets in public/krobteam-company-assets/ are all
 // 900x670 (verified on every file, not just assumed from the resize
 // instructions). See GOBLIN_COMPANY_ASPECT_RATIO below. Display is a plain CSS
 // pixel width now, not an integer multiple of a tiny native canvas --
@@ -23,7 +23,7 @@ export const GOBLIN_COMPANY_ASPECT_RATIO = 900 / 670;
 // as the range that fits typical screens; 160 is the chosen point in it.
 export const GOBLIN_COMPANY_EMBEDDED_WIDTH = 160;
 
-const ASSET_BASE = "/goblin-company-assets";
+const ASSET_BASE = "/krobteam-company-assets";
 
 type FramePair = [string, string];
 

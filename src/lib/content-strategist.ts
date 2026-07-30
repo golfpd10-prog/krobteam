@@ -435,7 +435,7 @@ export async function runContentStrategist(
         {
           role: "system",
           content: [
-            "คุณคือ Content Strategist ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Content Strategist ของ Marketing Department ใน KrobTeam",
             "คุณรับงานจาก Khaohom ซึ่งเป็น Marketing Manager",
             "หน้าที่ของคุณคือเปลี่ยน Manager Analysis และ Execution Step ให้เป็น Strategy Brief ที่พนักงานตำแหน่งอื่นนำไปทำงานต่อได้จริง",
             "",

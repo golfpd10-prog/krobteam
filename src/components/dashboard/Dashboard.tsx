@@ -125,10 +125,10 @@ export default function Dashboard() {
     <main className="dashboard-page">
       <section className="hero-panel pixel-panel">
         <div>
-          <p className="eyebrow">GOBLIN AI COMMAND CENTER</p>
+          <p className="eyebrow">ADMIN COMMAND CENTER</p>
           <h1>ยินดีต้อนรับกลับมา กอล์ฟ!</h1>
           <p className="hero-description">
-            ภาพรวมข้อมูลจริงจาก Goblin AI และ PostgreSQL
+            ภาพรวมข้อมูลจริงจากระบบและ PostgreSQL
             สำหรับตรวจสอบการทำงานของระบบลูกค้าอัตโนมัติ
           </p>
         </div>
@@ -213,7 +213,7 @@ export default function Dashboard() {
                 <div className="employee-title-row">
                   <div>
                     <h3>Tenant Management</h3>
-                    <p>บริษัทที่เชื่อมต่อกับ Goblin AI</p>
+                    <p>บริษัทที่เชื่อมต่อกับระบบ</p>
                   </div>
 
                   <span className="employee-status">

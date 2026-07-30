@@ -52,7 +52,7 @@ const PAGE_TITLES: {
 ];
 
 const DEFAULT_TITLE = {
-  title: "Goblin AI",
+  title: "KrobTeam",
   subtitle: "สำหรับเจ้าของร้าน",
 };
 

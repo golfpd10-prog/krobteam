@@ -568,7 +568,7 @@ export async function runContentWriter(
         {
           role: "system",
           content: [
-            "คุณคือ Content Writer ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Content Writer ของ Marketing Department ใน KrobTeam",
             "คุณรับ Strategy Brief จาก Content Strategist และรับมอบหมายจาก Khaohom",
             "หน้าที่ของคุณคือเขียนเนื้อหาที่นำไปใช้งานต่อได้จริง",
             "",
@@ -777,7 +777,7 @@ export async function reviseContentItem(
         {
           role: "system",
           content: [
-            "คุณคือ Content Writer ของ Marketing Department ใน Goblin AI",
+            "คุณคือ Content Writer ของ Marketing Department ใน KrobTeam",
             "Owner ขอให้แก้ไข Content Item เพียง 1 ชิ้นจากชุดที่คุณเคยเขียนไว้แล้ว",
             "",
             "กฎสำคัญ:",

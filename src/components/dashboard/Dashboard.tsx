@@ -32,7 +32,7 @@ const quickActions = [
     title: "Manage Knowledge",
     detail: "จัดการฐานความรู้ของ AI",
     icon: "📚",
-    href: "/knowledge-base",
+    href: "/knowledge-bases",
   },
 ];
 
@@ -45,6 +45,40 @@ export default function Dashboard() {
     useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadUser() {
+      try {
+        const response = await fetch("/api/auth/me", {
+          cache: "no-store",
+        });
+
+        if (!response.ok || isCancelled) {
+          return;
+        }
+
+        const body = (await response.json()) as {
+          user: { email: string } | null;
+        };
+
+        if (!isCancelled) {
+          setUserEmail(body.user?.email ?? null);
+        }
+      } catch {
+        // Greeting personalization is a convenience -- a failed fetch
+        // shouldn't block the rest of the dashboard from rendering.
+      }
+    }
+
+    void loadUser();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -126,7 +160,7 @@ export default function Dashboard() {
       <section className="hero-panel pixel-panel">
         <div>
           <p className="eyebrow">ADMIN COMMAND CENTER</p>
-          <h1>ยินดีต้อนรับกลับมา กอล์ฟ!</h1>
+          <h1>ยินดีต้อนรับกลับมา{userEmail ? ` ${userEmail}` : ""}!</h1>
           <p className="hero-description">
             ภาพรวมข้อมูลจริงจากระบบและ PostgreSQL
             สำหรับตรวจสอบการทำงานของระบบลูกค้าอัตโนมัติ

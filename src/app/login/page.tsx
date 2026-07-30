@@ -1,7 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, type FormEvent } from "react";
+
+import LegalFooterLinks from "@/components/layout/LegalFooterLinks";
 
 type LoginResponse = {
   redirectTo: string;
@@ -10,20 +12,65 @@ type LoginResponse = {
 type ErrorResponse = {
   error?: string;
   message?: string;
+  requiresVerification?: boolean;
+};
+
+const VERIFY_BANNER_TEXT: Record<string, { text: string; tone: "success" | "error" }> = {
+  ok: { text: "ยืนยันอีเมลสำเร็จ กรุณาเข้าสู่ระบบ", tone: "success" },
+  invalid: { text: "ลิงก์ยืนยันไม่ถูกต้อง", tone: "error" },
+  expired: { text: "ลิงก์ยืนยันหมดอายุแล้ว กรุณาขอส่งอีเมลยืนยันอีกครั้งหลังเข้าสู่ระบบ", tone: "error" },
+  already_used: { text: "ลิงก์นี้ถูกใช้ไปแล้ว", tone: "error" },
+  missing_token: { text: "ลิงก์ยืนยันไม่ถูกต้อง", tone: "error" },
 };
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const verifyStatus = searchParams.get("verify");
+  const verifyBanner = verifyStatus ? VERIFY_BANNER_TEXT[verifyStatus] : null;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+
+  async function handleResend() {
+    setIsResending(true);
+    setResendStatus(null);
+
+    try {
+      const response = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+
+      const body = (await response.json()) as { message?: string };
+      setResendStatus(body.message ?? "ส่งอีเมลยืนยันแล้ว");
+    } catch {
+      setResendStatus("ไม่สามารถส่งอีเมลยืนยันได้ กรุณาลองใหม่ภายหลัง");
+    } finally {
+      setIsResending(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setError(null);
+    setNeedsVerification(false);
+    setResendStatus(null);
     setIsSubmitting(true);
 
     try {
@@ -39,6 +86,10 @@ export default function LoginPage() {
 
       if (!response.ok) {
         const errorBody = body as ErrorResponse;
+
+        if (errorBody.requiresVerification) {
+          setNeedsVerification(true);
+        }
 
         throw new Error(
           errorBody.message ||
@@ -77,6 +128,18 @@ export default function LoginPage() {
             เข้าสู่ระบบเพื่อดำเนินการต่อ
           </p>
         </div>
+
+        {verifyBanner ? (
+          <p
+            className={`mb-4 rounded-xl px-4 py-3 text-sm font-semibold ${
+              verifyBanner.tone === "success"
+                ? "bg-emerald-50 text-emerald-800"
+                : "bg-amber-50 text-amber-800"
+            }`}
+          >
+            {verifyBanner.text}
+          </p>
+        ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -127,6 +190,23 @@ export default function LoginPage() {
             </p>
           ) : null}
 
+          {needsVerification ? (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <button
+                type="button"
+                onClick={() => void handleResend()}
+                disabled={isResending}
+                className="text-sm font-bold text-emerald-700 hover:underline disabled:text-slate-400"
+              >
+                {isResending ? "กำลังส่ง..." : "ส่งอีเมลยืนยันอีกครั้ง"}
+              </button>
+
+              {resendStatus ? (
+                <p className="mt-2 text-xs text-slate-600">{resendStatus}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           <button
             type="submit"
             disabled={isSubmitting}
@@ -135,6 +215,17 @@ export default function LoginPage() {
             {isSubmitting ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
           </button>
         </form>
+
+        <p className="mt-6 text-center text-sm text-slate-600">
+          ยังไม่มีบัญชี?{" "}
+          <a href="/signup" className="font-bold text-emerald-700 hover:underline">
+            สมัครสมาชิก
+          </a>
+        </p>
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white px-6 py-4">
+        <LegalFooterLinks />
       </div>
     </div>
   );

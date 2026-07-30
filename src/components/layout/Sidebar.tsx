@@ -54,11 +54,6 @@ const navigationItems = [
     shortLabel: "AI",
     href: "/knowledge-assistant",
   },
-  {
-    label: "Analytics",
-    shortLabel: "AN",
-    href: "/analytics",
-  },
 ];
 
 export default function Sidebar() {

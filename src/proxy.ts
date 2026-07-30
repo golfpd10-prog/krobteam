@@ -2,14 +2,25 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth-session";
+import { db } from "@/lib/db";
 
 // Paths reachable with no session at all.
-const PUBLIC_PATHS = new Set(["/login"]);
+const PUBLIC_PATHS = new Set([
+  "/login",
+  "/signup",
+  "/privacy",
+  "/terms",
+  "/data-deletion",
+  "/contact",
+]);
 
 function isPublicPath(pathname: string): boolean {
   return (
     PUBLIC_PATHS.has(pathname) ||
-    pathname.startsWith("/api/auth/")
+    pathname.startsWith("/api/auth/") ||
+    // Facebook/TikTok App Review must reach these with no session, and
+    // Facebook's own data-deletion callback calls in with no cookies at all.
+    pathname === "/api/facebook/data-deletion-callback"
   );
 }
 
@@ -52,6 +63,13 @@ function isSharedApiPath(pathname: string): boolean {
     return true;
   }
 
+  // Sub-paths only (list-all-tenants /api/knowledge-bases itself stays
+  // Admin-only) -- each route derives/checks tenant from the session, same
+  // pattern as the routes above.
+  if (pathname.startsWith("/api/knowledge-bases/")) {
+    return true;
+  }
+
   const segments = pathname.split("/").filter(Boolean);
 
   if (
@@ -69,6 +87,15 @@ function isSharedApiPath(pathname: string): boolean {
   }
 
   return false;
+}
+
+async function needsOnboarding(tenantId: number): Promise<boolean> {
+  const result = await db.query<{ onboarding_completed_at: string | null }>(
+    `SELECT onboarding_completed_at FROM tenants WHERE id = $1;`,
+    [tenantId],
+  );
+
+  return (result.rows[0]?.onboarding_completed_at ?? null) === null;
 }
 
 export default async function proxy(request: NextRequest) {
@@ -102,6 +129,19 @@ export default async function proxy(request: NextRequest) {
   // UI, useful for support -- the spec calls blocking Admin from /app/*
   // optional, unlike the reverse).
   if (isOwnerRealm(pathname)) {
+    // First-login onboarding wizard: only for actual page navigations (not
+    // API calls, which need to reach /api/app/onboarding/skip|complete to
+    // ever clear the flag) and only for a real tenant (Admin preview mode
+    // has tenantId === null, nothing to onboard).
+    if (
+      !isApiPath &&
+      pathname !== "/app/onboarding" &&
+      user.tenantId !== null &&
+      (await needsOnboarding(user.tenantId))
+    ) {
+      return NextResponse.redirect(new URL("/app/onboarding", request.url));
+    }
+
     return NextResponse.next();
   }
 

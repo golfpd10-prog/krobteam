@@ -6,7 +6,10 @@ import {
   type UserRole,
 } from "@/lib/auth-session";
 import { db } from "@/lib/db";
+import { createRateLimiter, getClientKey } from "@/lib/rate-limit";
 import { verifyPassword } from "@/lib/password";
+
+const loginRateLimiter = createRateLimiter(15 * 60 * 1000, 5);
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,9 +24,12 @@ type UserRow = {
   password_hash: string;
   role: UserRole;
   status: string;
+  email_verified: boolean;
 };
 
-function invalidCredentialsResponse() {
+function invalidCredentialsResponse(clientKey: string) {
+  loginRateLimiter.record(clientKey);
+
   return NextResponse.json(
     {
       error: "Invalid credentials",
@@ -34,6 +40,24 @@ function invalidCredentialsResponse() {
 }
 
 export async function POST(request: NextRequest) {
+  const clientKey = getClientKey(request);
+  const rateLimit = loginRateLimiter.check(clientKey);
+
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: "Too many attempts",
+        message: "พยายามเข้าสู่ระบบผิดหลายครั้งเกินไป กรุณาลองใหม่ภายหลัง",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateLimit.retryAfterSeconds ?? 0),
+        },
+      },
+    );
+  }
+
   let body: LoginRequestBody;
 
   try {
@@ -68,7 +92,7 @@ export async function POST(request: NextRequest) {
 
   const result = await db.query<UserRow>(
     `
-      SELECT id, password_hash, role, status
+      SELECT id, password_hash, role, status, email_verified
       FROM users
       WHERE email = $1
       LIMIT 1;
@@ -81,7 +105,7 @@ export async function POST(request: NextRequest) {
   // Same generic error whether the email doesn't exist or the password is
   // wrong -- don't let the response leak which one it was.
   if (!user || user.status !== "active") {
-    return invalidCredentialsResponse();
+    return invalidCredentialsResponse(clientKey);
   }
 
   const passwordValid = await verifyPassword(
@@ -90,8 +114,23 @@ export async function POST(request: NextRequest) {
   );
 
   if (!passwordValid) {
-    return invalidCredentialsResponse();
+    return invalidCredentialsResponse(clientKey);
   }
+
+  if (!user.email_verified) {
+    loginRateLimiter.record(clientKey);
+
+    return NextResponse.json(
+      {
+        error: "Email not verified",
+        message: "กรุณายืนยันอีเมลก่อนเข้าใช้งาน",
+        requiresVerification: true,
+      },
+      { status: 403 },
+    );
+  }
+
+  loginRateLimiter.clear(clientKey);
 
   const { token, expiresAt } = await createSession(
     Number(user.id),
@@ -107,10 +146,7 @@ export async function POST(request: NextRequest) {
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
-    // No `secure` flag -- this app is currently served over plain HTTP with
-    // no TLS/reverse proxy in front. Setting Secure here would make the
-    // browser silently refuse to ever send the cookie back, breaking login
-    // entirely. Revisit once HTTPS is in place in front of this app.
+    secure: true,
   });
 
   return response;

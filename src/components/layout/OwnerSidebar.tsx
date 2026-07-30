@@ -12,6 +12,7 @@ const navigationItems = [
   { label: "ลูกค้า", href: "/app/customers" },
   { label: "ข้อมูลบริษัท", href: "/app/company" },
   { label: "สินค้า", href: "/app/products" },
+  { label: "Knowledge Base", href: "/app/knowledge-bases" },
 ];
 
 export default function OwnerSidebar({

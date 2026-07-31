@@ -13,6 +13,7 @@ const navigationItems = [
   { label: "ข้อมูลบริษัท", href: "/app/company" },
   { label: "สินค้า", href: "/app/products" },
   { label: "Knowledge Base", href: "/app/knowledge-bases" },
+  { label: "Publishing", href: "/app/publishing" },
 ];
 
 export default function OwnerSidebar({

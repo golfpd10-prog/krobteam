@@ -27,6 +27,13 @@ services:
       # just created unverified and the verification email silently fails to
       # send; the Owner can trigger a resend once the key is configured).
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      # Publishing Department (Facebook) -- src/app/api/app/publishing/*.
+      # FACEBOOK_APP_ID pairs with the FACEBOOK_APP_SECRET above (same Meta
+      # App). TOKEN_ENCRYPTION_KEY encrypts Page access tokens at rest in
+      # social_accounts (src/lib/token-encryption.ts) -- unrelated to the
+      # Meta App, generate independently with: openssl rand -base64 32
+      FACEBOOK_APP_ID: "${FACEBOOK_APP_ID:-}"
+      TOKEN_ENCRYPTION_KEY: "${TOKEN_ENCRYPTION_KEY:-}"
     volumes:
       # Chat attachments (images/videos) live on disk outside the image so
       # they survive rebuilds/redeploys -- kept off the main DB-backed API

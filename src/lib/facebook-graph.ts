@@ -1,0 +1,238 @@
+// Thin fetch() wrapper over the Meta Graph API -- no SDK dependency
+// (facebook-nodejs-business-sdk etc. are unnecessary for the handful of
+// endpoints the Publishing Department MVP needs: OAuth token exchange,
+// listing owned Pages, and posting a photo/video to one Page).
+const GRAPH_API_VERSION = "v21.0";
+const GRAPH_API_BASE = `https://graph.facebook.com/${GRAPH_API_VERSION}`;
+
+export class FacebookGraphError extends Error {
+  graphResponse?: unknown;
+
+  constructor(message: string, graphResponse?: unknown) {
+    super(message);
+    this.name = "FacebookGraphError";
+    this.graphResponse = graphResponse;
+  }
+}
+
+function requireAppCredentials(): {
+  appId: string;
+  appSecret: string;
+} {
+  const appId = process.env.FACEBOOK_APP_ID?.trim();
+  const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
+
+  if (!appId || !appSecret) {
+    throw new FacebookGraphError(
+      "FACEBOOK_APP_ID/FACEBOOK_APP_SECRET is not configured",
+    );
+  }
+
+  return { appId, appSecret };
+}
+
+export function buildFacebookOAuthDialogUrl(args: {
+  redirectUri: string;
+  state: string;
+}): string {
+  const { appId } = requireAppCredentials();
+
+  const params = new URLSearchParams({
+    client_id: appId,
+    redirect_uri: args.redirectUri,
+    state: args.state,
+    response_type: "code",
+    // Minimum scope set to list Pages and publish to them. Nothing else
+    // requested -- no ads, no messaging, no insights.
+    scope:
+      "pages_show_list,pages_manage_posts,pages_read_engagement",
+  });
+
+  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?${params.toString()}`;
+}
+
+async function graphGet<T>(
+  path: string,
+  params: Record<string, string>,
+): Promise<T> {
+  const url = new URL(`${GRAPH_API_BASE}${path}`);
+
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+
+  const response = await fetch(url.toString());
+  const body = (await response.json()) as {
+    error?: { message?: string };
+  };
+
+  if (!response.ok) {
+    throw new FacebookGraphError(
+      typeof body?.error?.message === "string"
+        ? body.error.message
+        : `Graph API request failed (${response.status})`,
+      body,
+    );
+  }
+
+  return body as T;
+}
+
+export async function exchangeCodeForUserToken(args: {
+  code: string;
+  redirectUri: string;
+}): Promise<{ accessToken: string }> {
+  const { appId, appSecret } = requireAppCredentials();
+
+  const result = await graphGet<{ access_token: string }>(
+    "/oauth/access_token",
+    {
+      client_id: appId,
+      client_secret: appSecret,
+      redirect_uri: args.redirectUri,
+      code: args.code,
+    },
+  );
+
+  return { accessToken: result.access_token };
+}
+
+export async function exchangeForLongLivedUserToken(
+  shortLivedToken: string,
+): Promise<{ accessToken: string }> {
+  const { appId, appSecret } = requireAppCredentials();
+
+  const result = await graphGet<{ access_token: string }>(
+    "/oauth/access_token",
+    {
+      grant_type: "fb_exchange_token",
+      client_id: appId,
+      client_secret: appSecret,
+      fb_exchange_token: shortLivedToken,
+    },
+  );
+
+  return { accessToken: result.access_token };
+}
+
+export type FacebookPage = {
+  id: string;
+  name: string;
+  accessToken: string;
+};
+
+export async function fetchOwnedPages(
+  userAccessToken: string,
+): Promise<FacebookPage[]> {
+  // Page access tokens returned here inherit the long-lived-ness of the
+  // user token used to fetch them -- exchangeForLongLivedUserToken must
+  // run first, or these expire in ~1-2h like the short-lived user token.
+  const result = await graphGet<{
+    data: {
+      id: string;
+      name: string;
+      access_token: string;
+    }[];
+  }>("/me/accounts", { access_token: userAccessToken });
+
+  return result.data.map((page) => ({
+    id: page.id,
+    name: page.name,
+    accessToken: page.access_token,
+  }));
+}
+
+async function graphPostMultipart(args: {
+  path: string;
+  pageAccessToken: string;
+  fileBuffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  sourceFieldName: string;
+  captionFieldName: string;
+  caption: string;
+}): Promise<{ id: string }> {
+  const form = new FormData();
+  form.set("access_token", args.pageAccessToken);
+
+  if (args.caption) {
+    form.set(args.captionFieldName, args.caption);
+  }
+
+  const blob = new Blob(
+    [new Uint8Array(args.fileBuffer)],
+    { type: args.mimeType },
+  );
+
+  form.set(args.sourceFieldName, blob, args.fileName);
+
+  const response = await fetch(
+    `${GRAPH_API_BASE}${args.path}`,
+    { method: "POST", body: form },
+  );
+
+  const body = (await response.json()) as {
+    error?: { message?: string };
+    id?: string;
+  };
+
+  if (!response.ok) {
+    throw new FacebookGraphError(
+      typeof body?.error?.message === "string"
+        ? body.error.message
+        : `Graph API publish failed (${response.status})`,
+      body,
+    );
+  }
+
+  if (typeof body.id !== "string") {
+    throw new FacebookGraphError(
+      "Graph API publish response missing post id",
+      body,
+    );
+  }
+
+  return { id: body.id };
+}
+
+export async function postPhotoToPage(args: {
+  pageId: string;
+  pageAccessToken: string;
+  fileBuffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  caption: string;
+}): Promise<{ id: string }> {
+  return graphPostMultipart({
+    path: `/${args.pageId}/photos`,
+    pageAccessToken: args.pageAccessToken,
+    fileBuffer: args.fileBuffer,
+    fileName: args.fileName,
+    mimeType: args.mimeType,
+    sourceFieldName: "source",
+    captionFieldName: "caption",
+    caption: args.caption,
+  });
+}
+
+export async function postVideoToPage(args: {
+  pageId: string;
+  pageAccessToken: string;
+  fileBuffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  caption: string;
+}): Promise<{ id: string }> {
+  // /{page-id}/videos uses "description", not "caption" -- the one field
+  // name that differs from the photos endpoint.
+  return graphPostMultipart({
+    path: `/${args.pageId}/videos`,
+    pageAccessToken: args.pageAccessToken,
+    fileBuffer: args.fileBuffer,
+    fileName: args.fileName,
+    mimeType: args.mimeType,
+    sourceFieldName: "source",
+    captionFieldName: "description",
+    caption: args.caption,
+  });
+}

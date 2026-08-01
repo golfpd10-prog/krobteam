@@ -34,6 +34,12 @@ services:
       # Meta App, generate independently with: openssl rand -base64 32
       FACEBOOK_APP_ID: "${FACEBOOK_APP_ID:-}"
       TOKEN_ENCRYPTION_KEY: "${TOKEN_ENCRYPTION_KEY:-}"
+      # External base URL this app is reached at -- see src/lib/app-url.ts.
+      # Without this, getAppUrl() falls back to reconstructing from
+      # request headers, which is fine most of the time but not
+      # guaranteed to match what's registered as the OAuth redirect_uri
+      # in the Meta App Dashboard.
+      APP_URL: "${APP_URL:-}"
     volumes:
       # Chat attachments (images/videos) live on disk outside the image so
       # they survive rebuilds/redeploys -- kept off the main DB-backed API

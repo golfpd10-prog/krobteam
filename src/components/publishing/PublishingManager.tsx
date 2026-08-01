@@ -1,10 +1,11 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import {
-  Suspense,
+  useEffect,
+  useMemo,
   useRef,
   useState,
+  type DragEvent,
   type FormEvent,
 } from "react";
 
@@ -20,45 +21,86 @@ type PostResult = {
   mediaUrl: string;
 };
 
-const FB_ERROR_MESSAGES: Record<string, string> = {
-  invalid_state:
-    "เซสชันเชื่อมต่อหมดอายุหรือไม่ถูกต้อง กรุณาลองเชื่อมต่อใหม่",
-  no_pages:
-    "ไม่พบ Facebook Page ที่บัญชีนี้เป็นแอดมินอยู่",
-};
+const ACCEPTED_FILE_TYPES =
+  "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm";
 
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("th-TH", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  const kb = bytes / 1024;
+
+  if (kb < 1024) {
+    return `${kb.toFixed(1)} KB`;
+  }
+
+  return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-export default function PublishingManager(props: {
-  initialAccounts: SocialAccountSummary[];
-}) {
+function CloudUploadIcon() {
   return (
-    <Suspense fallback={null}>
-      <PublishingManagerInner {...props} />
-    </Suspense>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      className="h-8 w-8 text-owner-ink-2"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M7 16a4 4 0 0 1-1-7.874A5 5 0 0 1 15.9 6.1 4.5 4.5 0 0 1 17.5 15"
+      />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 12v8m0-8-3 3m3-3 3 3"
+      />
+    </svg>
   );
 }
 
-function PublishingManagerInner({
+function VideoIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      className="h-8 w-8 text-owner-ink-2"
+    >
+      <rect
+        x="2.5"
+        y="6"
+        width="13"
+        height="12"
+        rx="2"
+      />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="m21.5 8-6 4 6 4V8Z"
+      />
+    </svg>
+  );
+}
+
+export default function PublishingManager({
   initialAccounts,
 }: {
   initialAccounts: SocialAccountSummary[];
 }) {
-  const searchParams = useSearchParams();
-  const fbConnected = searchParams.get("fb_connected");
-  const fbError = searchParams.get("fb_error");
-
   const [accounts] = useState(initialAccounts);
   const [selectedAccountId, setSelectedAccountId] =
     useState<number | null>(
       initialAccounts[0]?.id ?? null,
     );
   const [caption, setCaption] = useState("");
+  const [selectedFile, setSelectedFile] =
+    useState<File | null>(null);
+  const [isDraggingOver, setIsDraggingOver] =
+    useState(false);
   const [error, setError] = useState<string | null>(
     null,
   );
@@ -67,6 +109,60 @@ function PublishingManagerInner({
     useState<PostResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Derived during render (not effect+setState) so creating the object
+  // URL can't trigger an extra render cycle -- only the cleanup (revoking
+  // the previous URL) needs an effect, and that never calls setState.
+  const previewUrl = useMemo(() => {
+    if (
+      !selectedFile ||
+      !selectedFile.type.startsWith("image/")
+    ) {
+      return null;
+    }
+
+    return URL.createObjectURL(selectedFile);
+  }, [selectedFile]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  function pickFile() {
+    fileInputRef.current?.click();
+  }
+
+  function clearFile() {
+    setSelectedFile(null);
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  function handleFileInputChange(
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0] ?? null;
+    setSelectedFile(file);
+  }
+
+  function handleDrop(
+    event: DragEvent<HTMLDivElement>,
+  ) {
+    event.preventDefault();
+    setIsDraggingOver(false);
+
+    const file = event.dataTransfer.files?.[0];
+
+    if (file) {
+      setSelectedFile(file);
+    }
+  }
+
   async function handlePost(
     event: FormEvent<HTMLFormElement>,
   ) {
@@ -74,9 +170,7 @@ function PublishingManagerInner({
     setError(null);
     setLastResult(null);
 
-    const file = fileInputRef.current?.files?.[0];
-
-    if (!file) {
+    if (!selectedFile) {
       setError("กรุณาเลือกไฟล์รูปหรือวิดีโอ");
       return;
     }
@@ -90,7 +184,7 @@ function PublishingManagerInner({
 
     try {
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", selectedFile);
       formData.append("caption", caption);
       formData.append(
         "socialAccountId",
@@ -123,10 +217,7 @@ function PublishingManagerInner({
         mediaUrl: body.mediaUrl,
       });
       setCaption("");
-
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
+      clearFile();
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -139,150 +230,156 @@ function PublishingManagerInner({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-[15px] font-bold text-owner-ink">
-              Publishing -- Facebook
-            </div>
-            <div className="text-[12.5px] text-owner-ink-2">
-              เชื่อมต่อ Facebook Page แล้วโพสต์รูป/วิดีโอได้ตรงจากหน้านี้
-            </div>
-          </div>
-
-          <a
-            href="/api/app/publishing/facebook/connect"
-            className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
-          >
-            {accounts.length > 0
-              ? "เชื่อมต่อ Page เพิ่ม"
-              : "เชื่อมต่อ Facebook Page"}
-          </a>
-        </div>
-
-        {fbConnected ? (
-          <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-800">
-            เชื่อมต่อสำเร็จ {fbConnected} Page
-          </p>
-        ) : null}
-
-        {fbError ? (
-          <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
-            {FB_ERROR_MESSAGES[fbError] ?? fbError}
-          </p>
-        ) : null}
+    <form
+      onSubmit={handlePost}
+      className="space-y-3 rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5"
+    >
+      <div className="text-[14px] font-bold text-owner-ink">
+        โพสต์ไปที่ Facebook
       </div>
 
-      {accounts.length === 0 ? (
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5 text-[13px] text-owner-ink-2">
-          ยังไม่ได้เชื่อมต่อ Facebook Page กดปุ่ม
-          &quot;เชื่อมต่อ Facebook Page&quot; ด้านบนเพื่อเริ่ม
-        </div>
-      ) : (
-        <form
-          onSubmit={handlePost}
-          className="space-y-3 rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5"
+      <div>
+        <label className="text-[12.5px] font-semibold text-owner-ink-2">
+          Page
+        </label>
+        <select
+          value={selectedAccountId ?? ""}
+          onChange={(event) =>
+            setSelectedAccountId(
+              Number(event.target.value),
+            )
+          }
+          disabled={isPosting}
+          className="mt-1 min-h-10 w-full rounded-lg border border-owner-border px-3 text-[13.5px] outline-none focus:border-owner-brand"
         >
-          <div className="text-[14px] font-bold text-owner-ink">
-            โพสต์ไปที่ Facebook
-          </div>
+          {accounts.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.pageName}
+            </option>
+          ))}
+        </select>
+      </div>
 
-          <div>
-            <label className="text-[12.5px] font-semibold text-owner-ink-2">
-              Page
-            </label>
-            <select
-              value={selectedAccountId ?? ""}
-              onChange={(event) =>
-                setSelectedAccountId(
-                  Number(event.target.value),
-                )
-              }
-              disabled={isPosting}
-              className="mt-1 min-h-10 w-full rounded-lg border border-owner-border px-3 text-[13.5px] outline-none focus:border-owner-brand"
-            >
-              {accounts.map((account) => (
-                <option
-                  key={account.id}
-                  value={account.id}
-                >
-                  {account.pageName}
-                </option>
-              ))}
-            </select>
-          </div>
+      <div>
+        <label className="text-[12.5px] font-semibold text-owner-ink-2">
+          รูปหรือวิดีโอ
+        </label>
 
-          <div>
-            <label className="text-[12.5px] font-semibold text-owner-ink-2">
-              รูปหรือวิดีโอ
-            </label>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm"
-              disabled={isPosting}
-              className="mt-1 w-full text-[13px]"
-            />
-          </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED_FILE_TYPES}
+          disabled={isPosting}
+          onChange={handleFileInputChange}
+          className="hidden"
+        />
 
-          <div>
-            <label className="text-[12.5px] font-semibold text-owner-ink-2">
-              ข้อความประกอบโพสต์
-            </label>
-            <textarea
-              rows={4}
-              value={caption}
-              onChange={(event) =>
-                setCaption(event.target.value)
-              }
-              disabled={isPosting}
-              className="mt-1 w-full rounded-lg border border-owner-border px-3 py-2 text-[13.5px] outline-none focus:border-owner-brand"
-            />
-          </div>
+        {selectedFile ? (
+          <div className="mt-1 flex items-center gap-3 rounded-[14px] border border-owner-border px-4 py-3">
+            {previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={previewUrl}
+                alt={selectedFile.name}
+                className="h-16 w-16 shrink-0 rounded-lg object-cover"
+              />
+            ) : (
+              <VideoIcon />
+            )}
 
-          {error ? (
-            <p className="text-[13px] font-semibold text-red-700">
-              {error}
-            </p>
-          ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-semibold text-owner-ink">
+                {selectedFile.name}
+              </div>
+              <div className="text-[12px] text-owner-ink-2">
+                {formatFileSize(selectedFile.size)}
+              </div>
+            </div>
 
-          {lastResult ? (
-            <p className="text-[13px] font-semibold text-emerald-700">
-              โพสต์สำเร็จ Facebook Post ID:{" "}
-              {lastResult.facebookPostId}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={isPosting}
-            className="rounded-lg bg-owner-brand px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
-          >
-            {isPosting ? "กำลังโพสต์..." : "โพสต์"}
-          </button>
-        </form>
-      )}
-
-      {accounts.length > 0 ? (
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-          <div className="text-[13px] font-bold text-owner-ink">
-            Page ที่เชื่อมต่อไว้
-          </div>
-
-          <ul className="mt-2 space-y-1.5">
-            {accounts.map((account) => (
-              <li
-                key={account.id}
-                className="text-[12.5px] text-owner-ink-2"
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                onClick={pickFile}
+                disabled={isPosting}
+                className="rounded-lg border border-owner-border px-2.5 py-1.5 text-[12px] font-semibold text-owner-ink hover:bg-owner-plane"
               >
-                {account.pageName} -- เชื่อมต่อเมื่อ{" "}
-                {formatDate(account.connectedAt)}
-              </li>
-            ))}
-          </ul>
-        </div>
+                เปลี่ยนไฟล์
+              </button>
+              <button
+                type="button"
+                onClick={clearFile}
+                disabled={isPosting}
+                className="rounded-lg border border-owner-border px-2.5 py-1.5 text-[12px] font-semibold text-red-700 hover:bg-red-50"
+              >
+                ลบ
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            onClick={pickFile}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setIsDraggingOver(true);
+            }}
+            onDragLeave={(event) => {
+              event.preventDefault();
+              setIsDraggingOver(false);
+            }}
+            onDrop={handleDrop}
+            className={`mt-1 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-[14px] border-2 border-dashed px-4 py-8 text-center transition-colors ${
+              isDraggingOver
+                ? "border-owner-brand bg-owner-brand/5"
+                : "border-owner-border hover:border-owner-brand"
+            }`}
+          >
+            <CloudUploadIcon />
+            <p className="text-[13px] font-semibold text-owner-ink">
+              ลากไฟล์มาวาง หรือคลิกเพื่อเลือก
+            </p>
+            <p className="text-[11.5px] text-owner-ink-2">
+              รองรับรูป (jpg/png/gif/webp) และวิดีโอ
+              (mp4/mov/webm)
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <label className="text-[12.5px] font-semibold text-owner-ink-2">
+          ข้อความประกอบโพสต์
+        </label>
+        <textarea
+          rows={4}
+          value={caption}
+          onChange={(event) =>
+            setCaption(event.target.value)
+          }
+          disabled={isPosting}
+          className="mt-1 w-full rounded-lg border border-owner-border px-3 py-2 text-[13.5px] outline-none focus:border-owner-brand"
+        />
+      </div>
+
+      {error ? (
+        <p className="text-[13px] font-semibold text-red-700">
+          {error}
+        </p>
       ) : null}
-    </div>
+
+      {lastResult ? (
+        <p className="text-[13px] font-semibold text-emerald-700">
+          โพสต์สำเร็จ Facebook Post ID:{" "}
+          {lastResult.facebookPostId}
+        </p>
+      ) : null}
+
+      <button
+        type="submit"
+        disabled={isPosting}
+        className="rounded-lg bg-owner-brand px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+      >
+        {isPosting ? "กำลังโพสต์..." : "โพสต์"}
+      </button>
+    </form>
   );
 }

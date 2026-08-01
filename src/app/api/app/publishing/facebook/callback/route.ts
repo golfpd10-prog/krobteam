@@ -24,7 +24,10 @@ function redirectToPublishing(
   query: string,
 ): NextResponse {
   return NextResponse.redirect(
-    new URL(`/app/publishing?${query}`, request.url),
+    new URL(
+      `/app/publishing?${query}`,
+      getAppUrl(request),
+    ),
   );
 }
 

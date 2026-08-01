@@ -1,5 +1,6 @@
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import ConnectionsManager from "@/components/publishing/ConnectionsManager";
+import PublishingStatusBanner from "@/components/publishing/PublishingStatusBanner";
 import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { getPageEngagementStats } from "@/lib/publishing-engagement";
@@ -51,6 +52,7 @@ export default async function PublishingConnectPage() {
 
   return (
     <div className="px-7 py-6">
+      <PublishingStatusBanner />
       <ConnectionsManager initialAccounts={accounts} />
     </div>
   );

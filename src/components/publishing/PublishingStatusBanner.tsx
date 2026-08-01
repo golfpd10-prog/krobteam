@@ -8,6 +8,8 @@ const FB_ERROR_MESSAGES: Record<string, string> = {
     "เซสชันเชื่อมต่อหมดอายุหรือไม่ถูกต้อง กรุณาลองเชื่อมต่อใหม่",
   no_pages:
     "ไม่พบ Facebook Page ที่บัญชีนี้เป็นแอดมินอยู่",
+  selection_expired:
+    "หมดเวลาเลือก Page กรุณาเชื่อมต่อใหม่อีกครั้ง",
 };
 
 export default function PublishingStatusBanner() {

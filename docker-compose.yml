@@ -40,6 +40,13 @@ services:
       # guaranteed to match what's registered as the OAuth redirect_uri
       # in the Meta App Dashboard.
       APP_URL: "${APP_URL:-}"
+      # Shared secret for /api/system/publishing/check-token-expiry -- the
+      # daily Page-token expiry sweep (see scripts/check-token-expiry-cron.sh
+      # and its crontab entry). This route runs across all tenants at once,
+      # so it can't use the normal Owner-session/tenant-scope pattern; a
+      # request without this exact header is rejected. Generate with:
+      # openssl rand -base64 32
+      CRON_SECRET: "${CRON_SECRET:-}"
     volumes:
       # Chat attachments (images/videos) live on disk outside the image so
       # they survive rebuilds/redeploys -- kept off the main DB-backed API

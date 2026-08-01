@@ -20,7 +20,12 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/api/auth/") ||
     // Facebook/TikTok App Review must reach these with no session, and
     // Facebook's own data-deletion callback calls in with no cookies at all.
-    pathname === "/api/facebook/data-deletion-callback"
+    pathname === "/api/facebook/data-deletion-callback" ||
+    // Cross-tenant system route (see src/lib/publishing-cron-auth.ts),
+    // called by a host crontab entry, not a browser -- no Owner session
+    // exists to check. Auths itself via a CRON_SECRET header instead.
+    pathname ===
+      "/api/system/publishing/check-token-expiry"
   );
 }
 

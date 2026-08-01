@@ -41,6 +41,8 @@ type SocialAccountRow = {
   page_name: string;
   access_token_ciphertext: string;
   access_token_iv: string;
+  status: "active" | "expiring_soon" | "inactive";
+  expires_at: string | null;
 };
 
 export async function POST(request: NextRequest) {
@@ -68,7 +70,8 @@ export async function POST(request: NextRequest) {
         `
           SELECT
             id, tenant_id, page_id, page_name,
-            access_token_ciphertext, access_token_iv
+            access_token_ciphertext, access_token_iv,
+            status, expires_at
           FROM social_accounts
           WHERE id = $1;
         `,
@@ -99,6 +102,25 @@ export async function POST(request: NextRequest) {
       }
 
       throw scopeError;
+    }
+
+    // Checked live, not just trusting the stored status flag -- the daily
+    // sweep (check-token-expiry) runs once a day, so a token that expired
+    // in the last 24h might still say 'active' here. Blocking before
+    // touching the token at all (never even decrypts it) means an expired
+    // credential is never handed to postPhotoToPage/postVideoToPage.
+    const isPastExpiry =
+      account.expires_at !== null &&
+      new Date(account.expires_at).getTime() <=
+        Date.now();
+
+    if (account.status === "inactive" || isPastExpiry) {
+      return NextResponse.json(
+        {
+          error: `Page "${account.page_name}" หมดอายุการเชื่อมต่อแล้ว กรุณาเชื่อมต่อใหม่ก่อนโพสต์`,
+        },
+        { status: 409 },
+      );
     }
 
     const user = await getCurrentUser();

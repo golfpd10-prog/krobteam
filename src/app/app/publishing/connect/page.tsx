@@ -12,6 +12,8 @@ type SocialAccountRow = {
   page_id: string;
   page_name: string;
   connected_at: string;
+  expires_at: string | null;
+  status: "active" | "expiring_soon" | "inactive";
 };
 
 export default async function PublishingConnectPage() {
@@ -23,7 +25,7 @@ export default async function PublishingConnectPage() {
 
   const accountsResult = await db.query<SocialAccountRow>(
     `
-      SELECT id, page_id, page_name, connected_at
+      SELECT id, page_id, page_name, connected_at, expires_at, status
       FROM social_accounts
       WHERE tenant_id = $1 AND platform = 'facebook'
       ORDER BY connected_at DESC;
@@ -42,6 +44,8 @@ export default async function PublishingConnectPage() {
         pageId: row.page_id,
         pageName: row.page_name,
         connectedAt: row.connected_at,
+        expiresAt: row.expires_at,
+        status: row.status,
         followerCount:
           stats?.followersCount ??
           stats?.fanCount ??

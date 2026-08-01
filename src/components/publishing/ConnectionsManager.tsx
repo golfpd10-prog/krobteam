@@ -8,6 +8,8 @@ export type SocialAccountSummary = {
   pageId: string;
   pageName: string;
   connectedAt: string;
+  expiresAt: string | null;
+  status: "active" | "expiring_soon" | "inactive";
   followerCount: number | null;
 };
 
@@ -20,6 +22,30 @@ function formatDate(value: string): string {
 
 function formatFollowerCount(value: number): string {
   return `${value.toLocaleString("th-TH")} ผู้ติดตาม`;
+}
+
+function StatusBadge({
+  status,
+}: {
+  status: SocialAccountSummary["status"];
+}) {
+  if (status === "inactive") {
+    return (
+      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+        หมดอายุแล้ว
+      </span>
+    );
+  }
+
+  if (status === "expiring_soon") {
+    return (
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+        ใกล้หมดอายุ
+      </span>
+    );
+  }
+
+  return null;
 }
 
 export default function ConnectionsManager({
@@ -123,8 +149,11 @@ export default function ConnectionsManager({
                 className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div>
-                  <div className="text-[13.5px] font-semibold text-owner-ink">
-                    {account.pageName}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-semibold text-owner-ink">
+                      {account.pageName}
+                    </span>
+                    <StatusBadge status={account.status} />
                   </div>
                   <div className="text-[12px] text-owner-ink-2">
                     เชื่อมต่อเมื่อ{" "}
@@ -141,18 +170,29 @@ export default function ConnectionsManager({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleDisconnect(account)
-                  }
-                  disabled={deletingId === account.id}
-                  className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                >
-                  {deletingId === account.id
-                    ? "กำลังยกเลิก..."
-                    : "ยกเลิกการเชื่อมต่อ"}
-                </button>
+                <div className="flex shrink-0 gap-2">
+                  {account.status !== "active" ? (
+                    <a
+                      href="/api/app/publishing/facebook/connect"
+                      className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
+                    >
+                      เชื่อมต่อใหม่
+                    </a>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleDisconnect(account)
+                    }
+                    disabled={deletingId === account.id}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {deletingId === account.id
+                      ? "กำลังยกเลิก..."
+                      : "ยกเลิกการเชื่อมต่อ"}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

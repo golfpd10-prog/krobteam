@@ -144,6 +144,53 @@ export async function fetchOwnedPages(
   }));
 }
 
+export type TokenDebugInfo = {
+  expiresAt: Date | null;
+  isValid: boolean;
+};
+
+/**
+ * Calls Graph API's /debug_token to find out when a token actually
+ * expires, per Facebook's own bookkeeping -- used at connect-confirm time
+ * (facebook/select/route.ts) to set social_accounts.expires_at. Page
+ * tokens derived from a long-lived user token are the common case where
+ * Facebook reports expires_at: 0 ("does not expire" from Facebook's side)
+ * -- the caller is expected to apply our own 365-day retention policy in
+ * that case, this function only reports what Facebook actually said.
+ *
+ * Uses the App Access Token (`{app-id}|{app-secret}`, a well-documented
+ * Graph API literal format -- not a separate token that needs fetching)
+ * to inspect the Page token, since a Page token cannot reliably inspect
+ * itself.
+ */
+export async function debugToken(
+  inputToken: string,
+): Promise<TokenDebugInfo> {
+  const { appId, appSecret } = requireAppCredentials();
+  const appAccessToken = `${appId}|${appSecret}`;
+
+  const result = await graphGet<{
+    data: {
+      expires_at?: number;
+      is_valid?: boolean;
+    };
+  }>("/debug_token", {
+    input_token: inputToken,
+    access_token: appAccessToken,
+  });
+
+  const expiresAtUnix = result.data.expires_at;
+
+  return {
+    expiresAt:
+      typeof expiresAtUnix === "number" &&
+      expiresAtUnix > 0
+        ? new Date(expiresAtUnix * 1000)
+        : null,
+    isValid: result.data.is_valid ?? true,
+  };
+}
+
 export type PageEngagementStats = {
   fanCount: number | null;
   followersCount: number | null;

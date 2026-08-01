@@ -44,8 +44,7 @@ export function buildFacebookOAuthDialogUrl(args: {
     response_type: "code",
     // Minimum scope set to list Pages and publish to them. Nothing else
     // requested -- no ads, no messaging, no insights.
-    scope:
-      "pages_show_list,pages_manage_posts,pages_read_engagement",
+    scope: "pages_show_list,pages_manage_posts",
   });
 
   return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?${params.toString()}`;

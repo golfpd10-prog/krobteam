@@ -42,9 +42,12 @@ export function buildFacebookOAuthDialogUrl(args: {
     redirect_uri: args.redirectUri,
     state: args.state,
     response_type: "code",
-    // Minimum scope set to list Pages and publish to them. Nothing else
-    // requested -- no ads, no messaging, no insights.
-    scope: "pages_show_list,pages_manage_posts",
+    // pages_read_engagement is used by fetchPageEngagementStats() below
+    // (follower count shown on /app/publishing/connect) -- do not request
+    // it unless something actually calls that. Nothing else requested --
+    // no ads, no messaging, no insights beyond follower count.
+    scope:
+      "pages_show_list,pages_manage_posts,pages_read_engagement",
   });
 
   return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?${params.toString()}`;
@@ -139,6 +142,41 @@ export async function fetchOwnedPages(
     name: page.name,
     accessToken: page.access_token,
   }));
+}
+
+export type PageEngagementStats = {
+  fanCount: number | null;
+  followersCount: number | null;
+};
+
+/**
+ * fan_count is Meta's legacy "likes" metric and is being phased out for
+ * newer Pages (often absent from the response); followers_count is the
+ * current replacement. Fetch both and let the caller prefer whichever is
+ * present -- this is the one endpoint that needs pages_read_engagement.
+ */
+export async function fetchPageEngagementStats(
+  pageId: string,
+  pageAccessToken: string,
+): Promise<PageEngagementStats> {
+  const result = await graphGet<{
+    fan_count?: number;
+    followers_count?: number;
+  }>(`/${pageId}`, {
+    fields: "fan_count,followers_count",
+    access_token: pageAccessToken,
+  });
+
+  return {
+    fanCount:
+      typeof result.fan_count === "number"
+        ? result.fan_count
+        : null,
+    followersCount:
+      typeof result.followers_count === "number"
+        ? result.followers_count
+        : null,
+  };
 }
 
 async function graphPostMultipart(args: {

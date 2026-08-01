@@ -8,6 +8,7 @@ export type SocialAccountSummary = {
   pageId: string;
   pageName: string;
   connectedAt: string;
+  followerCount: number | null;
 };
 
 function formatDate(value: string): string {
@@ -15,6 +16,10 @@ function formatDate(value: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function formatFollowerCount(value: number): string {
+  return `${value.toLocaleString("th-TH")} ผู้ติดตาม`;
 }
 
 export default function ConnectionsManager({
@@ -124,6 +129,15 @@ export default function ConnectionsManager({
                   <div className="text-[12px] text-owner-ink-2">
                     เชื่อมต่อเมื่อ{" "}
                     {formatDate(account.connectedAt)}
+                    {account.followerCount !== null ? (
+                      <>
+                        {" "}
+                        ·{" "}
+                        {formatFollowerCount(
+                          account.followerCount,
+                        )}
+                      </>
+                    ) : null}
                   </div>
                 </div>
 

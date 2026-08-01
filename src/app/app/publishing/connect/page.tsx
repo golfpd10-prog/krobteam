@@ -2,6 +2,7 @@ import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import ConnectionsManager from "@/components/publishing/ConnectionsManager";
 import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
+import { getPageEngagementStats } from "@/lib/publishing-engagement";
 
 export const dynamic = "force-dynamic";
 
@@ -29,18 +30,28 @@ export default async function PublishingConnectPage() {
     [user.tenantId],
   );
 
+  const accounts = await Promise.all(
+    accountsResult.rows.map(async (row) => {
+      const stats = await getPageEngagementStats(
+        Number(row.id),
+      );
+
+      return {
+        id: Number(row.id),
+        pageId: row.page_id,
+        pageName: row.page_name,
+        connectedAt: row.connected_at,
+        followerCount:
+          stats?.followersCount ??
+          stats?.fanCount ??
+          null,
+      };
+    }),
+  );
+
   return (
     <div className="px-7 py-6">
-      <ConnectionsManager
-        initialAccounts={accountsResult.rows.map(
-          (row) => ({
-            id: Number(row.id),
-            pageId: row.page_id,
-            pageName: row.page_name,
-            connectedAt: row.connected_at,
-          }),
-        )}
-      />
+      <ConnectionsManager initialAccounts={accounts} />
     </div>
   );
 }

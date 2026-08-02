@@ -81,7 +81,7 @@ export type MarketingWorkflowContent = {
  * content. Keeps only what DownloadContentButton actually shows: title,
  * hook, caption, callToAction, format, sequence for content items; title,
  * visualConcept, aspectRatio, mood, imageUrl for image assets; title, videoConcept,
- * aspectRatio, durationSeconds for video assets.
+ * aspectRatio, durationSeconds, videoUrl for video assets.
  */
 export function redactMarketingWorkflowContentForOwner(
   content: MarketingWorkflowContent,
@@ -161,6 +161,7 @@ export function redactMarketingWorkflowContentForOwner(
               videoConcept: asset.videoConcept,
               aspectRatio: asset.aspectRatio,
               durationSeconds: asset.durationSeconds,
+              videoUrl: asset.videoUrl,
               objective: "",
               format: "",
               openingHook: "",

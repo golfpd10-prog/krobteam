@@ -183,7 +183,30 @@
       "Bash(shred -u /tmp/claude-0/-opt-goblin-web-admin-frontend/cd079fa3-f743-4e6c-90bf-61736dd7339a/scratchpad/.newpass_tmp)",
       "Bash(shred -u /tmp/claude-0/-opt-goblin-web-admin-frontend/cd079fa3-f743-4e6c-90bf-61736dd7339a/scratchpad/.newkey_tmp)",
       "Bash(mkdir -p \"/opt/goblin-web-admin-frontend/src/app/api/app/publishing/accounts/[id]\")",
-      "Bash(mkdir -p \"/opt/goblin-web-admin-frontend/src/app/app/publishing/connect\")"
+      "Bash(mkdir -p \"/opt/goblin-web-admin-frontend/src/app/app/publishing/connect\")",
+      "Bash(shred -u /tmp/claude-0/-opt-goblin-web-admin-frontend/cd079fa3-f743-4e6c-90bf-61736dd7339a/scratchpad/.hash_tmp)",
+      "Bash(rm -f /tmp/login_test.json /tmp/login_cookies.txt)",
+      "Bash(chmod +x /opt/goblin-web-admin-frontend/scripts/check-token-expiry-cron.sh)",
+      "Bash(/opt/goblin-web-admin-frontend/scripts/check-token-expiry-cron.sh)",
+      "Bash(cp src/lib/facebook-graph.ts __TRACKED_VAR__/facebook-graph.ts.full)",
+      "Bash(cp src/app/api/app/publishing/facebook/select/route.ts __TRACKED_VAR__/select-route.ts.full)",
+      "Bash(cp src/app/app/publishing/connect/page.tsx __TRACKED_VAR__/connect-page.tsx.full)",
+      "Bash(cp src/components/publishing/ConnectionsManager.tsx __TRACKED_VAR__/ConnectionsManager.tsx.full)",
+      "Bash(echo \"exit: $?\")",
+      "Bash(echo \"grep exit code: $?\")",
+      "Bash(echo \"grep exit: $?\")",
+      "Bash(git checkout *)",
+      "Bash(echo \"\\(exit: $?\\)\")",
+      "WebSearch",
+      "WebFetch(domain:lumalabs.ai)",
+      "WebFetch(domain:docs.lumalabs.ai)",
+      "WebFetch(domain:pika.art)",
+      "WebFetch(domain:docs.dev.runwayml.com)",
+      "WebFetch(domain:ai.google.dev)",
+      "WebFetch(domain:docs.kie.ai)",
+      "WebFetch(domain:platform.lumalabs.ai)",
+      "WebFetch(domain:fal.ai)",
+      "WebFetch(domain:docs.agents.lumalabs.ai)"
     ]
   }
 }

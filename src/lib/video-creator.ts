@@ -67,6 +67,13 @@ export type VideoAssetPlan = {
   videoPrompt: string;
   negativePrompt: string;
   qualityChecklist: string[];
+  // The real generated file's /media/... URL, null until a real video-
+  // generation step exists (see AGENTS.md KrobStudio Phase 0/1 plan) --
+  // mirrors ImageAssetPlan.imageUrl in image-creator.ts. parseVideoAsset
+  // never reads this back off a raw LLM response, it's always null there;
+  // a future generation step will populate it after the fact the same way
+  // runImageCreator/reviseImageItem do for images.
+  videoUrl: string | null;
 };
 
 export type VideoCreatorOutput = {
@@ -455,6 +462,7 @@ function parseVideoAsset(
       asset.qualityChecklist,
       `${fieldPrefix}.qualityChecklist`,
     ),
+    videoUrl: null,
   };
 }
 

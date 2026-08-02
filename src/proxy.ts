@@ -57,6 +57,15 @@ function isSharedApiPath(pathname: string): boolean {
     return true;
   }
 
+  // KrobStudio's chat route mirrors Secretary Mali's session/message_logs
+  // pattern (see src/app/api/krobstudio/chat/route.ts) but isn't under
+  // /api/app/* like the rest of KrobStudio's routes -- same allowlist
+  // treatment as /api/secretary-mali/ above, for the same reason: the
+  // route itself derives/checks tenant from the session.
+  if (pathname.startsWith("/api/krobstudio/")) {
+    return true;
+  }
+
   if (
     pathname === "/api/approvals" ||
     pathname.startsWith("/api/approvals/")

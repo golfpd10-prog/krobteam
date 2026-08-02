@@ -179,7 +179,13 @@ export async function enhanceImagePromptForPoster(input: {
  */
 export async function generateImageAssetFile(input: {
   tenantId?: number | null;
-  workflowId: number;
+  workflowId?: number;
+  // Overrides the marketing/{workflowId}/images default below -- callers
+  // outside the Marketing Workflow (e.g. KrobStudio, which has no
+  // workflowId at all) pass their own storage path instead of a fake
+  // workflowId. Marketing Workflow callers never set this, so their
+  // existing on-disk path stays byte-for-byte unchanged.
+  mediaSubdirectory?: string;
   asset: Pick<
     ImageAssetPlan,
     | "sequence"
@@ -199,6 +205,15 @@ export async function generateImageAssetFile(input: {
   // rewrite pass a second time.
   extraInstructions?: string;
 }): Promise<{ url: string; base64: string }> {
+  if (
+    input.mediaSubdirectory === undefined &&
+    input.workflowId === undefined
+  ) {
+    throw new Error(
+      "generateImageAssetFile requires either workflowId or mediaSubdirectory",
+    );
+  }
+
   const client = getOpenAIClient();
 
   const enhancedPrompt = await enhanceImagePromptForPoster({
@@ -257,7 +272,9 @@ export async function generateImageAssetFile(input: {
   }
 
   const saved = await saveMediaFile({
-    subdirectory: `marketing/${input.workflowId}/images`,
+    subdirectory:
+      input.mediaSubdirectory ??
+      `marketing/${input.workflowId}/images`,
     filename: `image-${input.asset.sequence}.png`,
     data: Buffer.from(base64, "base64"),
   });
@@ -277,7 +294,8 @@ export async function generateImageAssetFile(input: {
  */
 export async function generateAndReviewImageAsset(input: {
   tenantId?: number | null;
-  workflowId: number;
+  workflowId?: number;
+  mediaSubdirectory?: string;
   requestText: string;
   contentCaption: string;
   asset: Pick<
@@ -301,6 +319,7 @@ export async function generateAndReviewImageAsset(input: {
   const first = await generateImageAssetFile({
     tenantId: input.tenantId,
     workflowId: input.workflowId,
+    mediaSubdirectory: input.mediaSubdirectory,
     asset: input.asset,
   });
 
@@ -333,6 +352,7 @@ export async function generateAndReviewImageAsset(input: {
   const second = await generateImageAssetFile({
     tenantId: input.tenantId,
     workflowId: input.workflowId,
+    mediaSubdirectory: input.mediaSubdirectory,
     asset: input.asset,
     extraInstructions: firstReview.output.fixInstructions ?? undefined,
   });

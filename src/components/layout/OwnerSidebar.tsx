@@ -14,6 +14,7 @@ const navigationItems = [
   { label: "สินค้า", href: "/app/products" },
   { label: "Knowledge Base", href: "/app/knowledge-bases" },
   { label: "Publishing", href: "/app/publishing" },
+  { label: "KrobStudio", href: "/app/studio" },
 ];
 
 export default function OwnerSidebar({

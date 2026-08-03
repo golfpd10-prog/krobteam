@@ -40,9 +40,9 @@ export default async function OwnerKnowledgeBasesPage() {
   if (!knowledgeBase) {
     return (
       <div className="mx-auto max-w-2xl px-6 py-16 text-center">
-        <h1 className="text-xl font-bold text-owner-ink">Knowledge Base</h1>
+        <h1 className="text-xl font-bold text-owner-ink">คลังความรู้</h1>
         <p className="mt-3 text-sm leading-6 text-owner-ink-2">
-          ยังไม่มี Knowledge Base สำหรับร้านของคุณ กรุณาติดต่อทีมงานค่ะ
+          ยังไม่มีคลังความรู้สำหรับร้านของคุณ กรุณาติดต่อทีมงานค่ะ
         </p>
       </div>
     );

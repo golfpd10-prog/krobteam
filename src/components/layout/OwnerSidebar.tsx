@@ -12,7 +12,7 @@ const navigationItems = [
   { label: "ลูกค้า", href: "/app/customers" },
   { label: "ข้อมูลบริษัท", href: "/app/company" },
   { label: "สินค้า", href: "/app/products" },
-  { label: "Knowledge Base", href: "/app/knowledge-bases" },
+  { label: "คลังความรู้", href: "/app/knowledge-bases" },
   { label: "Publishing", href: "/app/publishing" },
   { label: "Marketing", href: "/app/marketing" },
   { label: "KrobStudio", href: "/app/studio" },

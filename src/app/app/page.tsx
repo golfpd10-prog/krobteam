@@ -1,22 +1,28 @@
 import Link from "next/link";
 
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
-import LiveGoblinCompanyBuilding from "@/components/dashboard/LiveGoblinCompanyBuilding";
+import DepartmentTeamList from "@/components/dashboard/DepartmentTeamList";
 import SecretaryMaliChat from "@/components/secretary-mali/SecretaryMaliChat";
-import { GOBLIN_COMPANY_EMBEDDED_HEIGHT } from "@/lib/goblin-company";
+import { db } from "@/lib/db";
 import {
   describeOwnerActivity,
   getOwnerActivity,
   summarizeOwnerActivity,
 } from "@/lib/owner-activity";
-import {
-  getOwnerEmployeeStatuses,
-  getOwnerMonthlyReport,
-} from "@/lib/owner-dashboard";
+import { getOwnerMonthlyReport } from "@/lib/owner-dashboard";
 import { getOwnKnowledgeBases } from "@/lib/owner-knowledge-bases";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { listProducts } from "@/lib/owner-products";
 import { getTenantName } from "@/lib/owner-tenant";
+import { getTeamDepartmentStatuses } from "@/lib/team-departments-server";
+
+// Chat panel's fixed height, independent of the department list's own
+// (now much shorter, content-driven) height -- previously this was
+// GOBLIN_COMPANY_EMBEDDED_HEIGHT, computed from the old 5-floor building's
+// height so the two side-by-side boxes matched. That building is gone
+// (see DepartmentTeamList.tsx); a plain constant replaces the computed
+// value since nothing needs the two columns to match height anymore.
+const TEAM_CHAT_PANEL_HEIGHT = 420;
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +37,18 @@ function formatGreetingDate(): string {
   }).format(new Date());
 }
 
+// Same one-line query already duplicated in proxy.ts and
+// /api/app/studio/credits -- not worth a shared export for a single SELECT,
+// per existing precedent in this codebase.
+async function getTenantPlanForDashboard(tenantId: number): Promise<string> {
+  const result = await db.query<{ plan: string }>(
+    `SELECT plan FROM tenants WHERE id = $1;`,
+    [tenantId],
+  );
+
+  return result.rows[0]?.plan ?? "starter";
+}
+
 export default async function OwnerDashboardPage() {
   const user = await requireOwnerUser();
 
@@ -40,19 +58,21 @@ export default async function OwnerDashboardPage() {
 
   const [
     tenantName,
-    employeeStatuses,
+    plan,
     monthlyReport,
     activity,
     products,
     knowledgeBases,
   ] = await Promise.all([
     getTenantName(user.tenantId),
-    getOwnerEmployeeStatuses(user.tenantId),
+    getTenantPlanForDashboard(user.tenantId),
     getOwnerMonthlyReport(user.tenantId),
     getOwnerActivity(user.tenantId),
     listProducts(user.tenantId),
     getOwnKnowledgeBases(user.tenantId),
   ]);
+
+  const departments = await getTeamDepartmentStatuses(user.tenantId, plan);
 
   const stats = summarizeOwnerActivity(activity);
   const recentActivity = activity.slice(0, RECENT_ACTIVITY_LIMIT);
@@ -69,20 +89,22 @@ export default async function OwnerDashboardPage() {
         </p>
       </div>
 
-      {/* 0. ตึก 5 ชั้น (ภาพรวมทีมงาน AI ทั้งหมด) + แชทมะลิ ในกล่องเดียวกัน --
-          แทนที่ทั้งการ์ดมะลิใหญ่และการ์ด grid พนักงานเดิม ทั้งสองฝั่งยืดสูง
-          เท่ากันเอง (ฝั่งตึกเป็นตัวกำหนดความสูง) แชทฝั่งขวาเลื่อนดูข้อความ
-          ภายในกล่องของตัวเองแทนที่จะดันความสูงหน้าทั้งหน้า */}
+      {/* 0. แผนกในทีมของคุณ (การ์ดระดับแผนก -- ไม่มีชื่อบุคคล/persona ในหน้านี้
+          เลย, มะลิ/ขนมหวาน/แต้ม ฯลฯ โผล่เฉพาะตอนเข้าไปแชทจริงในแต่ละแผนก)
+          แทนที่ตึก 5 ชั้นเดิม (GoblinCompanyBuilding.tsx) ทั้งหมด, อยู่ในกล่อง
+          เดียวกับแชทมะลิเหมือนเดิม แต่ไม่ยืดความสูงเท่ากันอีกต่อไป -- ฝั่ง
+          แผนกสั้นกะทัดรัดตามเนื้อหาจริง ไม่ผูกกับความสูงตึกเดิมที่หายไปแล้ว */}
       <div className="mb-4 flex flex-col gap-4 rounded-[14px] border border-owner-border bg-owner-surface p-4 lg:flex-row">
-        <div className="lg:shrink-0">
-          <LiveGoblinCompanyBuilding
-            initialStatuses={employeeStatuses}
-          />
+        <div className="lg:w-[280px] lg:shrink-0">
+          <div className="mb-2 px-1 text-[15px] font-bold text-owner-ink">
+            แผนกในทีมของคุณ
+          </div>
+          <DepartmentTeamList initialDepartments={departments} />
         </div>
 
         <div
           className="flex flex-1 flex-col overflow-hidden rounded-[10px] border border-owner-border"
-          style={{ height: GOBLIN_COMPANY_EMBEDDED_HEIGHT }}
+          style={{ height: TEAM_CHAT_PANEL_HEIGHT }}
         >
           <div className="flex items-center gap-2.5 border-b border-owner-border px-4 py-3">
             <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-owner-brand text-[13px] font-bold text-white">
@@ -283,11 +305,10 @@ export default async function OwnerDashboardPage() {
 
         <div>
           {/* "คุยกับมะลิ" used to have its own small card here with an
-              "เปิดแชท" button -- removed as a duplicate now that the
-              ตึกบริษัท + chat panel at the top of the page (see
-              LiveGoblinCompanyBuilding above) is the one, single entry
-              point to มะลิ, with the command box embedded directly in
-              it. */}
+              "เปิดแชท" button -- removed as a duplicate now that the chat
+              panel at the top of the page (next to "แผนกในทีมของคุณ") is
+              the one, single entry point to มะลิ, with the command box
+              embedded directly in it. */}
           <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
             <div className="mb-2 flex items-baseline justify-between">
               <div className="text-[15px] font-bold text-owner-ink">

@@ -203,7 +203,7 @@ export default function KnowledgeBaseManager({
         <div className="flex items-center justify-between">
           <div>
             <div className="text-[15px] font-bold text-owner-ink">
-              Knowledge Base: {knowledgeBaseName}
+              คลังความรู้: {knowledgeBaseName}
             </div>
             <div className="text-[12.5px] text-owner-ink-2">
               เอกสารที่มะลิใช้อ้างอิงเวลาตอบคำถามลูกค้า

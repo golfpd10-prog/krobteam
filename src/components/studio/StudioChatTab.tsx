@@ -4,6 +4,15 @@ import { useEffect, useRef, useState } from "react";
 
 const SESSION_STORAGE_KEY = "krobstudio-chat-session-id";
 
+const IMAGE_CREDIT_COST = 15;
+
+const STYLE_CHIPS = [
+  "มินิมอล สะอาดตา",
+  "หรูหรา พรีเมียม",
+  "สดใส สนุกสนาน",
+  "วินเทจ อบอุ่น",
+];
+
 type StudioAsset = {
   id: number;
   type: "image" | "video";
@@ -33,7 +42,12 @@ export default function StudioChatTab({
   const [messages, setMessages] = useState<StudioMessage[]>([]);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [referenceImageUrl, setReferenceImageUrl] = useState<string | null>(
+    null,
+  );
+  const [isUploadingReference, setIsUploadingReference] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let isCancelled = false;
@@ -65,6 +79,41 @@ export default function StudioChatTab({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  async function handleAttachReference(file: File | null) {
+    if (!file) {
+      return;
+    }
+
+    setIsUploadingReference(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch("/api/app/studio/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const body = (await response.json()) as {
+        url?: string;
+        error?: string;
+      };
+
+      if (response.ok && body.url) {
+        setReferenceImageUrl(body.url);
+      }
+    } finally {
+      setIsUploadingReference(false);
+    }
+  }
+
+  function handleStyleChip(style: string) {
+    setInput((current) =>
+      current.trim() ? `${current.trim()} (${style})` : style,
+    );
+  }
+
   async function handleSend() {
     const question = input.trim();
 
@@ -75,16 +124,27 @@ export default function StudioChatTab({
     setInput("");
     setIsSending(true);
 
+    const attachedReferenceUrl = referenceImageUrl;
+    setReferenceImageUrl(null);
+
     setMessages((current) => [
       ...current,
       { id: createMessageId(), role: "owner", content: question },
     ]);
 
     try {
+      // No `mode` field -- Studio's chat only ever generates real images
+      // right now (see the toggle removal note in the JSX below). The
+      // backend route still defaults to image mode when `mode` is absent.
       const response = await fetch("/api/krobstudio/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantId, question, sessionId }),
+        body: JSON.stringify({
+          tenantId,
+          question,
+          sessionId,
+          referenceImageUrl: attachedReferenceUrl,
+        }),
       });
 
       const body = (await response.json()) as {
@@ -142,10 +202,10 @@ export default function StudioChatTab({
   }
 
   return (
-    <div className="flex h-[600px] flex-col rounded-[14px] border border-owner-border bg-owner-surface">
+    <div className="flex h-[600px] flex-col rounded-[24px] border border-[#E4DECC] bg-white">
       <div className="flex-1 overflow-y-auto px-4 py-4">
         {messages.length === 0 && (
-          <p className="text-[13px] text-owner-ink-2">
+          <p className="text-[13px] text-[#8A8577]">
             อธิบายภาพที่อยากได้ เช่น &quot;ทำโปสเตอร์โปรโมชั่นกาแฟลดราคา
             พื้นหลังสีน้ำตาลอบอุ่น&quot; แล้วส่งข้อความได้เลยค่ะ
           </p>
@@ -157,8 +217,8 @@ export default function StudioChatTab({
               key={message.id}
               className={
                 message.role === "owner"
-                  ? "ml-auto max-w-[80%] rounded-[12px] bg-owner-brand px-3.5 py-2.5 text-[13.5px] text-white"
-                  : "mr-auto max-w-[80%] rounded-[12px] border border-owner-border bg-owner-plane px-3.5 py-2.5 text-[13.5px] text-owner-ink"
+                  ? "ml-auto max-w-[80%] rounded-[18px] bg-[#1C2027] px-3.5 py-2.5 text-[13.5px] text-[#F5F2EA]"
+                  : "mr-auto max-w-[80%] rounded-[18px] border border-[#E4DECC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#1C2027]"
               }
             >
               <p className="whitespace-pre-wrap">{message.content}</p>
@@ -167,12 +227,17 @@ export default function StudioChatTab({
                 <img
                   src={message.asset.fileUrl}
                   alt="ภาพที่สร้างโดย KrobStudio"
-                  className="mt-2.5 max-w-full rounded-[10px] border border-owner-border"
+                  className="mt-2.5 max-w-full rounded-[14px] border border-[#E4DECC]"
                 />
               )}
 
+              {/* No video/storyboard mode can be triggered from this UI
+                  anymore (see below) -- this branch only guards against a
+                  studio_assets row of type 'video' ever existing from some
+                  other path, so an unexpected one still renders sanely
+                  instead of trying (and failing) to <img> a null file. */}
               {message.asset && message.asset.type === "video" && (
-                <div className="mt-2.5 rounded-[10px] border border-dashed border-owner-warning bg-owner-plane px-3 py-2.5 text-[12px] font-semibold text-owner-warning">
+                <div className="mt-2.5 rounded-[12px] border border-dashed border-[#E85D75] bg-white px-3 py-2.5 text-[12px] font-semibold text-[#E85D75]">
                   แผนงาน (storyboard) — ยังไม่ใช่ไฟล์วิดีโอจริง
                 </div>
               )}
@@ -183,30 +248,102 @@ export default function StudioChatTab({
         <div ref={bottomRef} />
       </div>
 
-      <div className="flex gap-2 border-t border-owner-border px-3.5 py-3">
-        <input
-          type="text"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder="อธิบายภาพที่อยากได้..."
-          disabled={isSending}
-          className="min-w-0 flex-1 rounded-[10px] border border-owner-border bg-owner-plane px-3.5 py-2.5 text-[13.5px] text-owner-ink outline-none focus:border-owner-brand"
-        />
+      <div className="border-t border-[#E4DECC] px-3.5 py-3">
+        <div className="mb-2.5 flex flex-wrap gap-1.5">
+          {STYLE_CHIPS.map((style) => (
+            <button
+              key={style}
+              type="button"
+              onClick={() => handleStyleChip(style)}
+              className="rounded-full bg-[#FDF0F2] px-3 py-1 text-[11.5px] font-semibold text-[#E85D75] hover:bg-[#FBE1E6]"
+            >
+              {style}
+            </button>
+          ))}
+        </div>
 
-        <button
-          type="button"
-          onClick={() => void handleSend()}
-          disabled={isSending || !input.trim()}
-          className="rounded-[10px] bg-owner-brand px-4 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
-        >
-          {isSending ? "กำลังสร้าง..." : "ส่ง"}
-        </button>
+        {/* คลิป (storyboard) mode intentionally removed from Studio's chat --
+            storyboard planning already belongs to the Marketing Department
+            pipeline (video-creator.ts / runVideoCreator), not to Studio.
+            Studio only offers "รูปภาพ" for now. A real "คลิป" option (8s/16s
+            fixed-length choices) will be reintroduced here once a real
+            video-generation API is wired up (see the Kie.ai/Runway/Veo/
+            Luma/Pika research pass) -- the backend chat route
+            (src/app/api/krobstudio/chat/route.ts) still accepts and handles
+            mode: "video" today, this UI just never sends it. */}
+        <div className="mb-2.5 flex items-center gap-2">
+          <span className="rounded-full bg-[#1C2027] px-3.5 py-1.5 text-[12px] font-semibold text-[#F5F2EA]">
+            รูปภาพ ({IMAGE_CREDIT_COST} เครดิต)
+          </span>
+        </div>
+
+        {referenceImageUrl && (
+          <div className="mb-2.5 flex items-center gap-2">
+            <img
+              src={referenceImageUrl}
+              alt="รูปอ้างอิง"
+              className="h-10 w-10 rounded-[8px] border border-[#E4DECC] object-cover"
+            />
+            <span className="text-[11.5px] text-[#8A8577]">
+              แนบรูปอ้างอิงแล้ว
+            </span>
+            <button
+              type="button"
+              onClick={() => setReferenceImageUrl(null)}
+              className="text-[11px] font-semibold text-[#E85D75]"
+            >
+              เอาออก
+            </button>
+          </div>
+        )}
+
+        <div className="flex gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(event) =>
+              void handleAttachReference(
+                event.target.files?.[0] ?? null,
+              )
+            }
+          />
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploadingReference}
+            title="แนบรูปอ้างอิง"
+            className="shrink-0 rounded-[10px] border border-[#E4DECC] px-3 py-2.5 text-[15px] text-[#8A8577] hover:text-[#1C2027] disabled:opacity-50"
+          >
+            📎
+          </button>
+
+          <input
+            type="text"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder="อธิบายภาพที่อยากได้..."
+            disabled={isSending}
+            className="min-w-0 flex-1 rounded-[14px] border border-[#E4DECC] bg-[#F9F7F1] px-3.5 py-2.5 text-[13.5px] text-[#1C2027] outline-none focus:border-[#E85D75]"
+          />
+
+          <button
+            type="button"
+            onClick={() => void handleSend()}
+            disabled={isSending || !input.trim()}
+            className="rounded-[14px] bg-[#1C2027] px-4 py-2.5 text-[13.5px] font-semibold text-[#F5F2EA] disabled:opacity-50"
+          >
+            {isSending ? "กำลังสร้าง..." : "ส่ง"}
+          </button>
+        </div>
       </div>
     </div>
   );

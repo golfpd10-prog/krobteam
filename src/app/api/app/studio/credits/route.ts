@@ -43,12 +43,19 @@ export async function GET(request: NextRequest) {
     throw scopeError;
   }
 
-  const result = await db.query<{ balance: number }>(
-    `SELECT balance FROM tenant_credits WHERE tenant_id = $1;`,
-    [tenantId],
-  );
+  const [balanceResult, planResult] = await Promise.all([
+    db.query<{ balance: number }>(
+      `SELECT balance FROM tenant_credits WHERE tenant_id = $1;`,
+      [tenantId],
+    ),
+    db.query<{ plan: string }>(
+      `SELECT plan FROM tenants WHERE id = $1;`,
+      [tenantId],
+    ),
+  ]);
 
   return NextResponse.json({
-    balance: result.rows[0]?.balance ?? 0,
+    balance: balanceResult.rows[0]?.balance ?? 0,
+    plan: planResult.rows[0]?.plan ?? "starter",
   });
 }

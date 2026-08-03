@@ -115,6 +115,15 @@ export async function enhanceImagePromptForPoster(input: {
   environment: string;
   mood: string;
   aspectRatio: string;
+  // A reference photo the caller attached (e.g. KrobStudio's chat
+  // paperclip upload) -- gpt-image-2's own generate() call has no
+  // image-input parameter (see generateImageAssetFile's own comment on
+  // this), so this is the only point in the pipeline that can actually
+  // "see" it: folded in here as a vision input to IMAGE_PROMPT_ENHANCER_MODEL
+  // (gpt-4o, vision-capable) so the rewritten text prompt describes/
+  // incorporates what's in the photo, not because the image itself ever
+  // reaches the image-generation call.
+  referenceImage?: { base64: string; mimeType: string } | null;
 }): Promise<string> {
   try {
     const completion = await routeChatCompletion({
@@ -140,24 +149,55 @@ export async function enhanceImagePromptForPoster(input: {
             "- Never mention any AI model or provider name.",
             "- Respond in English (image models follow English prompts most reliably) except any text that must literally appear rendered in the image (headline/sub-headline/price) -- write that exact text in its original language, in quotes, exactly as given.",
             "- Respond with only the rewritten prompt itself. No preamble, no 'Prompt:' prefix, no wrapping quotes around the whole thing.",
+            ...(input.referenceImage
+              ? [
+                  "- A reference photo is attached below. Describe its relevant subject/composition/color/style details explicitly in the rewritten prompt so the image model (which never sees the photo itself) can approximate them -- do not just say 'like the reference image'.",
+                ]
+              : []),
           ].join("\n"),
         },
         {
           role: "user",
-          content: [
-            `Title: ${input.title}`,
-            `Visual concept: ${input.visualConcept}`,
-            `Subject: ${input.subject}`,
-            `Environment: ${input.environment}`,
-            `Mood: ${input.mood}`,
-            `Target aspect ratio: ${input.aspectRatio}`,
-            input.textOverlay
-              ? `Text that must appear in the image: "${input.textOverlay}"`
-              : "No text overlay required for this one.",
-            "",
-            "Original short image brief to rewrite:",
-            input.basePrompt,
-          ].join("\n"),
+          content: input.referenceImage
+            ? [
+                {
+                  type: "text" as const,
+                  text: [
+                    `Title: ${input.title}`,
+                    `Visual concept: ${input.visualConcept}`,
+                    `Subject: ${input.subject}`,
+                    `Environment: ${input.environment}`,
+                    `Mood: ${input.mood}`,
+                    `Target aspect ratio: ${input.aspectRatio}`,
+                    input.textOverlay
+                      ? `Text that must appear in the image: "${input.textOverlay}"`
+                      : "No text overlay required for this one.",
+                    "",
+                    "Original short image brief to rewrite:",
+                    input.basePrompt,
+                  ].join("\n"),
+                },
+                {
+                  type: "image" as const,
+                  imageBase64: input.referenceImage.base64,
+                  mimeType: input.referenceImage.mimeType,
+                  detail: "high" as const,
+                },
+              ]
+            : [
+                `Title: ${input.title}`,
+                `Visual concept: ${input.visualConcept}`,
+                `Subject: ${input.subject}`,
+                `Environment: ${input.environment}`,
+                `Mood: ${input.mood}`,
+                `Target aspect ratio: ${input.aspectRatio}`,
+                input.textOverlay
+                  ? `Text that must appear in the image: "${input.textOverlay}"`
+                  : "No text overlay required for this one.",
+                "",
+                "Original short image brief to rewrite:",
+                input.basePrompt,
+              ].join("\n"),
         },
       ],
     });
@@ -186,6 +226,9 @@ export async function generateImageAssetFile(input: {
   // workflowId. Marketing Workflow callers never set this, so their
   // existing on-disk path stays byte-for-byte unchanged.
   mediaSubdirectory?: string;
+  // See enhanceImagePromptForPoster's own comment -- this never reaches
+  // the image-generation call itself, only the prompt-rewrite step.
+  referenceImage?: { base64: string; mimeType: string } | null;
   asset: Pick<
     ImageAssetPlan,
     | "sequence"
@@ -222,6 +265,7 @@ export async function generateImageAssetFile(input: {
     textOverlay: input.asset.textOverlay,
     title: input.asset.title,
     visualConcept: input.asset.visualConcept,
+    referenceImage: input.referenceImage,
     subject: input.asset.subject,
     environment: input.asset.environment,
     mood: input.asset.mood,
@@ -296,6 +340,7 @@ export async function generateAndReviewImageAsset(input: {
   tenantId?: number | null;
   workflowId?: number;
   mediaSubdirectory?: string;
+  referenceImage?: { base64: string; mimeType: string } | null;
   requestText: string;
   contentCaption: string;
   asset: Pick<
@@ -320,6 +365,7 @@ export async function generateAndReviewImageAsset(input: {
     tenantId: input.tenantId,
     workflowId: input.workflowId,
     mediaSubdirectory: input.mediaSubdirectory,
+    referenceImage: input.referenceImage,
     asset: input.asset,
   });
 
@@ -353,6 +399,7 @@ export async function generateAndReviewImageAsset(input: {
     tenantId: input.tenantId,
     workflowId: input.workflowId,
     mediaSubdirectory: input.mediaSubdirectory,
+    referenceImage: input.referenceImage,
     asset: input.asset,
     extraInstructions: firstReview.output.fixInstructions ?? undefined,
   });

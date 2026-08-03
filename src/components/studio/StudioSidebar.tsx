@@ -2,75 +2,66 @@
 
 import { useEffect, useState } from "react";
 
+import StudioEntityModal from "@/components/studio/StudioEntityModal";
+
 type StudioCharacter = {
   id: number;
   name: string;
   description: string | null;
+  referenceImageUrl: string | null;
 };
 
 type StudioProduct = {
   id: number;
   name: string;
   description: string | null;
+  referenceImageUrl: string | null;
 };
 
-function EntityList<T extends { id: number; name: string }>({
-  title,
+function EntityList<T extends { id: number; name: string; referenceImageUrl: string | null }>({
+  addLabel,
   emptyLabel,
   items,
-  onAdd,
+  onOpenModal,
   onDelete,
 }: {
-  title: string;
+  addLabel: string;
   emptyLabel: string;
   items: T[];
-  onAdd: (name: string) => Promise<void>;
+  onOpenModal: () => void;
   onDelete: (id: number) => Promise<void>;
 }) {
-  const [newName, setNewName] = useState("");
-  const [isAdding, setIsAdding] = useState(false);
-
-  async function handleAdd() {
-    const name = newName.trim();
-
-    if (!name || isAdding) {
-      return;
-    }
-
-    setIsAdding(true);
-
-    try {
-      await onAdd(name);
-      setNewName("");
-    } finally {
-      setIsAdding(false);
-    }
-  }
-
   return (
     <div className="mb-5">
-      <p className="mb-2 text-[12.5px] font-semibold text-owner-ink">
-        {title}
-      </p>
-
       {items.length === 0 && (
-        <p className="mb-2 text-[11.5px] text-owner-ink-2">{emptyLabel}</p>
+        <p className="mb-2 text-[11.5px] text-[#8A8577]">{emptyLabel}</p>
       )}
 
-      <div className="mb-2 flex flex-col gap-1.5">
+      <div className="mb-2.5 flex flex-col gap-1.5">
         {items.map((item) => (
           <div
             key={item.id}
-            className="flex items-center justify-between rounded-[8px] border border-owner-border bg-owner-plane px-2.5 py-1.5"
+            className="flex items-center gap-2 rounded-[12px] px-2.5 py-1.5"
+            style={{ background: "#F9F7F1", border: "1px solid #EEE9DA" }}
           >
-            <span className="truncate text-[12px] text-owner-ink">
+            {item.referenceImageUrl ? (
+              <img
+                src={item.referenceImageUrl}
+                alt=""
+                className="h-7 w-7 shrink-0 rounded-[8px] object-cover"
+              />
+            ) : (
+              <div className="h-7 w-7 shrink-0 rounded-[8px] bg-[#E4DECC]" />
+            )}
+
+            <span className="min-w-0 flex-1 truncate text-[12px] text-[#1C2027]">
               {item.name}
             </span>
 
             <button
               type="button"
               onClick={() => void onDelete(item.id)}
-              className="text-[11px] font-semibold text-owner-critical"
+              className="shrink-0 text-[11px] font-semibold text-[#E85D75]"
             >
               ลบ
             </button>
@@ -78,30 +69,13 @@ function EntityList<T extends { id: number; name: string }>({
         ))}
       </div>
 
-      <div className="flex gap-1.5">
-        <input
-          type="text"
-          value={newName}
-          onChange={(event) => setNewName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              void handleAdd();
-            }
-          }}
-          placeholder="เพิ่มใหม่..."
-          className="min-w-0 flex-1 rounded-[8px] border border-owner-border bg-owner-plane px-2.5 py-1.5 text-[12px] text-owner-ink outline-none focus:border-owner-brand"
-        />
-
-        <button
-          type="button"
-          onClick={() => void handleAdd()}
-          disabled={isAdding || !newName.trim()}
-          className="rounded-[8px] bg-owner-brand px-2.5 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
-        >
-          +
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onOpenModal}
+        className="w-full rounded-[12px] border border-dashed border-[#D8D2BE] px-2.5 py-2 text-[12px] font-semibold text-[#8A8577] hover:border-[#B5AF9C] hover:text-[#1C2027]"
+      >
+        {addLabel}
+      </button>
     </div>
   );
 }
@@ -109,6 +83,9 @@ function EntityList<T extends { id: number; name: string }>({
 export default function StudioSidebar({ tenantId }: { tenantId: number }) {
   const [characters, setCharacters] = useState<StudioCharacter[]>([]);
   const [products, setProducts] = useState<StudioProduct[]>([]);
+  const [openModal, setOpenModal] = useState<
+    "character" | "product" | null
+  >(null);
 
   async function loadCharacters() {
     const response = await fetch(
@@ -180,19 +157,16 @@ export default function StudioSidebar({ tenantId }: { tenantId: number }) {
   }, [tenantId]);
 
   return (
-    <aside className="w-[240px] shrink-0 rounded-[14px] border border-owner-border bg-owner-surface p-4">
+    <aside className="w-[240px] shrink-0 rounded-[24px] border border-[#E4DECC] bg-white p-4">
+      <p className="mb-2.5 text-[12.5px] font-bold text-[#1C2027]">
+        คลังคาแรกเตอร์
+      </p>
+
       <EntityList
-        title="คลังคาแรกเตอร์"
+        addLabel="+ เพิ่มคาแรกเตอร์ใหม่"
         emptyLabel="ยังไม่มีคาแรกเตอร์"
         items={characters}
-        onAdd={async (name) => {
-          await fetch("/api/app/studio/characters", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tenantId, name }),
-          });
-          await loadCharacters();
-        }}
+        onOpenModal={() => setOpenModal("character")}
         onDelete={async (id) => {
           await fetch(`/api/app/studio/characters/${id}`, {
             method: "DELETE",
@@ -201,18 +175,15 @@ export default function StudioSidebar({ tenantId }: { tenantId: number }) {
         }}
       />
 
+      <p className="mb-2.5 text-[12.5px] font-bold text-[#1C2027]">
+        คลังสินค้า
+      </p>
+
       <EntityList
-        title="คลังสินค้า"
+        addLabel="+ เพิ่มสินค้าใหม่"
         emptyLabel="ยังไม่มีสินค้า"
         items={products}
-        onAdd={async (name) => {
-          await fetch("/api/app/studio/products", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tenantId, name }),
-          });
-          await loadProducts();
-        }}
+        onOpenModal={() => setOpenModal("product")}
         onDelete={async (id) => {
           await fetch(`/api/app/studio/products/${id}`, {
             method: "DELETE",
@@ -220,6 +191,38 @@ export default function StudioSidebar({ tenantId }: { tenantId: number }) {
           await loadProducts();
         }}
       />
+
+      {openModal === "character" && (
+        <StudioEntityModal
+          title="เพิ่มคาแรกเตอร์ใหม่"
+          onClose={() => setOpenModal(null)}
+          onSubmit={async (input) => {
+            await fetch("/api/app/studio/characters", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ tenantId, ...input }),
+            });
+            await loadCharacters();
+            setOpenModal(null);
+          }}
+        />
+      )}
+
+      {openModal === "product" && (
+        <StudioEntityModal
+          title="เพิ่มสินค้าใหม่"
+          onClose={() => setOpenModal(null)}
+          onSubmit={async (input) => {
+            await fetch("/api/app/studio/products", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ tenantId, ...input }),
+            });
+            await loadProducts();
+            setOpenModal(null);
+          }}
+        />
+      )}
     </aside>
   );
 }

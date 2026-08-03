@@ -11,7 +11,13 @@ type StudioAsset = {
   createdAt: string;
 };
 
-type LibraryFilter = "image" | "video";
+type LibraryFilter = "all" | "image" | "video";
+
+const FILTERS: { key: LibraryFilter; label: string }[] = [
+  { key: "all", label: "ทั้งหมด" },
+  { key: "image", label: "รูปภาพ" },
+  { key: "video", label: "วิดีโอ" },
+];
 
 export default function StudioLibraryTab({
   tenantId,
@@ -20,7 +26,7 @@ export default function StudioLibraryTab({
   tenantId: number;
   refreshKey: number;
 }) {
-  const [filter, setFilter] = useState<LibraryFilter>("image");
+  const [filter, setFilter] = useState<LibraryFilter>("all");
   const [assets, setAssets] = useState<StudioAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -31,8 +37,10 @@ export default function StudioLibraryTab({
       setIsLoading(true);
 
       try {
+        const typeParam = filter === "all" ? "" : `&type=${filter}`;
+
         const response = await fetch(
-          `/api/app/studio/assets?tenantId=${tenantId}&type=${filter}`,
+          `/api/app/studio/assets?tenantId=${tenantId}${typeParam}`,
           { cache: "no-store" },
         );
 
@@ -60,31 +68,31 @@ export default function StudioLibraryTab({
   }, [tenantId, filter, refreshKey]);
 
   return (
-    <div className="rounded-[14px] border border-owner-border bg-owner-surface p-4">
+    <div className="rounded-[24px] border border-[#E4DECC] bg-white p-4">
       <div className="mb-4 flex gap-1.5">
-        {(["image", "video"] as const).map((type) => (
+        {FILTERS.map((option) => (
           <button
-            key={type}
+            key={option.key}
             type="button"
-            onClick={() => setFilter(type)}
+            onClick={() => setFilter(option.key)}
             className={[
-              "rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold",
-              filter === type
-                ? "bg-owner-brand text-white"
-                : "border border-owner-border text-owner-ink-2",
+              "rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold",
+              filter === option.key
+                ? "bg-[#E85D75] text-white"
+                : "border border-[#E4DECC] text-[#8A8577]",
             ].join(" ")}
           >
-            {type === "image" ? "รูป" : "วิดีโอ"}
+            {option.label}
           </button>
         ))}
       </div>
 
       {isLoading && (
-        <p className="text-[13px] text-owner-ink-2">กำลังโหลด...</p>
+        <p className="text-[13px] text-[#8A8577]">กำลังโหลด...</p>
       )}
 
       {!isLoading && assets.length === 0 && (
-        <p className="text-[13px] text-owner-ink-2">
+        <p className="text-[13px] text-[#8A8577]">
           ยังไม่มีผลงานประเภทนี้ในคลัง
         </p>
       )}
@@ -94,7 +102,7 @@ export default function StudioLibraryTab({
           {assets.map((asset) => (
             <div
               key={asset.id}
-              className="overflow-hidden rounded-[10px] border border-owner-border bg-owner-plane"
+              className="overflow-hidden rounded-[16px] border border-[#E4DECC] bg-[#F5F2EA]"
             >
               {asset.type === "image" ? (
                 <img
@@ -103,13 +111,13 @@ export default function StudioLibraryTab({
                   className="aspect-square w-full object-cover"
                 />
               ) : (
-                <div className="flex aspect-square w-full items-center justify-center px-2 text-center text-[11px] text-owner-ink-2">
+                <div className="flex aspect-square w-full items-center justify-center px-2 text-center text-[11px] text-[#8A8577]">
                   แผนงาน (storyboard) — ยังไม่ใช่ไฟล์วิดีโอจริง
                 </div>
               )}
 
               {asset.promptUsed && (
-                <p className="truncate px-2 py-1.5 text-[11px] text-owner-ink-2">
+                <p className="truncate px-2 py-1.5 text-[11px] text-[#8A8577]">
                   {asset.promptUsed}
                 </p>
               )}

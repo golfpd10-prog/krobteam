@@ -15,6 +15,7 @@ const navigationItems = [
   { label: "Knowledge Base", href: "/app/knowledge-bases" },
   { label: "Publishing", href: "/app/publishing" },
   { label: "KrobStudio", href: "/app/studio" },
+  { label: "เติมเครดิต/แพ็คเกจ", href: "/app/billing" },
 ];
 
 export default function OwnerSidebar({

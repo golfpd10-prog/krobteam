@@ -9,6 +9,12 @@ type StudioAsset = {
   promptUsed: string | null;
 };
 
+type StudioProduct = {
+  id: number;
+  name: string;
+  description: string | null;
+};
+
 type SocialAccount = {
   id: number;
   pageId: string;
@@ -34,11 +40,15 @@ async function fileFromMediaUrl(
 
 export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [assets, setAssets] = useState<StudioAsset[]>([]);
+  const [products, setProducts] = useState<StudioProduct[]>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [selectedAssetId, setSelectedAssetId] = useState<number | null>(
     null,
   );
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<
+    number | null
+  >(null);
   const [selectedAccountId, setSelectedAccountId] = useState<
     number | null
   >(null);
@@ -50,20 +60,31 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
   useEffect(() => {
     async function load() {
-      const [assetsResponse, accountsResponse] = await Promise.all([
-        fetch(`/api/app/studio/assets?tenantId=${tenantId}&type=image`, {
-          cache: "no-store",
-        }),
-        fetch(`/api/app/publishing/accounts?tenantId=${tenantId}`, {
-          cache: "no-store",
-        }),
-      ]);
+      const [assetsResponse, productsResponse, accountsResponse] =
+        await Promise.all([
+          fetch(`/api/app/studio/assets?tenantId=${tenantId}&type=image`, {
+            cache: "no-store",
+          }),
+          fetch(`/api/app/studio/products?tenantId=${tenantId}`, {
+            cache: "no-store",
+          }),
+          fetch(`/api/app/publishing/accounts?tenantId=${tenantId}`, {
+            cache: "no-store",
+          }),
+        ]);
 
       if (assetsResponse.ok) {
         const body = (await assetsResponse.json()) as {
           assets: StudioAsset[];
         };
         setAssets(body.assets);
+      }
+
+      if (productsResponse.ok) {
+        const body = (await productsResponse.json()) as {
+          products: StudioProduct[];
+        };
+        setProducts(body.products);
       }
 
       if (accountsResponse.ok) {
@@ -84,10 +105,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const selectedAsset =
     assets.find((asset) => asset.id === selectedAssetId) ?? null;
 
+  const selectedProduct =
+    products.find((product) => product.id === selectedProductId) ?? null;
+
   async function handleSuggestCaption() {
-    const brief =
-      selectedAsset?.promptUsed ??
-      (uploadedFile ? uploadedFile.name : "");
+    // Product context (ชื่อ/คำอธิบายสินค้าที่เลือกไว้) takes priority when
+    // picked -- falls back to the asset's own generation prompt, then the
+    // uploaded filename, same as before.
+    const brief = selectedProduct
+      ? [selectedProduct.name, selectedProduct.description]
+          .filter(Boolean)
+          .join(" - ")
+      : (selectedAsset?.promptUsed ??
+        (uploadedFile ? uploadedFile.name : ""));
 
     if (!brief) {
       return;
@@ -179,8 +209,8 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   }
 
   return (
-    <div className="rounded-[14px] border border-owner-border bg-owner-surface p-4">
-      <p className="mb-3 text-[13.5px] font-semibold text-owner-ink">
+    <div className="rounded-[24px] border border-[#E4DECC] bg-white p-4">
+      <p className="mb-3 text-[13.5px] font-semibold text-[#1C2027]">
         เลือกผลงานจากคลัง
       </p>
 
@@ -194,9 +224,9 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
               setUploadedFile(null);
             }}
             className={[
-              "overflow-hidden rounded-[8px] border-2",
+              "overflow-hidden rounded-[10px] border-2",
               selectedAssetId === asset.id
-                ? "border-owner-brand"
+                ? "border-[#E85D75]"
                 : "border-transparent",
             ].join(" ")}
           >
@@ -209,7 +239,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         ))}
       </div>
 
-      <p className="mb-2 text-[13.5px] font-semibold text-owner-ink">
+      <p className="mb-2 text-[13.5px] font-semibold text-[#1C2027]">
         หรืออัปโหลดไฟล์ใหม่
       </p>
 
@@ -223,10 +253,29 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             setSelectedAssetId(null);
           }
         }}
-        className="mb-4 text-[12.5px] text-owner-ink-2"
+        className="mb-4 text-[12.5px] text-[#8A8577]"
       />
 
-      <p className="mb-1.5 text-[13.5px] font-semibold text-owner-ink">
+      <p className="mb-1.5 text-[13.5px] font-semibold text-[#1C2027]">
+        สินค้าที่เกี่ยวข้อง (ถ้ามี)
+      </p>
+
+      <select
+        value={selectedProductId ?? ""}
+        onChange={(event) =>
+          setSelectedProductId(Number(event.target.value) || null)
+        }
+        className="mb-4 w-full rounded-[14px] border border-[#E4DECC] bg-[#F5F2EA] px-3 py-2 text-[13px] text-[#1C2027]"
+      >
+        <option value="">-- ไม่ระบุ --</option>
+        {products.map((product) => (
+          <option key={product.id} value={product.id}>
+            {product.name}
+          </option>
+        ))}
+      </select>
+
+      <p className="mb-1.5 text-[13.5px] font-semibold text-[#1C2027]">
         เลือก Facebook Page
       </p>
 
@@ -235,7 +284,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         onChange={(event) =>
           setSelectedAccountId(Number(event.target.value) || null)
         }
-        className="mb-4 w-full rounded-[10px] border border-owner-border bg-owner-plane px-3 py-2 text-[13px] text-owner-ink"
+        className="mb-4 w-full rounded-[14px] border border-[#E4DECC] bg-[#F5F2EA] px-3 py-2 text-[13px] text-[#1C2027]"
       >
         <option value="">-- เลือก Page --</option>
         {accounts.map((account) => (
@@ -246,14 +295,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </select>
 
       {accounts.length === 0 && (
-        <p className="mb-4 text-[12px] text-owner-warning">
+        <p className="mb-4 text-[12px] font-semibold text-[#B8863F]">
           ยังไม่ได้เชื่อมต่อ Facebook Page ไปที่หน้า Publishing
           เพื่อเชื่อมต่อก่อนนะคะ
         </p>
       )}
 
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-[13.5px] font-semibold text-owner-ink">
+        <p className="text-[13.5px] font-semibold text-[#1C2027]">
           แคปชั่น
         </p>
 
@@ -261,7 +310,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           type="button"
           onClick={() => void handleSuggestCaption()}
           disabled={isSuggestingCaption}
-          className="text-[12px] font-semibold text-owner-brand disabled:opacity-50"
+          className="text-[12px] font-semibold text-[#E85D75] disabled:opacity-50"
         >
           {isSuggestingCaption
             ? "กำลังคิด..."
@@ -274,26 +323,26 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         onChange={(event) => setCaption(event.target.value)}
         rows={3}
         placeholder="เขียนแคปชั่นโพสต์..."
-        className="mb-4 w-full rounded-[10px] border border-owner-border bg-owner-plane px-3 py-2 text-[13px] text-owner-ink"
+        className="mb-4 w-full rounded-[14px] border border-[#E4DECC] bg-[#F5F2EA] px-3 py-2 text-[13px] text-[#1C2027]"
       />
 
       <button
         type="button"
         onClick={() => void handlePost()}
         disabled={postResult.status === "posting"}
-        className="rounded-[10px] bg-owner-brand px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
+        className="rounded-[14px] bg-[#E85D75] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
       >
         {postResult.status === "posting" ? "กำลังโพสต์..." : "โพสต์"}
       </button>
 
       {postResult.status === "success" && (
-        <p className="mt-3 text-[12.5px] font-semibold text-owner-brand">
+        <p className="mt-3 text-[12.5px] font-semibold text-[#E85D75]">
           โพสต์สำเร็จค่ะ (Facebook Post ID: {postResult.facebookPostId})
         </p>
       )}
 
       {postResult.status === "error" && (
-        <p className="mt-3 text-[12.5px] font-semibold text-owner-critical">
+        <p className="mt-3 text-[12.5px] font-semibold text-[#C0405C]">
           {postResult.message}
         </p>
       )}

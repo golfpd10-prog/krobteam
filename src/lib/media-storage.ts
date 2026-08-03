@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 // Mirrors MEDIA_ROOT in src/app/media/[...path]/route.ts -- kept as a
@@ -51,4 +51,51 @@ export async function saveMediaFile(input: {
     url: `/media/${safeSubdirectory}/${storedFilename}`,
     sizeBytes: input.data.byteLength,
   };
+}
+
+const EXTENSION_MIME_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+/**
+ * Reads a file previously saved via saveMediaFile back off disk, given the
+ * `/media/...` URL saveMediaFile returned. Used by callers that need the
+ * raw bytes server-side (e.g. KrobStudio folding an Owner-uploaded
+ * reference image into a vision-model prompt-enhancement call -- see
+ * enhanceImagePromptForPoster in image-creator.ts) rather than just
+ * serving them to a browser the way src/app/media/[...path]/route.ts does.
+ * Mirrors that route's own path-traversal guard since this accepts the
+ * same untrusted-shaped `/media/...` string.
+ */
+export async function readMediaFileFromUrl(
+  url: string,
+): Promise<{ data: Buffer; mimeType: string } | null> {
+  if (!url.startsWith("/media/")) {
+    return null;
+  }
+
+  const relativePath = url.slice("/media/".length);
+  const resolved = path.resolve(MEDIA_ROOT, relativePath);
+
+  if (
+    resolved !== MEDIA_ROOT &&
+    !resolved.startsWith(MEDIA_ROOT + path.sep)
+  ) {
+    return null;
+  }
+
+  try {
+    const data = await readFile(resolved);
+    const extension = path.extname(resolved).toLowerCase();
+    const mimeType =
+      EXTENSION_MIME_TYPES[extension] ?? "application/octet-stream";
+
+    return { data, mimeType };
+  } catch {
+    return null;
+  }
 }

@@ -47,6 +47,19 @@ services:
       # request without this exact header is rejected. Generate with:
       # openssl rand -base64 32
       CRON_SECRET: "${CRON_SECRET:-}"
+      # KrobStudio credit/package top-up -- src/app/api/app/billing/topup/*.
+      # SLIPOK_API/SLIPOK_API_KEY were already set in .env but never actually
+      # wired through to the container until now (confirmed via `docker exec
+      # printenv` -- they were silently unused). SlipOK's own API only
+      # verifies a slip is authentic; it does NOT check who the receiver is,
+      # so the expected-receiver values below are compared against
+      # data.receivingBank/data.receiver.account.value ourselves. Values
+      # confirmed against a real verified transfer to the company's real
+      # account (see AGENTS.md-style verification notes in the topup route).
+      SLIPOK_API: "${SLIPOK_API:-}"
+      SLIPOK_API_KEY: "${SLIPOK_API_KEY:-}"
+      SLIPOK_EXPECTED_RECEIVING_BANK: "${SLIPOK_EXPECTED_RECEIVING_BANK:-}"
+      SLIPOK_EXPECTED_ACCOUNT_SUFFIX: "${SLIPOK_EXPECTED_ACCOUNT_SUFFIX:-}"
     volumes:
       # Chat attachments (images/videos) live on disk outside the image so
       # they survive rebuilds/redeploys -- kept off the main DB-backed API

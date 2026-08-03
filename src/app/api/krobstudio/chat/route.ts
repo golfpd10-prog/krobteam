@@ -6,10 +6,12 @@ import type { PoolClient } from "pg";
 import { addCredits, deductCredits } from "@/lib/credits";
 import { db } from "@/lib/db";
 import { generateAndReviewImageAsset } from "@/lib/image-creator";
+import { readMediaFileFromUrl } from "@/lib/media-storage";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,
 } from "@/lib/owner-scope";
+import { routeChatCompletion } from "@/lib/provider-router";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,11 +25,21 @@ const KROBSTUDIO_CHANNEL = "krobstudio";
 const HISTORY_LIMIT = 10;
 const MAX_QUESTION_LENGTH = 2000;
 const IMAGE_GENERATION_CREDIT_COST = 15;
+// Cheaper than a real image -- this mode only ever produces a text
+// storyboard plan (no video-generation API exists yet, see the
+// Kie.ai/Runway/Veo/Luma/Pika comparison from the earlier research pass),
+// so no studio_assets row and no real file cost is involved.
+const VIDEO_PLAN_CREDIT_COST = 8;
+const VIDEO_PLAN_MODEL = "gpt-4.1-mini";
+
+type StudioChatMode = "image" | "video";
 
 type StudioChatRequestBody = {
   question?: unknown;
   tenantId?: unknown;
   sessionId?: unknown;
+  mode?: unknown;
+  referenceImageUrl?: unknown;
 };
 
 type TenantRow = {
@@ -259,6 +271,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const mode: StudioChatMode = body.mode === "video" ? "video" : "image";
+
+  const referenceImageUrl =
+    typeof body.referenceImageUrl === "string" &&
+    body.referenceImageUrl.trim()
+      ? body.referenceImageUrl.trim()
+      : null;
+
   const requestedTenantId = parsePositiveInteger(body.tenantId);
 
   let tenantId: number;
@@ -337,18 +357,22 @@ export async function POST(request: NextRequest) {
     sessionClient.release();
   }
 
+  const creditCost =
+    mode === "video" ? VIDEO_PLAN_CREDIT_COST : IMAGE_GENERATION_CREDIT_COST;
+  const creditType = mode === "video" ? "studio_video" : "studio_image";
+
   // Credits are checked/deducted BEFORE the AI call, and never after --
   // an Owner who can't afford the generation must never be charged for one
   // that was attempted anyway.
   const creditsGranted = await deductCredits(
     tenantId,
-    IMAGE_GENERATION_CREDIT_COST,
-    "studio_image",
+    creditCost,
+    creditType,
     null,
   );
 
   if (!creditsGranted) {
-    const insufficientAnswer = `เครดิตไม่พอสำหรับสร้างภาพนี้ค่ะ (ต้องใช้ ${IMAGE_GENERATION_CREDIT_COST} เครดิต) กรุณาเติมเครดิตก่อนนะคะ`;
+    const insufficientAnswer = `เครดิตไม่พอสำหรับสร้าง${mode === "video" ? "แผนงานคลิป" : "ภาพ"}นี้ค่ะ (ต้องใช้ ${creditCost} เครดิต) กรุณาเติมเครดิตก่อนนะคะ`;
 
     await appendMessageLog({
       sessionId,
@@ -357,7 +381,8 @@ export async function POST(request: NextRequest) {
       answer: insufficientAnswer,
       metadata: {
         type: "krobstudio_insufficient_credits",
-        creditsRequired: IMAGE_GENERATION_CREDIT_COST,
+        mode,
+        creditsRequired: creditCost,
       },
     });
 
@@ -376,10 +401,117 @@ export async function POST(request: NextRequest) {
   const title =
     question.length > 80 ? `${question.slice(0, 77)}...` : question;
 
+  // "คลิป" mode never produces a real video file (no video-generation API
+  // is wired up yet) -- it only ever returns a text storyboard plan via a
+  // plain chat-completion call, and never inserts a studio_assets row
+  // (file_url is NOT NULL there, and there is no file). Kept as a
+  // separate, much simpler branch from the image path below rather than
+  // routing through video-creator.ts's runVideoCreator, which requires a
+  // full Marketing Workflow context (managerAnalysis/strategyBrief/
+  // contentWriterOutput) KrobStudio doesn't have -- same reasoning as why
+  // the image path calls generateAndReviewImageAsset directly instead of
+  // runImageCreator.
+  if (mode === "video") {
+    try {
+      const completion = await routeChatCompletion({
+        tenantId,
+        departmentKey: "krobstudio",
+        employeeKey: "krobstudio_video_plan",
+        model: VIDEO_PLAN_MODEL,
+        temperature: 0.5,
+        messages: [
+          {
+            role: "system",
+            content: [
+              "คุณช่วยเจ้าของร้านวางแผนคลิปวิดีโอสั้นสำหรับโซเชียลมีเดีย",
+              "ตอบเป็น storyboard แบบสั้นกระชับ แบ่งเป็นช็อตๆ (ช็อต 1, ช็อต 2, ...) แต่ละช็อตบอกภาพที่เห็นและความยาวโดยประมาณ",
+              "ตอบเป็นภาษาไทยเท่านั้น ห้ามอ้างว่าได้สร้างวิดีโอจริง เพราะนี่คือแผนงานเท่านั้น",
+              "ห้ามแต่งราคาหรือรายละเอียดสินค้าที่ไม่มีในคำอธิบาย",
+            ].join("\n"),
+          },
+          { role: "user", content: question },
+        ],
+      });
+
+      const storyboard = completion.content?.trim();
+
+      if (!storyboard) {
+        throw new Error("AI did not return a storyboard");
+      }
+
+      await appendMessageLog({
+        sessionId,
+        tenantTextId: tenant.tenant_id,
+        question,
+        answer: storyboard,
+        metadata: {
+          type: "krobstudio_video_plan",
+          creditsDeducted: creditCost,
+        },
+      });
+
+      return NextResponse.json({
+        sessionId,
+        question,
+        answer: storyboard,
+        asset: null,
+        isVideoPlan: true,
+        insufficientCredits: false,
+        creditsDeducted: creditCost,
+        historyCount: history.length,
+        processingTimeMs: Date.now() - startedAt,
+      });
+    } catch (error) {
+      await addCredits(tenantId, creditCost, "manual_adjustment");
+
+      console.error("KrobStudio video plan failed:", error);
+
+      const failureAnswer =
+        "ขออภัยค่ะ วางแผนคลิปไม่สำเร็จ ระบบคืนเครดิตให้แล้ว ลองใหม่อีกครั้งได้เลยค่ะ";
+
+      await appendMessageLog({
+        sessionId,
+        tenantTextId: tenant.tenant_id,
+        question,
+        answer: failureAnswer,
+        metadata: {
+          type: "krobstudio_generation_failed",
+          mode,
+          error: error instanceof Error ? error.message : "Unknown error",
+          creditsRefunded: creditCost,
+        },
+      });
+
+      return NextResponse.json(
+        {
+          sessionId,
+          question,
+          answer: failureAnswer,
+          asset: null,
+          insufficientCredits: false,
+          creditsDeducted: 0,
+          historyCount: history.length,
+          processingTimeMs: Date.now() - startedAt,
+        },
+        { status: 502 },
+      );
+    }
+  }
+
   try {
+    const referenceImageFile = referenceImageUrl
+      ? await readMediaFileFromUrl(referenceImageUrl)
+      : null;
+
     const generated = await generateAndReviewImageAsset({
       tenantId,
       mediaSubdirectory: `krobstudio/${tenantId}`,
+      referenceImage: referenceImageFile
+        ? {
+            base64: referenceImageFile.data.toString("base64"),
+            mimeType: referenceImageFile.mimeType,
+          }
+        : null,
       requestText: question,
       contentCaption: "",
       asset: {
@@ -433,7 +565,7 @@ export async function POST(request: NextRequest) {
         },
         qaPassed: generated.qaReport.passed,
         qaSummary: generated.qaReport.summary,
-        creditsDeducted: IMAGE_GENERATION_CREDIT_COST,
+        creditsDeducted: creditCost,
       },
     });
 
@@ -448,7 +580,7 @@ export async function POST(request: NextRequest) {
       },
       qaPassed: generated.qaReport.passed,
       insufficientCredits: false,
-      creditsDeducted: IMAGE_GENERATION_CREDIT_COST,
+      creditsDeducted: creditCost,
       historyCount: history.length,
       processingTimeMs: Date.now() - startedAt,
     });
@@ -458,11 +590,7 @@ export async function POST(request: NextRequest) {
     // generated image (the `if (!generated...)` path above) is NOT
     // refunded: a real image was produced and the real OpenAI cost was
     // already incurred either way.
-    await addCredits(
-      tenantId,
-      IMAGE_GENERATION_CREDIT_COST,
-      "manual_adjustment",
-    );
+    await addCredits(tenantId, creditCost, "manual_adjustment");
 
     console.error("KrobStudio chat generation failed:", error);
 
@@ -476,8 +604,9 @@ export async function POST(request: NextRequest) {
       answer: failureAnswer,
       metadata: {
         type: "krobstudio_generation_failed",
+        mode,
         error: error instanceof Error ? error.message : "Unknown error",
-        creditsRefunded: IMAGE_GENERATION_CREDIT_COST,
+        creditsRefunded: creditCost,
       },
     });
 

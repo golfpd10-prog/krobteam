@@ -1,0 +1,355 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import SlipUploadFlow from "@/components/billing/SlipUploadFlow";
+
+// Palette matches credits-packages-mockup.jsx exactly (same values already
+// used across src/components/studio/* -- see StudioEntityModal.tsx's
+// palette note).
+
+type BillingMode = "credits" | "packages";
+
+type CreditBundle = {
+  id: string;
+  credits: number;
+  price: number;
+  note: string;
+  popular?: boolean;
+};
+
+type PackagePlan = {
+  id: "starter" | "growth" | "business";
+  name: string;
+  price: number;
+  priceLabel: string;
+  depts: string[];
+  desc: string;
+  popular?: boolean;
+};
+
+const CREDIT_BUNDLES: CreditBundle[] = [
+  { id: "100", credits: 100, price: 190, note: "≈ ทำรูปได้ ~6-7 รูป" },
+  {
+    id: "300",
+    credits: 300,
+    price: 490,
+    note: "≈ ทำรูปได้ ~20 รูป",
+    popular: true,
+  },
+  { id: "700", credits: 700, price: 990, note: "≈ ทำรูปได้ ~46 รูป" },
+];
+
+const PACKAGES: PackagePlan[] = [
+  {
+    id: "starter",
+    name: "Starter",
+    price: 0,
+    priceLabel: "ฟรี",
+    depts: ["studio"],
+    desc: "เริ่มต้นทดลองใช้ Studio ด้วยระบบเครดิต",
+  },
+  {
+    id: "growth",
+    name: "Growth",
+    price: 1490,
+    priceLabel: "1,490/เดือน",
+    depts: ["studio", "marketing"],
+    desc: "ปลดล็อกทีม Marketing วางแผนกลยุทธ์ + ปฏิทินคอนเทนต์",
+    popular: true,
+  },
+  {
+    id: "business",
+    name: "Business",
+    price: 3990,
+    priceLabel: "3,990/เดือน",
+    depts: ["studio", "marketing", "marketplace"],
+    desc: "ครบทุกทีม รวม Marketplace เชื่อมออเดอร์/สต็อก + Flow เต็มรูปแบบ",
+  },
+];
+
+const DEPT_LABEL: Record<string, string> = {
+  studio: "Studio",
+  marketing: "Marketing",
+  marketplace: "Marketplace",
+};
+const ALL_DEPTS = ["studio", "marketing", "marketplace"];
+
+export default function BillingView({ tenantId }: { tenantId: number }) {
+  const [mode, setMode] = useState<BillingMode>("credits");
+  const [balance, setBalance] = useState<number | null>(null);
+  const [plan, setPlan] = useState<string>("starter");
+  const [selectedBundle, setSelectedBundle] = useState<CreditBundle | null>(
+    null,
+  );
+  const [selectedPackage, setSelectedPackage] =
+    useState<PackagePlan | null>(null);
+
+  async function refreshBalanceAndPlan() {
+    try {
+      const response = await fetch(
+        `/api/app/studio/credits?tenantId=${tenantId}`,
+        { cache: "no-store" },
+      );
+
+      if (!response.ok) {
+        return;
+      }
+
+      const body = (await response.json()) as {
+        balance: number;
+        plan: string;
+      };
+
+      setBalance(body.balance);
+      setPlan(body.plan);
+    } catch {
+      // Convenience display only.
+    }
+  }
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadInitial() {
+      try {
+        const response = await fetch(
+          `/api/app/studio/credits?tenantId=${tenantId}`,
+          { cache: "no-store" },
+        );
+
+        if (!response.ok || isCancelled) {
+          return;
+        }
+
+        const body = (await response.json()) as {
+          balance: number;
+          plan: string;
+        };
+
+        if (!isCancelled) {
+          setBalance(body.balance);
+          setPlan(body.plan);
+        }
+      } catch {
+        // Convenience display only.
+      }
+    }
+
+    void loadInitial();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [tenantId]);
+
+  const planLabel =
+    PACKAGES.find((p) => p.id === plan)?.name ?? "Starter";
+
+  return (
+    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F5F2EA]">
+      <div className="flex items-center justify-between border-b border-[#E4DECC] bg-white px-7 py-4">
+        <div>
+          <div className="text-[17px] font-semibold text-[#1C2027]">
+            เติมเครดิต / แพ็คเกจ
+          </div>
+          <div className="text-xs text-[#8A8577]">
+            ตอนนี้คุณมี{" "}
+            <span
+              className="font-semibold text-[#1C2027]"
+              style={{ fontFamily: "monospace" }}
+            >
+              {balance === null ? "…" : balance.toLocaleString("th-TH")}
+            </span>{" "}
+            เครดิต บนแพ็คเกจ{" "}
+            <span className="font-semibold text-[#1C2027]">
+              {planLabel}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex rounded-full bg-[#F2F0E8] p-1">
+          <button
+            type="button"
+            onClick={() => setMode("credits")}
+            className={[
+              "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
+              mode === "credits"
+                ? "bg-[#1C2027] text-[#F5F2EA]"
+                : "text-[#8A8577]",
+            ].join(" ")}
+          >
+            ● เติมเครดิต
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("packages")}
+            className={[
+              "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
+              mode === "packages"
+                ? "bg-[#1C2027] text-[#F5F2EA]"
+                : "text-[#8A8577]",
+            ].join(" ")}
+          >
+            ▦ แพ็คเกจ
+          </button>
+        </div>
+      </div>
+
+      <div className="p-7">
+        {mode === "credits" ? (
+          <div className="max-w-3xl">
+            <div className="mb-4 text-xs text-[#8A8577]">
+              เครดิตใช้ได้กับ KrobStudio (สร้างรูป/คลิป/ตัดต่อ) ไม่มีวันหมดอายุ
+              ซื้อเพิ่มได้ตลอดเวลา
+            </div>
+
+            <div className="mb-5 grid grid-cols-3 gap-3">
+              {CREDIT_BUNDLES.map((bundle) => (
+                <button
+                  key={bundle.id}
+                  type="button"
+                  onClick={() => setSelectedBundle(bundle)}
+                  className="relative rounded-2xl bg-white p-4 text-left"
+                  style={{
+                    border:
+                      selectedBundle?.id === bundle.id
+                        ? "2px solid #D4A657"
+                        : "1px solid #E4DECC",
+                  }}
+                >
+                  {bundle.popular && (
+                    <span className="absolute -top-2.5 left-4 rounded-full bg-[#D4A657] px-2 py-0.5 text-[10px] font-medium text-white">
+                      ยอดนิยม
+                    </span>
+                  )}
+                  <div className="mb-1 flex items-center gap-1.5">
+                    <span className="text-[#D4A657]">●</span>
+                    <span
+                      className="text-lg font-semibold"
+                      style={{ fontFamily: "monospace" }}
+                    >
+                      {bundle.credits.toLocaleString("th-TH")}
+                    </span>
+                  </div>
+                  <div className="mb-2 text-xs text-[#8A8577]">
+                    {bundle.note}
+                  </div>
+                  <div className="text-base font-medium text-[#1C2027]">
+                    ฿{bundle.price.toLocaleString("th-TH")}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {selectedBundle && (
+              <SlipUploadFlow
+                tenantId={tenantId}
+                requestType="credit"
+                creditsOrPackageId={selectedBundle.id}
+                amountBaht={selectedBundle.price}
+                label={`เครดิต ${selectedBundle.credits.toLocaleString("th-TH")}`}
+                onClose={() => setSelectedBundle(null)}
+                onSuccess={() => void refreshBalanceAndPlan()}
+              />
+            )}
+          </div>
+        ) : (
+          <div className="max-w-4xl">
+            <div className="mb-4 text-xs text-[#8A8577]">
+              แพ็คเกจปลดล็อกทีมงาน AI ตามแผนก — ยกเลิก/เปลี่ยนแพ็คเกจได้ทุกเดือน
+            </div>
+
+            <div className="mb-5 grid grid-cols-3 gap-3">
+              {PACKAGES.map((pkg) => {
+                const isCurrent = pkg.id === plan;
+
+                return (
+                  <div
+                    key={pkg.id}
+                    className="flex flex-col rounded-2xl bg-white p-4"
+                    style={{
+                      border: pkg.popular
+                        ? "2px solid #2F7A6E"
+                        : "1px solid #E4DECC",
+                    }}
+                  >
+                    {pkg.popular && (
+                      <span className="absolute -mt-6 ml-0 w-fit rounded-full bg-[#2F7A6E] px-2 py-0.5 text-[10px] font-medium text-white">
+                        ✦ แนะนำ
+                      </span>
+                    )}
+                    <div className="mb-0.5 text-sm font-semibold text-[#1C2027]">
+                      {pkg.name}
+                    </div>
+                    <div
+                      className="mb-2 text-lg font-medium text-[#1C2027]"
+                      style={{ fontFamily: "monospace" }}
+                    >
+                      {pkg.price === 0 ? "ฟรี" : `฿${pkg.priceLabel}`}
+                    </div>
+                    <div className="mb-3 flex-1 text-xs text-[#8A8577]">
+                      {pkg.desc}
+                    </div>
+
+                    <div className="mb-4 space-y-1.5">
+                      {ALL_DEPTS.map((dept) => {
+                        const has = pkg.depts.includes(dept);
+                        return (
+                          <div
+                            key={dept}
+                            className="flex items-center gap-1.5 text-xs"
+                          >
+                            <span
+                              style={{
+                                color: has ? "#2F7A6E" : "#C7C2B0",
+                              }}
+                            >
+                              {has ? "✓" : "🔒"}
+                            </span>
+                            <span
+                              style={{
+                                color: has ? "#1C2027" : "#C7C2B0",
+                              }}
+                            >
+                              {DEPT_LABEL[dept]}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => !isCurrent && setSelectedPackage(pkg)}
+                      disabled={isCurrent}
+                      className="w-full rounded-xl py-2 text-xs font-medium"
+                      style={{
+                        background: isCurrent ? "#F2F0E8" : "#1C2027",
+                        color: isCurrent ? "#8A8577" : "#F5F2EA",
+                      }}
+                    >
+                      {isCurrent ? "แพ็คเกจปัจจุบัน" : "อัพเกรด →"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {selectedPackage && (
+              <SlipUploadFlow
+                tenantId={tenantId}
+                requestType="package"
+                creditsOrPackageId={selectedPackage.id}
+                amountBaht={selectedPackage.price}
+                label={`แพ็คเกจ ${selectedPackage.name}`}
+                onClose={() => setSelectedPackage(null)}
+                onSuccess={() => void refreshBalanceAndPlan()}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

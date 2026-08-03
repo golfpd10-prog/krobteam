@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+import { Suspense } from "react";
 
 import OwnerSidebar from "@/components/layout/OwnerSidebar";
 import OwnerTopbar from "@/components/layout/OwnerTopbar";
+import UpgradeRequiredModal from "@/components/layout/UpgradeRequiredModal";
 import { ChatWidgetProvider } from "@/components/secretary-mali/ChatWidgetProvider";
 import OwnerChatWidget from "@/components/secretary-mali/OwnerChatWidget";
 import { getOwnKnowledgeBases } from "@/lib/owner-knowledge-bases";
@@ -49,6 +51,10 @@ export default async function OwnerLayout({
         </div>
 
         <OwnerChatWidget knowledgeBases={knowledgeBases} />
+
+        <Suspense fallback={null}>
+          <UpgradeRequiredModal />
+        </Suspense>
       </div>
     </ChatWidgetProvider>
   );

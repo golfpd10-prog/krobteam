@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import SlipUploadFlow from "@/components/billing/SlipUploadFlow";
 
@@ -76,7 +77,10 @@ const DEPT_LABEL: Record<string, string> = {
 const ALL_DEPTS = ["studio", "marketing", "marketplace"];
 
 export default function BillingView({ tenantId }: { tenantId: number }) {
-  const [mode, setMode] = useState<BillingMode>("credits");
+  const searchParams = useSearchParams();
+  const initialMode: BillingMode =
+    searchParams.get("tab") === "packages" ? "packages" : "credits";
+  const [mode, setMode] = useState<BillingMode>(initialMode);
   const [balance, setBalance] = useState<number | null>(null);
   const [plan, setPlan] = useState<string>("starter");
   const [selectedBundle, setSelectedBundle] = useState<CreditBundle | null>(

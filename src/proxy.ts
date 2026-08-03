@@ -3,6 +3,10 @@ import type { NextRequest } from "next/server";
 
 import { getSessionUser, SESSION_COOKIE_NAME } from "@/lib/auth-session";
 import { db } from "@/lib/db";
+import {
+  gatedDepartmentForPath,
+  planIncludesDepartment,
+} from "@/lib/plan-access";
 
 // Paths reachable with no session at all.
 const PUBLIC_PATHS = new Set([
@@ -112,6 +116,15 @@ async function needsOnboarding(tenantId: number): Promise<boolean> {
   return (result.rows[0]?.onboarding_completed_at ?? null) === null;
 }
 
+async function getTenantPlan(tenantId: number): Promise<string> {
+  const result = await db.query<{ plan: string }>(
+    `SELECT plan FROM tenants WHERE id = $1;`,
+    [tenantId],
+  );
+
+  return result.rows[0]?.plan ?? "starter";
+}
+
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -154,6 +167,44 @@ export default async function proxy(request: NextRequest) {
       (await needsOnboarding(user.tenantId))
     ) {
       return NextResponse.redirect(new URL("/app/onboarding", request.url));
+    }
+
+    // Department gating by tenants.plan (Starter=Studio only, Growth=
+    // +Marketing, Business=+Marketplace -- see src/lib/plan-access.ts).
+    // Admin preview mode (tenantId === null) bypasses this the same way it
+    // bypasses onboarding above -- nothing to gate against without a real
+    // tenant. KrobStudio itself is never gated (gatedDepartmentForPath
+    // returns null for it), matching every plan including Starter.
+    const requiredDepartment = gatedDepartmentForPath(pathname);
+
+    if (requiredDepartment && user.tenantId !== null) {
+      const plan = await getTenantPlan(user.tenantId);
+
+      if (!planIncludesDepartment(plan, requiredDepartment)) {
+        if (isApiPath) {
+          return NextResponse.json(
+            {
+              error: "Forbidden",
+              message: "แพ็คเกจปัจจุบันไม่ครอบคลุมแผนกนี้",
+              requiredDepartment,
+            },
+            { status: 403 },
+          );
+        }
+
+        // Redirects to a page every plan can reach (never the blocked page
+        // itself) with a query flag UpgradeRequiredModal (mounted in
+        // src/app/app/layout.tsx) picks up to show the "อัพเกรดแพ็คเกจ"
+        // popup -- closing it just clears the flag, leaving the Owner on
+        // this already-accessible page, matching "ปิดป๊อปอัพแล้วเด้งกลับไป
+        // หน้าที่มีสิทธิ์ใช้งานอยู่".
+        const upgradeUrl = new URL("/app", request.url);
+        upgradeUrl.searchParams.set(
+          "upgradeRequired",
+          requiredDepartment,
+        );
+        return NextResponse.redirect(upgradeUrl);
+      }
     }
 
     return NextResponse.next();

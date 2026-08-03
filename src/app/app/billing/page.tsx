@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import BillingView from "@/components/billing/BillingView";
 import { requireOwnerUser } from "@/lib/owner-auth";
@@ -13,7 +15,9 @@ export default async function BillingPage() {
 
   return (
     <div className="px-7 py-6">
-      <BillingView tenantId={user.tenantId} />
+      <Suspense fallback={null}>
+        <BillingView tenantId={user.tenantId} />
+      </Suspense>
     </div>
   );
 }

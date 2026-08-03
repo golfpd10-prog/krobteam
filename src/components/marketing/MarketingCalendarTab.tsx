@@ -1,0 +1,323 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+type CalendarAccount = {
+  id: number;
+  pageName: string;
+  platform: string;
+};
+
+type CalendarPost = {
+  id: number;
+  socialAccountId: number;
+  pageName: string;
+  platform: string;
+  caption: string | null;
+  mediaType: string;
+  status: string;
+  facebookPostId: string | null;
+  dateForCalendar: string;
+};
+
+type CalendarData = {
+  accounts: CalendarAccount[];
+  posts: CalendarPost[];
+};
+
+const PLATFORM_COLOR: Record<string, string> = {
+  facebook: "#4A6FA5",
+};
+
+const PLATFORM_LABEL: Record<string, string> = {
+  facebook: "Facebook",
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: "รอผล",
+  posted: "โพสต์แล้ว",
+  failed: "ล้มเหลว",
+};
+
+const STATUS_COLOR: Record<string, string> = {
+  pending: "#D4A657",
+  posted: "#2F7A6E",
+  failed: "#E85D75",
+};
+
+const WEEKDAY_LABELS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+function dateKey(value: string): string {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function buildMonthGrid(year: number, month: number): (Date | null)[] {
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const leadingBlanks = firstDay.getDay();
+
+  const cells: (Date | null)[] = Array.from(
+    { length: leadingBlanks },
+    () => null,
+  );
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push(new Date(year, month, day));
+  }
+
+  while (cells.length % 7 !== 0) {
+    cells.push(null);
+  }
+
+  return cells;
+}
+
+export default function MarketingCalendarTab({
+  tenantId,
+}: {
+  tenantId: number;
+}) {
+  const [data, setData] = useState<CalendarData | null>(null);
+  const [accountFilter, setAccountFilter] = useState<string>("all");
+  const [cursor, setCursor] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function load() {
+      const params = new URLSearchParams({ tenantId: String(tenantId) });
+
+      if (accountFilter !== "all") {
+        params.set("accountId", accountFilter);
+      }
+
+      const response = await fetch(
+        `/api/app/marketing/calendar?${params.toString()}`,
+        { cache: "no-store" },
+      );
+
+      if (!response.ok || isCancelled) {
+        return;
+      }
+
+      const body = (await response.json()) as CalendarData;
+
+      if (!isCancelled) {
+        setData(body);
+        setSelectedDay(null);
+      }
+    }
+
+    void load();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [tenantId, accountFilter]);
+
+  const postsByDay = useMemo(() => {
+    const map = new Map<string, CalendarPost[]>();
+
+    for (const post of data?.posts ?? []) {
+      const key = dateKey(post.dateForCalendar);
+      const existing = map.get(key) ?? [];
+      existing.push(post);
+      map.set(key, existing);
+    }
+
+    return map;
+  }, [data]);
+
+  const platformsPresent = useMemo(() => {
+    const set = new Set<string>();
+    for (const account of data?.accounts ?? []) {
+      set.add(account.platform);
+    }
+    return Array.from(set);
+  }, [data]);
+
+  const grid = buildMonthGrid(cursor.year, cursor.month);
+  const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString(
+    "th-TH",
+    { month: "long", year: "numeric" },
+  );
+
+  const selectedPosts = selectedDay ? postsByDay.get(selectedDay) ?? [] : [];
+
+  return (
+    <div className="flex gap-4">
+      <div className="flex-1 rounded-2xl border border-[#E4DECC] bg-white p-4">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="เดือนก่อนหน้า"
+              onClick={() =>
+                setCursor((prev) => {
+                  const month = prev.month - 1;
+                  return month < 0
+                    ? { year: prev.year - 1, month: 11 }
+                    : { year: prev.year, month };
+                })
+              }
+              className="rounded-full px-2 py-1 text-sm text-[#8A8577] hover:bg-[#F5F2EA]"
+            >
+              ‹
+            </button>
+            <span className="text-sm font-medium text-[#1C2027]">
+              {monthLabel}
+            </span>
+            <button
+              type="button"
+              aria-label="เดือนถัดไป"
+              onClick={() =>
+                setCursor((prev) => {
+                  const month = prev.month + 1;
+                  return month > 11
+                    ? { year: prev.year + 1, month: 0 }
+                    : { year: prev.year, month };
+                })
+              }
+              className="rounded-full px-2 py-1 text-sm text-[#8A8577] hover:bg-[#F5F2EA]"
+            >
+              ›
+            </button>
+          </div>
+
+          <select
+            value={accountFilter}
+            onChange={(event) => setAccountFilter(event.target.value)}
+            className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs text-[#1C2027]"
+          >
+            <option value="all">ทุกบัญชี</option>
+            {(data?.accounts ?? []).map((account) => (
+              <option key={account.id} value={String(account.id)}>
+                {account.pageName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[#8A8577]">
+          {WEEKDAY_LABELS.map((label) => (
+            <div key={label} className="py-1">
+              {label}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {grid.map((date, index) => {
+            if (!date) {
+              return <div key={`blank-${index}`} className="aspect-square" />;
+            }
+
+            const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+            const posts = postsByDay.get(key) ?? [];
+            const isSelected = selectedDay === key;
+
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSelectedDay(isSelected ? null : key)}
+                className="flex aspect-square flex-col items-center justify-start gap-1 rounded-lg p-1 text-xs"
+                style={{
+                  background: isSelected ? "#F5F2EA" : "transparent",
+                  border: isSelected
+                    ? "1px solid #D4A657"
+                    : "1px solid transparent",
+                  color: "#1C2027",
+                }}
+              >
+                <span>{date.getDate()}</span>
+                {posts.length > 0 && (
+                  <div className="flex flex-wrap justify-center gap-0.5">
+                    {posts.slice(0, 4).map((post) => (
+                      <span
+                        key={post.id}
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{
+                          background:
+                            PLATFORM_COLOR[post.platform] ?? "#8A8577",
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {platformsPresent.length > 0 && (
+          <div className="mt-4 flex items-center gap-3 border-t border-[#E4DECC] pt-3 text-[11px] text-[#8A8577]">
+            {platformsPresent.map((platform) => (
+              <div key={platform} className="flex items-center gap-1.5">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: PLATFORM_COLOR[platform] ?? "#8A8577" }}
+                />
+                {PLATFORM_LABEL[platform] ?? platform}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="w-[260px] shrink-0 rounded-2xl border border-[#E4DECC] bg-white p-4">
+        <div className="mb-3 text-sm font-medium text-[#1C2027]">
+          {selectedDay
+            ? new Date(
+                Number(selectedDay.split("-")[0]),
+                Number(selectedDay.split("-")[1]),
+                Number(selectedDay.split("-")[2]),
+              ).toLocaleDateString("th-TH", {
+                day: "numeric",
+                month: "long",
+              })
+            : "เลือกวันที่เพื่อดูรายละเอียด"}
+        </div>
+
+        {selectedDay && selectedPosts.length === 0 && (
+          <div className="text-xs text-[#8A8577]">ไม่มีโพสต์ในวันนี้</div>
+        )}
+
+        <div className="space-y-3">
+          {selectedPosts.map((post) => (
+            <div
+              key={post.id}
+              className="rounded-xl border border-[#E4DECC] p-2.5 text-xs"
+            >
+              <div className="mb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-medium text-[#1C2027]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      background: PLATFORM_COLOR[post.platform] ?? "#8A8577",
+                    }}
+                  />
+                  {post.pageName}
+                </span>
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white"
+                  style={{ background: STATUS_COLOR[post.status] ?? "#8A8577" }}
+                >
+                  {STATUS_LABEL[post.status] ?? post.status}
+                </span>
+              </div>
+              <div className="text-[#8A8577]">
+                {post.caption ? post.caption : "(ไม่มีแคปชั่น)"}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

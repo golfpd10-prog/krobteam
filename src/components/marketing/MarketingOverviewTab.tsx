@@ -1,0 +1,195 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type AccountStats = {
+  id: number;
+  pageName: string;
+  platform: string;
+  fanCount: number | null;
+  followersCount: number | null;
+};
+
+type JobStats = {
+  total: number;
+  posted: number;
+  failed: number;
+  pending: number;
+  successRate: number | null;
+};
+
+type OverviewData = {
+  accounts: AccountStats[];
+  jobStats: JobStats;
+  engagementHistoryAvailable: boolean;
+  topPostAvailable: boolean;
+};
+
+export default function MarketingOverviewTab({
+  tenantId,
+}: {
+  tenantId: number;
+}) {
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function load() {
+      try {
+        const response = await fetch(
+          `/api/app/marketing/overview?tenantId=${tenantId}`,
+          { cache: "no-store" },
+        );
+
+        if (!response.ok || isCancelled) {
+          return;
+        }
+
+        const body = (await response.json()) as OverviewData;
+
+        if (!isCancelled) {
+          setData(body);
+        }
+      } finally {
+        if (!isCancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void load();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [tenantId]);
+
+  if (loading) {
+    return <div className="text-xs text-[#8A8577]">กำลังโหลด…</div>;
+  }
+
+  if (!data) {
+    return (
+      <div className="text-xs text-[#8A8577]">โหลดข้อมูลไม่สำเร็จ</div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-[#1C2027]">
+            ผู้ติดตาม
+          </div>
+          {data.accounts.length === 0 ? (
+            <div className="text-xs text-[#8A8577]">
+              ยังไม่มี Facebook Page ที่เชื่อมต่อ
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {data.accounts.map((account) => {
+                const count =
+                  account.followersCount ?? account.fanCount ?? null;
+
+                return (
+                  <div
+                    key={account.id}
+                    className="flex items-center justify-between text-xs"
+                  >
+                    <span className="text-[#1C2027]">
+                      {account.pageName}
+                    </span>
+                    <span
+                      className="font-semibold text-[#1C2027]"
+                      style={{ fontFamily: "monospace" }}
+                    >
+                      {count === null
+                        ? "ไม่ทราบ"
+                        : count.toLocaleString("th-TH")}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-[#1C2027]">
+            สถิติการโพสต์
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <div className="text-[#8A8577]">โพสต์ทั้งหมด</div>
+              <div
+                className="text-base font-semibold text-[#1C2027]"
+                style={{ fontFamily: "monospace" }}
+              >
+                {data.jobStats.total}
+              </div>
+            </div>
+            <div>
+              <div className="text-[#8A8577]">สำเร็จ</div>
+              <div
+                className="text-base font-semibold text-[#2F7A6E]"
+                style={{ fontFamily: "monospace" }}
+              >
+                {data.jobStats.posted}
+              </div>
+            </div>
+            <div>
+              <div className="text-[#8A8577]">ล้มเหลว</div>
+              <div
+                className="text-base font-semibold text-[#E85D75]"
+                style={{ fontFamily: "monospace" }}
+              >
+                {data.jobStats.failed}
+              </div>
+            </div>
+            <div>
+              <div className="text-[#8A8577]">อัตราสำเร็จ</div>
+              <div
+                className="text-base font-semibold text-[#1C2027]"
+                style={{ fontFamily: "monospace" }}
+              >
+                {data.jobStats.successRate === null
+                  ? "—"
+                  : `${Math.round(data.jobStats.successRate * 100)}%`}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+        <div className="mb-4 flex items-center gap-1.5">
+          <span className="text-[#2F7A6E]" aria-hidden>
+            ▦
+          </span>
+          <span className="text-sm font-medium text-[#1C2027]">
+            เอนเกจเมนต์ 7 วันล่าสุด
+          </span>
+        </div>
+        <div className="rounded-xl border border-dashed border-[#D8D2BE] px-4 py-6 text-center text-xs text-[#8A8577]">
+          ยังไม่มีข้อมูล engagement — ต้องเชื่อม Facebook Insights API เพิ่ม
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+        <div className="mb-3 flex items-center gap-1.5">
+          <span className="text-[#D4A657]" aria-hidden>
+            ★
+          </span>
+          <span className="text-sm font-medium text-[#1C2027]">
+            โพสต์ที่เอนเกจเมนต์สูงสุด
+          </span>
+        </div>
+        <div className="rounded-xl border border-dashed border-[#D8D2BE] px-4 py-6 text-center text-xs text-[#8A8577]">
+          ยังไม่มีข้อมูล — ต้องเชื่อม Facebook Insights API เพิ่ม
+        </div>
+      </div>
+    </div>
+  );
+}

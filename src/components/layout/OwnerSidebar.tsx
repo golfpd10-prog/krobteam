@@ -14,6 +14,7 @@ const navigationItems = [
   { label: "สินค้า", href: "/app/products" },
   { label: "Knowledge Base", href: "/app/knowledge-bases" },
   { label: "Publishing", href: "/app/publishing" },
+  { label: "Marketing", href: "/app/marketing" },
   { label: "KrobStudio", href: "/app/studio" },
   { label: "เติมเครดิต/แพ็คเกจ", href: "/app/billing" },
 ];

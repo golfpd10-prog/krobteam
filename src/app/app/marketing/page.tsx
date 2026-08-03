@@ -1,7 +1,19 @@
-import { redirect } from "next/navigation";
+import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
+import MarketingView from "@/components/marketing/MarketingView";
+import { requireOwnerUser } from "@/lib/owner-auth";
 
-// "การตลาด" (Marketing) is merged into "กิจกรรมทั้งหมด" (Activity) --
-// see src/app/app/activity/page.tsx.
-export default function OwnerMarketingRedirectPage() {
-  redirect("/app/activity");
+export const dynamic = "force-dynamic";
+
+export default async function MarketingPage() {
+  const user = await requireOwnerUser();
+
+  if (user.tenantId === null) {
+    return <AdminPreviewNotice />;
+  }
+
+  return (
+    <div className="px-7 py-6">
+      <MarketingView tenantId={user.tenantId} />
+    </div>
+  );
 }

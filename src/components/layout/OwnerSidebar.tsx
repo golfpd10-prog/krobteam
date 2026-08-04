@@ -35,7 +35,7 @@ export default function OwnerSidebar({
   }
 
   return (
-    <aside className="mt-0 flex min-h-screen w-[220px] shrink-0 flex-col gap-[22px] bg-owner-sidebar px-3.5 py-5 text-white">
+    <aside className="sticky top-0 flex h-screen w-[220px] shrink-0 flex-col gap-[22px] overflow-y-auto bg-owner-sidebar px-3.5 py-5 text-white">
       <div className="px-2">
         <p className="text-[17px] font-bold tracking-tight">
           KrobTeam

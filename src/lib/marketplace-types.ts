@@ -1,0 +1,134 @@
+// Client-safe types/constants for KrobMarketplace -- no `db`/pg import
+// here (same reason as team-departments.ts's split: this must be safe to
+// import from Client Components without dragging the Postgres driver into
+// the browser bundle).
+
+export type ShopPlatform = "shopee" | "lazada" | "manual";
+
+export const SHOP_PLATFORM_LABEL: Record<ShopPlatform, string> = {
+  shopee: "Shopee",
+  lazada: "Lazada",
+  manual: "ออเดอร์ทั่วไป (ไม่ผูกแพลตฟอร์ม)",
+};
+
+export type ConnectedShop = {
+  id: number;
+  tenantId: number;
+  platform: ShopPlatform;
+  shopName: string;
+  hasCredentials: boolean;
+  connectedAt: string;
+  updatedAt: string;
+};
+
+// Per Owner's agreed 10-value enum (2026-08-04). Covers both fulfillment
+// progress (to_print..completed) and terminal non-fulfillment states
+// (failed/unpaid/paused/cancelled/returned) in one column -- see
+// orders.status's CHECK constraint (20260804_create_orders.sql).
+export type OrderStatus =
+  | "to_print"
+  | "awaiting_pickup"
+  | "in_transit"
+  | "delivered"
+  | "completed"
+  | "failed"
+  | "unpaid"
+  | "paused"
+  | "cancelled"
+  | "returned";
+
+export const ORDER_STATUS_VALUES: OrderStatus[] = [
+  "to_print",
+  "awaiting_pickup",
+  "in_transit",
+  "delivered",
+  "completed",
+  "failed",
+  "unpaid",
+  "paused",
+  "cancelled",
+  "returned",
+];
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  to_print: "รอพิมพ์ใบจัดส่ง",
+  awaiting_pickup: "รอเข้ารับพัสดุ",
+  in_transit: "อยู่ระหว่างขนส่ง",
+  delivered: "ส่งถึงแล้ว",
+  completed: "สำเร็จ",
+  failed: "ล้มเหลว",
+  unpaid: "รอชำระเงิน",
+  paused: "พักไว้",
+  cancelled: "ยกเลิกแล้ว",
+  returned: "ตีกลับ",
+};
+
+export function isOrderStatus(value: unknown): value is OrderStatus {
+  return (
+    typeof value === "string" &&
+    ORDER_STATUS_VALUES.includes(value as OrderStatus)
+  );
+}
+
+export type OrderItem = {
+  name: string;
+  variantLabel: string | null;
+  quantity: number;
+  unitPrice: number;
+};
+
+export type Order = {
+  id: number;
+  tenantId: number;
+  shopId: number;
+  shopName: string;
+  shopPlatform: ShopPlatform;
+  customerId: number | null;
+  customerName: string | null;
+  externalOrderId: string | null;
+  items: OrderItem[];
+  totalAmount: number;
+  status: OrderStatus;
+  courier: string | null;
+  trackingNumber: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// Per Owner's agreed 4-value enum (2026-08-04) -- per (product, shop) pair,
+// see product_shop_listings's CHECK constraint
+// (20260804_create_product_shop_listings.sql). Deliberately NOT the same
+// type as products.status (stock-health: good/neutral/warning/critical,
+// see product-types.ts) -- different concept entirely.
+export type ListingStatus = "active" | "needs_edit" | "disabled" | "draft";
+
+export const LISTING_STATUS_VALUES: ListingStatus[] = [
+  "active",
+  "needs_edit",
+  "disabled",
+  "draft",
+];
+
+export const LISTING_STATUS_LABEL: Record<ListingStatus, string> = {
+  active: "วางขายอยู่",
+  needs_edit: "ต้องแก้ไข",
+  disabled: "ปิดใช้งาน",
+  draft: "แบบร่าง",
+};
+
+export function isListingStatus(value: unknown): value is ListingStatus {
+  return (
+    typeof value === "string" &&
+    LISTING_STATUS_VALUES.includes(value as ListingStatus)
+  );
+}
+
+export type ProductShopListing = {
+  id: number;
+  productId: number;
+  shopId: number;
+  shopName: string;
+  shopPlatform: ShopPlatform;
+  externalListingId: string | null;
+  status: ListingStatus;
+};

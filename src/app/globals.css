@@ -22,19 +22,25 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 
-  /* Owner Mode design tokens -- copied verbatim from
-     docs/owner-mode-mockup-v3.html's :root so every /app/* component built
-     against the mockup can use matching bg-owner-NAME and text-owner-NAME
-     utilities instead of re-guessing colors. Not used outside /app/* -- the
-     Admin side keeps its existing slate/emerald Tailwind defaults untouched. */
-  --color-owner-brand: #1f9d6b;
-  --color-owner-brand-dark: #167a52;
+  /* Owner Mode design tokens. Originally copied verbatim from
+     docs/owner-mode-mockup-v3.html's :root; brand/plane/sidebar/ink were
+     re-pointed 2026-08-04 to match the palette already proven consistent
+     across 7+ Studio/Billing/Marketing components (bg-[#F5F2EA]/#181C24/
+     #2F7A6E/#D4A657/#E85D75/#1C2027 arbitrary-value classes, see
+     StudioEntityModal.tsx's palette note) -- same token names, new values,
+     so every existing bg-owner-NAME/text-owner-NAME utility across /app/*
+     picks up the new palette automatically. good/warning/serious/critical/
+     grid/border are untouched -- no reference value exists for those in
+     either mockup. Not used outside /app/* -- the Admin side keeps its
+     existing slate/emerald Tailwind defaults untouched. */
+  --color-owner-brand: #2f7a6e;
+  --color-owner-brand-dark: #256155;
   --color-owner-brand-soft: #e6f5ee;
   --color-owner-surface: #fcfcfb;
-  --color-owner-plane: #f4f4f1;
-  --color-owner-sidebar: #14161a;
+  --color-owner-plane: #f5f2ea;
+  --color-owner-sidebar: #181c24;
   --color-owner-sidebar-soft: #8b8d94;
-  --color-owner-ink: #0b0b0b;
+  --color-owner-ink: #1c2027;
   --color-owner-ink-2: #52514e;
   --color-owner-muted: #898781;
   --color-owner-border: rgba(11, 11, 11, 0.1);

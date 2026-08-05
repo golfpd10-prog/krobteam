@@ -59,7 +59,7 @@ export default function MarketplaceView({ tenantId }: { tenantId: number }) {
       <div className="p-6">
         {tab === "orders" && <MarketplaceOrdersTab tenantId={tenantId} />}
         {tab === "products" && <MarketplaceProductsTab tenantId={tenantId} />}
-        {tab === "shipping" && <MarketplaceShippingTab />}
+        {tab === "shipping" && <MarketplaceShippingTab tenantId={tenantId} />}
       </div>
     </div>
   );

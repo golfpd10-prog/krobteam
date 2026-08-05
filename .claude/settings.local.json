@@ -206,7 +206,12 @@
       "WebFetch(domain:docs.kie.ai)",
       "WebFetch(domain:platform.lumalabs.ai)",
       "WebFetch(domain:fal.ai)",
-      "WebFetch(domain:docs.agents.lumalabs.ai)"
+      "WebFetch(domain:docs.agents.lumalabs.ai)",
+      "Bash(dig +short krobteam.com A)",
+      "Bash(dig +short www.krobteam.com A)",
+      "Bash(npm audit *)",
+      "Bash(file /tmp/claude-0/-opt-goblin-web-admin-frontend/554147e3-9ea7-4420-a627-ec3bc473738b/scratchpad/fonts/*.ttf)",
+      "Bash(tee /tmp/claude-0/-opt-goblin-web-admin-frontend/14687ca7-1338-4ea2-bc98-50ea4af9a11b/scratchpad/tsc-out.txt)"
     ]
   }
 }

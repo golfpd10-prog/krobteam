@@ -99,11 +99,15 @@ export default function MarketplaceShippingTab({
                 {order.courier ?? "ยังไม่ระบุขนส่ง"}
               </div>
 
+              {/* color is inline -- see MarketplaceView.tsx's tab-button
+                  comment: globals.css's unlayered `button { color: inherit }`
+                  reset beats any Tailwind text-* class on a <button>. */}
               <button
                 type="button"
                 disabled
                 title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium text-[#8A8577] opacity-60"
+                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#8A8577" }}
               >
                 พิมพ์ใบจัดส่ง (เร็วๆ นี้)
               </button>
@@ -112,7 +116,8 @@ export default function MarketplaceShippingTab({
                 type="button"
                 disabled
                 title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium text-[#8A8577] opacity-60"
+                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#8A8577" }}
               >
                 สร้าง QR/บาร์โค้ด (เร็วๆ นี้)
               </button>

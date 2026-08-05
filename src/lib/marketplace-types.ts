@@ -85,6 +85,12 @@ export type Order = {
   shopPlatform: ShopPlatform;
   customerId: number | null;
   customerName: string | null;
+  // customers.order_count === 1 at read time -- a real, computed signal
+  // ("this customer has exactly one order on record, ever"), not literally
+  // "this was their first order" if they've ordered again since this row
+  // was read. No per-order historical snapshot exists to make that exact
+  // distinction, so this is the closest honest proxy available.
+  isNewCustomer: boolean;
   externalOrderId: string | null;
   items: OrderItem[];
   totalAmount: number;
@@ -93,6 +99,49 @@ export type Order = {
   trackingNumber: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+// Mockup's 4 SLA cards, reinterpreted against what's actually derivable --
+// there is no due-date/SLA-deadline column anywhere in the schema, so
+// "due within 24h" is computed as "unshipped and created within the last
+// 24h" (not "will breach a deadline in the next 24h", which nothing here
+// could ever compute honestly). See getOrderSlaSummary in marketplace.ts.
+export type OrderSlaSummary = {
+  due24h: number;
+  overdue: number;
+  shipIssue: number;
+  returns: number;
+};
+
+export type MarketplaceProductListingSummary = {
+  shopId: number;
+  shopName: string;
+  shopPlatform: ShopPlatform;
+  status: ListingStatus;
+};
+
+export type MarketplaceProductVariantSummary = {
+  id: number;
+  optionLabel: string;
+  optionValue: string;
+  sku: string;
+  price: number;
+  stock: number;
+};
+
+export type MarketplaceProductSummary = {
+  id: number;
+  name: string;
+  sku: string;
+  price: number;
+  stock: number;
+  variants: MarketplaceProductVariantSummary[];
+  listings: MarketplaceProductListingSummary[];
+  // Precedence when a product's real per-shop listings disagree:
+  // needs_edit (something's broken, most urgent) > draft (not set up yet)
+  // > disabled (intentionally off) > active (all good, least urgent to
+  // surface). "draft" with zero listings at all (never listed anywhere).
+  aggregateStatus: ListingStatus;
 };
 
 // Per Owner's agreed 4-value enum (2026-08-04) -- per (product, shop) pair,

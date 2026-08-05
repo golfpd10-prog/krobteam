@@ -3,8 +3,10 @@ import { decryptToken, encryptToken } from "@/lib/token-encryption";
 import type {
   ConnectedShop,
   ListingStatus,
+  MarketplaceProductSummary,
   Order,
   OrderItem,
+  OrderSlaSummary,
   OrderStatus,
   ProductShopListing,
   ShopPlatform,
@@ -119,6 +121,7 @@ type OrderRow = {
   shop_platform: ShopPlatform;
   customer_id: string | null;
   customer_name: string | null;
+  customer_order_count: number | null;
   external_order_id: string | null;
   items: OrderItem[];
   total_amount: string;
@@ -138,6 +141,7 @@ function mapOrder(row: OrderRow): Order {
     shopPlatform: row.shop_platform,
     customerId: row.customer_id === null ? null : Number(row.customer_id),
     customerName: row.customer_name,
+    isNewCustomer: row.customer_order_count === 1,
     externalOrderId: row.external_order_id,
     items: row.items,
     totalAmount: Number(row.total_amount),
@@ -154,6 +158,7 @@ const ORDER_SELECT = `
     orders.id, orders.tenant_id, orders.shop_id,
     connected_shops.shop_name, connected_shops.platform AS shop_platform,
     orders.customer_id, customers.name AS customer_name,
+    customers.order_count AS customer_order_count,
     orders.external_order_id, orders.items, orders.total_amount,
     orders.status, orders.courier, orders.tracking_number,
     orders.created_at, orders.updated_at
@@ -481,4 +486,207 @@ export async function upsertProductShopListing(
       input.externalListingId ?? null,
     ],
   );
+}
+
+// Applies to every existing listing of a product at once -- backs
+// MarketplaceProductsTab's per-row on/off toggle (mockup's `active`
+// state), which the mockup shows as one switch per product row rather
+// than per shop. Only touches listings that already exist (a product with
+// zero listings has nothing to flip); doesn't create new ones.
+export async function setAllProductListingsStatus(
+  tenantId: number,
+  productId: number,
+  status: ListingStatus,
+): Promise<void> {
+  await db.query(
+    `
+      UPDATE product_shop_listings
+      SET status = $1, updated_at = NOW()
+      WHERE tenant_id = $2 AND product_id = $3;
+    `,
+    [status, tenantId, productId],
+  );
+}
+
+/**
+ * Mockup's 4 SLA cards, computed from real order data only -- see
+ * OrderSlaSummary's comment in marketplace-types.ts for why "due within
+ * 24h" is reinterpreted as "unshipped, created within the last 24h"
+ * rather than a true deadline (no due-date column exists anywhere).
+ * shipIssue counts status='failed'; "returns" counts status='returned' --
+ * the schema has no separate "return requested" state yet, so a pending
+ * return request isn't distinguishable from one already completed.
+ */
+export async function getOrderSlaSummary(
+  tenantId: number,
+): Promise<OrderSlaSummary> {
+  const result = await db.query<{
+    due24h: string;
+    overdue: string;
+    ship_issue: string;
+    returns: string;
+  }>(
+    `
+      SELECT
+        COUNT(*) FILTER (
+          WHERE status IN ('to_print', 'awaiting_pickup')
+            AND created_at >= NOW() - INTERVAL '24 hours'
+        )::text AS due24h,
+        COUNT(*) FILTER (
+          WHERE status IN ('to_print', 'awaiting_pickup')
+            AND created_at < NOW() - INTERVAL '24 hours'
+        )::text AS overdue,
+        COUNT(*) FILTER (WHERE status = 'failed')::text AS ship_issue,
+        COUNT(*) FILTER (WHERE status = 'returned')::text AS returns
+      FROM orders
+      WHERE tenant_id = $1;
+    `,
+    [tenantId],
+  );
+
+  const row = result.rows[0];
+
+  return {
+    due24h: Number(row?.due24h ?? "0"),
+    overdue: Number(row?.overdue ?? "0"),
+    shipIssue: Number(row?.ship_issue ?? "0"),
+    returns: Number(row?.returns ?? "0"),
+  };
+}
+
+const LISTING_STATUS_PRECEDENCE: ListingStatus[] = [
+  "needs_edit",
+  "draft",
+  "disabled",
+  "active",
+];
+
+// A product's real listings can disagree across shops by design (that's
+// the whole reason product_shop_listings is a join table, not a column on
+// products -- see that migration's comment). The mockup's ProductsTab
+// shows one status per row though, so this picks whichever is most urgent
+// to act on. Zero listings at all (never connected to any shop) reads as
+// "draft", matching the mockup's own p4 example (synced: [], status:
+// "draft").
+function aggregateListingStatus(
+  listings: { status: ListingStatus }[],
+): ListingStatus {
+  if (listings.length === 0) {
+    return "draft";
+  }
+
+  for (const status of LISTING_STATUS_PRECEDENCE) {
+    if (listings.some((listing) => listing.status === status)) {
+      return status;
+    }
+  }
+
+  return "draft";
+}
+
+export async function listMarketplaceProducts(
+  tenantId: number,
+): Promise<MarketplaceProductSummary[]> {
+  const [productsResult, variantsResult, listingsResult] = await Promise.all([
+    db.query<{
+      id: string;
+      sku: string;
+      name: string;
+      price: string;
+      stock: string;
+    }>(
+      `SELECT id, sku, name, price, stock FROM products WHERE tenant_id = $1 ORDER BY created_at DESC;`,
+      [tenantId],
+    ),
+    db.query<{
+      id: string;
+      product_id: string;
+      option_label: string;
+      option_value: string;
+      sku: string;
+      price: string;
+      stock: string;
+    }>(
+      `
+        SELECT id, product_id, option_label, option_value, sku, price, stock
+        FROM product_variants
+        WHERE tenant_id = $1;
+      `,
+      [tenantId],
+    ),
+    db.query<{
+      product_id: string;
+      shop_id: string;
+      shop_name: string;
+      shop_platform: ShopPlatform;
+      status: ListingStatus;
+    }>(
+      `
+        SELECT
+          product_shop_listings.product_id, product_shop_listings.shop_id,
+          connected_shops.shop_name, connected_shops.platform AS shop_platform,
+          product_shop_listings.status
+        FROM product_shop_listings
+        JOIN connected_shops ON connected_shops.id = product_shop_listings.shop_id
+        WHERE product_shop_listings.tenant_id = $1;
+      `,
+      [tenantId],
+    ),
+  ]);
+
+  const variantsByProduct = new Map<
+    number,
+    MarketplaceProductSummary["variants"]
+  >();
+
+  for (const v of variantsResult.rows) {
+    const productId = Number(v.product_id);
+    const list = variantsByProduct.get(productId) ?? [];
+
+    list.push({
+      id: Number(v.id),
+      optionLabel: v.option_label,
+      optionValue: v.option_value,
+      sku: v.sku,
+      price: Number(v.price),
+      stock: Number(v.stock),
+    });
+
+    variantsByProduct.set(productId, list);
+  }
+
+  const listingsByProduct = new Map<
+    number,
+    MarketplaceProductSummary["listings"]
+  >();
+
+  for (const l of listingsResult.rows) {
+    const productId = Number(l.product_id);
+    const list = listingsByProduct.get(productId) ?? [];
+
+    list.push({
+      shopId: Number(l.shop_id),
+      shopName: l.shop_name,
+      shopPlatform: l.shop_platform,
+      status: l.status,
+    });
+
+    listingsByProduct.set(productId, list);
+  }
+
+  return productsResult.rows.map((p) => {
+    const id = Number(p.id);
+    const listings = listingsByProduct.get(id) ?? [];
+
+    return {
+      id,
+      name: p.name,
+      sku: p.sku,
+      price: Number(p.price),
+      stock: Number(p.stock),
+      variants: variantsByProduct.get(id) ?? [],
+      listings,
+      aggregateStatus: aggregateListingStatus(listings),
+    };
+  });
 }

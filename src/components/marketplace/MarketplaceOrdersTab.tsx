@@ -10,6 +10,7 @@ import {
   type Order,
   type OrderSlaSummary,
   type OrderStatus,
+  type ShopPlatform,
 } from "@/lib/marketplace-types";
 
 // Palette/fetch conventions match MarketingOverviewTab.tsx/StudioLibraryTab.tsx
@@ -36,6 +37,91 @@ const ORDER_STATUS_STYLE: Record<
   cancelled: { bg: "bg-[#F2F0E8]", text: "text-[#8A8577]", dot: "bg-[#8A8577]" },
   returned: { bg: "bg-[#FBE7EA]", text: "text-[#9C3347]", dot: "bg-[#E85D75]" },
 };
+
+// Matches the mockup's CHANNEL_LOGO/COURIER_LOGO -- real brand colors, per
+// platform (fixed 3-value enum, see ShopPlatform) and per known courier
+// (courier is free text in the schema, not an enum -- getCourierLogo falls
+// back to a generic badge for any string not in this fixed list rather
+// than guessing a brand color for it).
+const PLATFORM_LOGO: Record<ShopPlatform, { abbr: string; bg: string }> = {
+  shopee: { abbr: "S", bg: "#EE4D2D" },
+  lazada: { abbr: "L", bg: "#0F146D" },
+  manual: { abbr: "+", bg: "#8A8577" },
+};
+
+const COURIER_LOGO: Record<string, { abbr: string; bg: string }> = {
+  "Flash Express": { abbr: "F", bg: "#EE3B24" },
+  "Kerry Express": { abbr: "K", bg: "#7A1F3D" },
+  "Lalamove (ส่งเอง)": { abbr: "L", bg: "#F5A623" },
+};
+
+function getCourierLogo(courier: string): { abbr: string; bg: string } {
+  return (
+    COURIER_LOGO[courier] ?? {
+      abbr: courier.trim().charAt(0).toUpperCase() || "?",
+      bg: "#8A8577",
+    }
+  );
+}
+
+// WCAG relative-luminance contrast, not a fixed white-on-brand-color
+// assumption -- checked empirically (2026-08-05) and some real brand colors
+// here (Lalamove's orange #F5A623 vs white: 2.03:1, fails even large-text
+// AA) don't have enough contrast with white text. Picking whichever of
+// white/ink has the higher contrast against each bg fixes every current
+// color and any future courier added to COURIER_LOGO or its fallback,
+// without hand-tuning exceptions per color.
+function relativeLuminance(hex: string): number {
+  const channels = [0, 2, 4]
+    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const [lighter, darker] = [relativeLuminance(hexA), relativeLuminance(hexB)].sort(
+    (a, b) => b - a,
+  );
+
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function pickTextColor(bgHex: string): string {
+  const bg = bgHex.replace("#", "");
+  const white = "FFFFFF";
+  const ink = "1C2027";
+
+  return contrastRatio(bg, white) >= contrastRatio(bg, ink) ? "#FFFFFF" : "#1C2027";
+}
+
+// <div>, not <button> -- unaffected by globals.css's `button { color:
+// inherit }` (see StudioEntityModal.tsx's palette note), but color is kept
+// inline anyway since it's a per-instance computed value, not a fixed class.
+function LogoBadge({
+  abbr,
+  bg,
+  size = 26,
+}: {
+  abbr: string;
+  bg: string;
+  size?: number;
+}) {
+  return (
+    <div
+      className="flex shrink-0 items-center justify-center rounded-md font-semibold"
+      style={{
+        width: size,
+        height: size,
+        background: bg,
+        color: pickTextColor(bg),
+        fontSize: Math.round(size * 0.42),
+      }}
+    >
+      {abbr}
+    </div>
+  );
+}
 
 function OrderStatusBadge({ status }: { status: OrderStatus }) {
   const style = ORDER_STATUS_STYLE[status];
@@ -312,6 +398,11 @@ export default function MarketplaceOrdersTab({
               key={order.id}
               className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0"
             >
+              <LogoBadge
+                abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
+                bg={PLATFORM_LOGO[order.shopPlatform].bg}
+              />
+
               <div className="min-w-[160px] flex-1">
                 <div className="flex items-center gap-1.5 text-sm font-medium text-[#1C2027]">
                   {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
@@ -344,13 +435,22 @@ export default function MarketplaceOrdersTab({
                 {formatBaht(order.totalAmount)}
               </div>
 
-              <div className="min-w-[110px] text-xs text-[#8A8577]">
-                {order.courier ?? "—"}
-                {order.trackingNumber && (
-                  <div style={{ fontFamily: "monospace" }}>
-                    {order.trackingNumber}
-                  </div>
-                )}
+              <div className="flex min-w-[110px] items-center gap-1.5 text-xs text-[#8A8577]">
+                {order.courier ? (
+                  <LogoBadge
+                    abbr={getCourierLogo(order.courier).abbr}
+                    bg={getCourierLogo(order.courier).bg}
+                    size={20}
+                  />
+                ) : null}
+                <div>
+                  {order.courier ?? "—"}
+                  {order.trackingNumber && (
+                    <div style={{ fontFamily: "monospace" }}>
+                      {order.trackingNumber}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="min-w-[90px] text-xs text-[#8A8577]">

@@ -6,6 +6,7 @@ import {
   ORDER_STATUS_LABEL,
   ORDER_STATUS_VALUES,
   SHOP_PLATFORM_LABEL,
+  type ConnectedShop,
   type Order,
   type OrderSlaSummary,
   type OrderStatus,
@@ -85,11 +86,43 @@ export default function MarketplaceOrdersTab({
 }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [slaSummary, setSlaSummary] = useState<OrderSlaSummary | null>(null);
+  const [shops, setShops] = useState<ConnectedShop[]>([]);
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "all">(
     "all",
   );
+  const [shopFilter, setShopFilter] = useState<number | "all">("all");
+  const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+
+  // Shop list is independent of the order filters -- fetched once per
+  // tenant, not refetched on every statusFilter/shopFilter change.
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadShops() {
+      const response = await fetch(
+        `/api/app/marketplace/shops?tenantId=${tenantId}`,
+        { cache: "no-store" },
+      );
+
+      if (!response.ok || isCancelled) {
+        return;
+      }
+
+      const body = (await response.json()) as { shops: ConnectedShop[] };
+
+      if (!isCancelled) {
+        setShops(body.shops);
+      }
+    }
+
+    void loadShops();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [tenantId]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -100,10 +133,11 @@ export default function MarketplaceOrdersTab({
       try {
         const statusParam =
           statusFilter === "all" ? "" : `&status=${statusFilter}`;
+        const shopParam = shopFilter === "all" ? "" : `&shopId=${shopFilter}`;
 
         const [ordersResponse, slaResponse] = await Promise.all([
           fetch(
-            `/api/app/marketplace/orders?tenantId=${tenantId}${statusParam}`,
+            `/api/app/marketplace/orders?tenantId=${tenantId}${statusParam}${shopParam}`,
             { cache: "no-store" },
           ),
           fetch(`/api/app/marketplace/orders/sla-summary?tenantId=${tenantId}`, {
@@ -144,7 +178,23 @@ export default function MarketplaceOrdersTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId, statusFilter]);
+  }, [tenantId, statusFilter, shopFilter]);
+
+  // Backend has no search param (see 375d7c8's marketplace.ts) -- filtering
+  // by order number/customer name is client-side over the already
+  // status/shop-filtered page, same as the mockup's ORDERS.filter().
+  const visibleOrders = orders.filter((order) => {
+    const query = search.trim().toLowerCase();
+
+    if (!query) {
+      return true;
+    }
+
+    return (
+      (order.externalOrderId?.toLowerCase().includes(query) ?? false) ||
+      (order.customerName?.toLowerCase().includes(query) ?? false)
+    );
+  });
 
   async function handleStatusChange(orderId: number, status: OrderStatus) {
     setUpdatingOrderId(orderId);
@@ -193,7 +243,38 @@ export default function MarketplaceOrdersTab({
         ))}
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-[#E4DECC] bg-white px-3 py-2">
+          <span aria-hidden className="text-[#8A8577]">
+            🔎
+          </span>
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="ค้นหาเลขคำสั่งซื้อ หรือชื่อลูกค้า..."
+            className="flex-1 bg-transparent text-xs text-[#1C2027] outline-none placeholder:text-[#B5AF9C]"
+          />
+        </div>
+
+        <select
+          value={shopFilter}
+          onChange={(event) =>
+            setShopFilter(
+              event.target.value === "all"
+                ? "all"
+                : Number(event.target.value),
+            )
+          }
+          className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+        >
+          <option value="all">ทุกร้านค้า</option>
+          {shops.map((shop) => (
+            <option key={shop.id} value={shop.id}>
+              {SHOP_PLATFORM_LABEL[shop.platform]} — {shop.shopName}
+            </option>
+          ))}
+        </select>
+
         <select
           value={statusFilter}
           onChange={(event) =>
@@ -219,8 +300,14 @@ export default function MarketplaceOrdersTab({
           <p className="p-4 text-xs text-[#8A8577]">ยังไม่มีออเดอร์</p>
         )}
 
+        {!isLoading && orders.length > 0 && visibleOrders.length === 0 && (
+          <p className="p-4 text-xs text-[#8A8577]">
+            ไม่พบออเดอร์ตามเงื่อนไขที่เลือก
+          </p>
+        )}
+
         {!isLoading &&
-          orders.map((order) => (
+          visibleOrders.map((order) => (
             <div
               key={order.id}
               className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0"

@@ -308,6 +308,24 @@ export default function MarketplaceOrdersTab({
   const [orderDateFilter, setOrderDateFilter] = useState("");
   const [dueFilter, setDueFilter] = useState<DueBucket>("all");
 
+  const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
+
+  // Clears whenever any tab/shop/search/advanced filter changes -- a
+  // selection made under one set of filters shouldn't silently carry over
+  // and apply to a different, now-hidden set of orders.
+  useEffect(() => {
+    setSelectedOrderIds([]);
+  }, [
+    statusFilter,
+    shopFilter,
+    search,
+    channelFilter,
+    carrierFilter,
+    paymentFilter,
+    orderDateFilter,
+    dueFilter,
+  ]);
+
   function clearAdvancedFilters() {
     setChannelFilter("all");
     setCarrierFilter("all");
@@ -688,6 +706,20 @@ export default function MarketplaceOrdersTab({
           visibleOrders.map((order) => (
             <Fragment key={order.id}>
               <div className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0">
+                <input
+                  type="checkbox"
+                  aria-label={`เลือกออเดอร์ #${order.id}`}
+                  checked={selectedOrderIds.includes(order.id)}
+                  onChange={(event) =>
+                    setSelectedOrderIds((current) =>
+                      event.target.checked
+                        ? [...current, order.id]
+                        : current.filter((id) => id !== order.id),
+                    )
+                  }
+                  className="h-4 w-4 shrink-0 accent-[#E85D75]"
+                />
+
                 <LogoBadge
                   abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
                   bg={PLATFORM_LOGO[order.shopPlatform].bg}

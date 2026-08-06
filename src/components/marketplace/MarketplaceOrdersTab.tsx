@@ -309,6 +309,7 @@ export default function MarketplaceOrdersTab({
   const [dueFilter, setDueFilter] = useState<DueBucket>("all");
 
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
+  const [isBulkActionRunning, setIsBulkActionRunning] = useState(false);
 
   // Clears whenever any tab/shop/search/advanced filter changes -- a
   // selection made under one set of filters shouldn't silently carry over
@@ -492,6 +493,52 @@ export default function MarketplaceOrdersTab({
       }
     } finally {
       setUpdatingOrderId(null);
+    }
+  }
+
+  // "in_transit" ("อยู่ระหว่างขนส่ง") is the closest real OrderStatus value
+  // to "shipped" -- reuses the same single-order PATCH endpoint as the
+  // per-row status <select>, just looped over the selection. Bulk print
+  // label / create pack aren't wired to anything real yet (see
+  // DocumentIcons above and MarketplaceShippingTab.tsx: no document
+  // generation code exists), so those two stay disabled stubs.
+  async function handleBulkMarkShipped() {
+    setIsBulkActionRunning(true);
+
+    try {
+      const results = await Promise.all(
+        selectedOrderIds.map(async (orderId) => {
+          const response = await fetch(
+            `/api/app/marketplace/orders/${orderId}`,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: "in_transit" }),
+            },
+          );
+
+          if (!response.ok) {
+            return null;
+          }
+
+          const body = (await response.json()) as { order: Order | null };
+
+          return body.order;
+        }),
+      );
+
+      const updatedById = new Map(
+        results
+          .filter((order): order is Order => order !== null)
+          .map((order) => [order.id, order]),
+      );
+
+      setOrders((prev) =>
+        prev.map((order) => updatedById.get(order.id) ?? order),
+      );
+      setSelectedOrderIds([]);
+    } finally {
+      setIsBulkActionRunning(false);
     }
   }
 
@@ -866,6 +913,77 @@ export default function MarketplaceOrdersTab({
             </Fragment>
           ))}
       </div>
+
+      {/* OwnerSidebar.tsx is a fixed w-[220px] flex sibling, not an
+          overlay -- fixed positioning here starts past it (220px + 16px
+          gutter) rather than centering across the whole viewport, so this
+          never sits on top of the sidebar. color is inline on the
+          buttons -- see StudioEntityModal.tsx's palette note. */}
+      {selectedOrderIds.length > 0 && (
+        <div className="fixed inset-x-4 bottom-4 z-30 md:inset-x-auto md:right-4 md:left-[236px]">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E4DECC] bg-white px-4 py-3 shadow-lg">
+            <div className="flex items-center gap-2">
+              <span
+                className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#1C2027] px-2 text-xs font-bold"
+                style={{ color: "#F5F2EA" }}
+              >
+                {selectedOrderIds.length}
+              </span>
+              <div>
+                <div className="text-xs font-semibold text-[#1C2027]">
+                  เลือกคำสั่งซื้อแล้ว
+                </div>
+                <div className="text-[10px] text-[#8A8577]">
+                  การเลือกจะถูกล้างเมื่อเปลี่ยนแท็บหรือตัวกรอง
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled
+                title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#8A8577" }}
+              >
+                ▣ พิมพ์ฉลาก
+              </button>
+
+              <button
+                type="button"
+                disabled
+                title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#8A8577" }}
+              >
+                ◫ สร้างแพ็ก
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleBulkMarkShipped()}
+                disabled={isBulkActionRunning}
+                className="rounded-full bg-[#2F7A6E] px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                style={{ color: "#FFFFFF" }}
+              >
+                {isBulkActionRunning
+                  ? "กำลังอัปเดต..."
+                  : "✓ มาร์คว่าจัดส่งแล้ว"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedOrderIds([])}
+                className="rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium"
+                style={{ color: "#8A8577" }}
+              >
+                ล้าง
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

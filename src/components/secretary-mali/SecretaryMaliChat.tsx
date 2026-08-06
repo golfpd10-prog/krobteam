@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { FormEvent } from "react";
 import {
   useEffect,
@@ -1222,6 +1223,35 @@ export default function SecretaryMaliChat({
           </div>
         )}
       </div>
+
+      {/* isWidget-only: this renders under /app/* (OwnerChatWidget), where
+          /app/activity and /app/studio are real, reachable routes for the
+          signed-in Owner. The standalone "page" variant is mounted at
+          /secretary-mali for Admin testing a Knowledge Base, a different
+          auth scope with no /app/* access -- these links would 404/bounce
+          there, so they're withheld rather than shown broken.
+          Deliberately static (not per-message-content contextual, unlike
+          the mockup reference) -- routing "what mะลิ just said" to a
+          specific action requires real intent-parsing beyond scope here;
+          see the handoff note this was ported from. Two fixed shortcuts to
+          مะลิ's own most job-relevant surfaces stand in until that exists. */}
+      {isWidget && messages.length > 0 && !isLoading ? (
+        <div className="flex flex-wrap gap-2 border-t border-owner-border px-3 py-2">
+          <Link
+            href="/app/activity"
+            className="rounded-lg border border-owner-border px-2.5 py-1.5 text-xs font-semibold text-owner-ink-2 hover:bg-owner-plane"
+          >
+            เปิดกิจกรรม
+          </Link>
+
+          <Link
+            href="/app/studio"
+            className="rounded-lg border border-owner-border px-2.5 py-1.5 text-xs font-semibold text-owner-ink-2 hover:bg-owner-plane"
+          >
+            ไป Studio
+          </Link>
+        </div>
+      ) : null}
 
       <form
         onSubmit={handleSubmit}

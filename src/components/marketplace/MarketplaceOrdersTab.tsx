@@ -226,6 +226,60 @@ function formatDate(iso: string): string {
   });
 }
 
+// Statuses still awaiting a shipping action -- same set getOrderSlaSummary
+// (marketplace.ts) treats as "unshipped" for its due24h/overdue cards. The
+// due-date filter below reuses that exact definition so its buckets agree
+// with the SLA cards above the table instead of inventing a second notion
+// of "due".
+const UNSHIPPED_STATUSES: OrderStatus[] = ["to_print", "awaiting_pickup"];
+
+type DueBucket = "all" | "today" | "24h" | "overdue";
+
+const DUE_BUCKET_LABEL: Record<DueBucket, string> = {
+  all: "ทั้งหมด",
+  today: "ภายในวันนี้",
+  "24h": "ภายใน 24 ชม.",
+  overdue: "เกินกำหนด",
+};
+
+// No due-date/SLA-deadline column exists (see OrderSlaSummary's comment in
+// marketplace-types.ts) -- "due" here is derived the same honest way the
+// SLA cards are: only unshipped orders can be "due" at all. "today" is
+// calendar-day (createdAt falls on today's date), "24h" is a rolling
+// window from now, "overdue" mirrors getOrderSlaSummary's overdue bucket
+// exactly (unshipped + created more than 24h ago).
+function matchesDueBucket(order: Order, bucket: DueBucket): boolean {
+  if (bucket === "all") {
+    return true;
+  }
+
+  if (!UNSHIPPED_STATUSES.includes(order.status)) {
+    return false;
+  }
+
+  const createdAt = new Date(order.createdAt);
+  const now = new Date();
+
+  if (bucket === "today") {
+    return createdAt.toDateString() === now.toDateString();
+  }
+
+  const hoursSinceCreated =
+    (now.getTime() - createdAt.getTime()) / (1000 * 60 * 60);
+
+  if (bucket === "24h") {
+    return hoursSinceCreated <= 24;
+  }
+
+  return hoursSinceCreated > 24;
+}
+
+// No payment-method/payment-status column exists separately from
+// orders.status -- "unpaid" is already one of the 10 status values (see
+// OrderStatus in marketplace-types.ts). This filter is a shortcut onto
+// that same field, not a second source of truth.
+type PaymentFilter = "all" | "unpaid";
+
 export default function MarketplaceOrdersTab({
   tenantId,
 }: {
@@ -244,6 +298,23 @@ export default function MarketplaceOrdersTab({
   const [docPanelForOrderId, setDocPanelForOrderId] = useState<number | null>(
     null,
   );
+
+  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
+  const [channelFilter, setChannelFilter] = useState<ShopPlatform | "all">(
+    "all",
+  );
+  const [carrierFilter, setCarrierFilter] = useState<string | "all">("all");
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("all");
+  const [orderDateFilter, setOrderDateFilter] = useState("");
+  const [dueFilter, setDueFilter] = useState<DueBucket>("all");
+
+  function clearAdvancedFilters() {
+    setChannelFilter("all");
+    setCarrierFilter("all");
+    setPaymentFilter("all");
+    setOrderDateFilter("");
+    setDueFilter("all");
+  }
 
   // Shop list is independent of the order filters -- fetched once per
   // tenant, not refetched on every statusFilter/shopFilter change.
@@ -330,19 +401,53 @@ export default function MarketplaceOrdersTab({
     };
   }, [tenantId, statusFilter, shopFilter]);
 
+  // courier is freetext (see getCourierLogo above), not an enum -- options
+  // are whatever couriers actually appear on this tenant's orders, built
+  // from the full unfiltered list so picking one filter doesn't shrink the
+  // options for the others.
+  const carrierOptions = Array.from(
+    new Set(
+      orders
+        .map((order) => order.courier)
+        .filter((courier): courier is string => courier !== null),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
   // Backend has no search param (see 375d7c8's marketplace.ts) -- filtering
-  // by order number/customer name is client-side over the already
-  // status/shop-filtered page, same as the mockup's ORDERS.filter().
+  // by order number/customer name, plus the advanced-filter-panel fields
+  // below, is all client-side over the already status/shop-filtered page,
+  // same as the mockup's ORDERS.filter().
   const visibleOrders = orders.filter((order) => {
     const query = search.trim().toLowerCase();
 
-    if (!query) {
-      return true;
-    }
+    const matchesQuery =
+      !query ||
+      (order.externalOrderId?.toLowerCase().includes(query) ?? false) ||
+      (order.customerName?.toLowerCase().includes(query) ?? false);
+
+    const matchesChannel =
+      channelFilter === "all" || order.shopPlatform === channelFilter;
+
+    const matchesCarrier =
+      carrierFilter === "all" || order.courier === carrierFilter;
+
+    const matchesPayment =
+      paymentFilter === "all" || order.status === "unpaid";
+
+    const matchesOrderDate =
+      !orderDateFilter ||
+      new Date(order.createdAt).toDateString() ===
+        new Date(orderDateFilter).toDateString();
+
+    const matchesDue = matchesDueBucket(order, dueFilter);
 
     return (
-      (order.externalOrderId?.toLowerCase().includes(query) ?? false) ||
-      (order.customerName?.toLowerCase().includes(query) ?? false)
+      matchesQuery &&
+      matchesChannel &&
+      matchesCarrier &&
+      matchesPayment &&
+      matchesOrderDate &&
+      matchesDue
     );
   });
 
@@ -439,7 +544,130 @@ export default function MarketplaceOrdersTab({
             </option>
           ))}
         </select>
+
+        {/* color is inline -- see StudioEntityModal.tsx's palette note:
+            globals.css's unlayered `button { color: inherit }` beats any
+            Tailwind text-* class on a <button>. */}
+        <button
+          type="button"
+          onClick={() => setIsFilterPanelOpen((open) => !open)}
+          className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs font-medium"
+          style={{
+            color: isFilterPanelOpen ? "#E85D75" : "#1C2027",
+            borderColor: isFilterPanelOpen ? "#E85D75" : undefined,
+          }}
+        >
+          ☷ ตัวกรอง {isFilterPanelOpen ? "⌃" : "⌄"}
+        </button>
       </div>
+
+      {isFilterPanelOpen && (
+        <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="text-xs font-medium text-[#8A8577]">
+              ช่องทาง
+              <select
+                value={channelFilter}
+                onChange={(event) =>
+                  setChannelFilter(
+                    event.target.value as ShopPlatform | "all",
+                  )
+                }
+                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+              >
+                <option value="all">ทุกช่องทาง</option>
+                {(Object.keys(SHOP_PLATFORM_LABEL) as ShopPlatform[]).map(
+                  (platform) => (
+                    <option key={platform} value={platform}>
+                      {SHOP_PLATFORM_LABEL[platform]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+
+            <label className="text-xs font-medium text-[#8A8577]">
+              ขนส่ง
+              <select
+                value={carrierFilter}
+                onChange={(event) => setCarrierFilter(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+              >
+                <option value="all">ทุกขนส่ง</option>
+                {carrierOptions.map((courier) => (
+                  <option key={courier} value={courier}>
+                    {courier}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="text-xs font-medium text-[#8A8577]">
+              การชำระเงิน
+              <select
+                value={paymentFilter}
+                onChange={(event) =>
+                  setPaymentFilter(event.target.value as PaymentFilter)
+                }
+                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+              >
+                <option value="all">ทั้งหมด</option>
+                <option value="unpaid">รอชำระเงิน</option>
+              </select>
+            </label>
+
+            <label className="text-xs font-medium text-[#8A8577]">
+              วันที่สั่งซื้อ
+              <input
+                type="date"
+                value={orderDateFilter}
+                onChange={(event) => setOrderDateFilter(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+              />
+            </label>
+
+            <label className="text-xs font-medium text-[#8A8577]">
+              กำหนดส่ง
+              <select
+                value={dueFilter}
+                onChange={(event) =>
+                  setDueFilter(event.target.value as DueBucket)
+                }
+                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+              >
+                {(Object.keys(DUE_BUCKET_LABEL) as DueBucket[]).map(
+                  (bucket) => (
+                    <option key={bucket} value={bucket}>
+                      {DUE_BUCKET_LABEL[bucket]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+          </div>
+
+          <div className="mt-3 flex justify-end gap-2">
+            {/* color is inline -- see StudioEntityModal.tsx's palette
+                note. */}
+            <button
+              type="button"
+              onClick={clearAdvancedFilters}
+              className="rounded-full border border-[#E4DECC] px-3.5 py-1.5 text-xs font-medium"
+              style={{ color: "#8A8577" }}
+            >
+              ล้างตัวกรอง
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFilterPanelOpen(false)}
+              className="rounded-full bg-[#E85D75] px-3.5 py-1.5 text-xs font-medium"
+              style={{ color: "#FFFFFF" }}
+            >
+              ใช้ตัวกรอง
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-2xl border border-[#E4DECC] bg-white">
         {isLoading && (

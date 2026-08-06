@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 
+import { useMobileSidebar } from "@/components/layout/MobileSidebarProvider";
 import { resolveCompanyLogo } from "@/lib/company-logo";
 
 // Mirrors docs/owner-mode-mockup-v3.html's `titles` object exactly -- the
@@ -72,18 +73,36 @@ export default function OwnerTopbar({
     entry.match(pathname),
   );
   const { title, subtitle } = matched ?? DEFAULT_TITLE;
+  const { toggle: toggleMobileSidebar } = useMobileSidebar();
 
   const logo = resolveCompanyLogo(logoKey);
 
   return (
-    <header className="flex items-center justify-between border-b border-owner-border bg-owner-surface px-7 py-4">
-      <div>
-        <h1 className="m-0 text-[19px] font-bold text-owner-ink">
-          {title}
-        </h1>
-        <p className="m-0 mt-0.5 text-[12.5px] text-owner-ink-2">
-          {subtitle}
-        </p>
+    <header className="flex items-center justify-between border-b border-owner-border bg-owner-surface px-4 py-4 sm:px-7">
+      <div className="flex items-center gap-3">
+        {/* md:hidden -- OwnerSidebar.tsx is back in normal sticky flow
+            above that breakpoint, so there's nothing to toggle. color is
+            inline -- see StudioEntityModal.tsx's palette note: globals.css's
+            unlayered `button { color: inherit }` beats any Tailwind
+            text-* class on a <button>. */}
+        <button
+          type="button"
+          onClick={toggleMobileSidebar}
+          aria-label="เปิดเมนู"
+          className="shrink-0 rounded-lg border border-owner-border p-2 text-[18px] leading-none md:hidden"
+          style={{ color: "#1C2027" }}
+        >
+          ☰
+        </button>
+
+        <div>
+          <h1 className="m-0 text-[19px] font-bold text-owner-ink">
+            {title}
+          </h1>
+          <p className="m-0 mt-0.5 text-[12.5px] text-owner-ink-2">
+            {subtitle}
+          </p>
+        </div>
       </div>
 
       <div className="flex items-center gap-2.5">

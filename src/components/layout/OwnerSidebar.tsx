@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import LogoutButton from "@/components/auth/LogoutButton";
+import { useMobileSidebar } from "@/components/layout/MobileSidebarProvider";
 import { useChatWidget } from "@/components/secretary-mali/ChatWidgetProvider";
 
 const navigationItems = [
@@ -26,6 +27,8 @@ export default function OwnerSidebar({
 }) {
   const pathname = usePathname();
   const { isOpen: isChatOpen } = useChatWidget();
+  const { isOpen: isMobileOpen, close: closeMobileSidebar } =
+    useMobileSidebar();
 
   // The chat drawer widens into real layout space (not a floating overlay)
   // when open -- the sidebar gets out of the way entirely rather than
@@ -35,7 +38,18 @@ export default function OwnerSidebar({
   }
 
   return (
-    <aside className="sticky top-0 flex h-screen w-[220px] shrink-0 flex-col gap-[22px] overflow-y-auto bg-owner-sidebar px-3.5 py-5 text-white">
+    <aside
+      className={[
+        "flex h-screen w-[220px] shrink-0 flex-col gap-[22px] overflow-y-auto bg-owner-sidebar px-3.5 py-5 text-white transition-transform duration-200",
+        // Below md, this is an off-canvas drawer (fixed, translated
+        // off-screen until MobileSidebarProvider's isOpen flips) instead
+        // of the always-visible sticky flex sibling it is at md+ -- see
+        // MobileSidebarProvider.tsx's comment on why this exists.
+        "fixed inset-y-0 left-0 z-40",
+        isMobileOpen ? "translate-x-0" : "-translate-x-full",
+        "md:sticky md:top-0 md:z-auto md:translate-x-0",
+      ].join(" ")}
+    >
       <div className="px-2">
         <p className="text-[17px] font-bold tracking-tight">
           KrobTeam
@@ -62,6 +76,7 @@ export default function OwnerSidebar({
               key={item.label}
               href={item.href}
               prefetch={false}
+              onClick={closeMobileSidebar}
               className={[
                 "flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13.5px]",
                 isActive

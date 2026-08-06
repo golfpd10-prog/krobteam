@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 
+import { MobileSidebarProvider } from "@/components/layout/MobileSidebarProvider";
+import MobileSidebarScrim from "@/components/layout/MobileSidebarScrim";
 import OwnerSidebar from "@/components/layout/OwnerSidebar";
 import OwnerTopbar from "@/components/layout/OwnerTopbar";
 import UpgradeRequiredModal from "@/components/layout/UpgradeRequiredModal";
@@ -34,28 +36,31 @@ export default async function OwnerLayout({
 
   return (
     <ChatWidgetProvider tenantId={user.tenantId}>
-      <div className="flex min-h-screen bg-owner-plane text-owner-ink">
-        <OwnerSidebar tenantName={tenantName} />
+      <MobileSidebarProvider>
+        <div className="flex min-h-screen bg-owner-plane text-owner-ink">
+          <OwnerSidebar tenantName={tenantName} />
+          <MobileSidebarScrim />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <OwnerTopbar
-            tenantName={tenantName}
-            email={user.email}
-            logoKey={companyInfo?.logoKey ?? null}
-            logoUrl={companyInfo?.logoUrl ?? null}
-          />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <OwnerTopbar
+              tenantName={tenantName}
+              email={user.email}
+              logoKey={companyInfo?.logoKey ?? null}
+              logoUrl={companyInfo?.logoUrl ?? null}
+            />
 
-          <main className="min-w-0 flex-1 overflow-x-hidden">
-            {children}
-          </main>
+            <main className="min-w-0 flex-1 overflow-x-hidden">
+              {children}
+            </main>
+          </div>
+
+          <OwnerChatWidget knowledgeBases={knowledgeBases} />
+
+          <Suspense fallback={null}>
+            <UpgradeRequiredModal />
+          </Suspense>
         </div>
-
-        <OwnerChatWidget knowledgeBases={knowledgeBases} />
-
-        <Suspense fallback={null}>
-          <UpgradeRequiredModal />
-        </Suspense>
-      </div>
+      </MobileSidebarProvider>
     </ChatWidgetProvider>
   );
 }

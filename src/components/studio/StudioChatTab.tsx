@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 const SESSION_STORAGE_KEY = "krobstudio-chat-session-id";
@@ -34,9 +35,11 @@ function createMessageId(): string {
 export default function StudioChatTab({
   tenantId,
   onAssetCreated,
+  balance,
 }: {
   tenantId: number;
   onAssetCreated: () => void;
+  balance: number | null;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<StudioMessage[]>([]);
@@ -201,6 +204,15 @@ export default function StudioChatTab({
     }
   }
 
+  // null balance = still loading -- don't flash the top-up button before
+  // the real number arrives. IMAGE_CREDIT_COST is the only real cost this
+  // UI ever charges (see the comment above the "รูปภาพ" chip: video mode
+  // isn't offered here), so this is exact, not an estimate.
+  const remainingCredit =
+    balance === null ? null : balance - IMAGE_CREDIT_COST;
+  const hasInsufficientCredit =
+    remainingCredit !== null && remainingCredit < 0;
+
   return (
     <div className="flex h-[600px] flex-col rounded-[24px] border border-[#E4DECC] bg-white">
       <div className="flex-1 overflow-y-auto px-4 py-4">
@@ -325,7 +337,11 @@ export default function StudioChatTab({
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !hasInsufficientCredit
+              ) {
                 event.preventDefault();
                 void handleSend();
               }
@@ -338,15 +354,25 @@ export default function StudioChatTab({
           {/* color is inline -- see StudioEntityModal.tsx's palette note:
               globals.css's unlayered `button { color: inherit }` beats any
               Tailwind text-* class on a <button>. */}
-          <button
-            type="button"
-            onClick={() => void handleSend()}
-            disabled={isSending || !input.trim()}
-            className="rounded-[14px] bg-[#1C2027] px-4 py-2.5 text-[13.5px] font-semibold disabled:opacity-50"
-            style={{ color: "#F5F2EA" }}
-          >
-            {isSending ? "กำลังสร้าง..." : "ส่ง"}
-          </button>
+          {hasInsufficientCredit ? (
+            <Link
+              href="/app/billing"
+              className="flex shrink-0 items-center rounded-[14px] bg-[#D4A657] px-4 py-2.5 text-[13.5px] font-semibold"
+              style={{ color: "#1C2027" }}
+            >
+              เติมเครดิต
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleSend()}
+              disabled={isSending || !input.trim()}
+              className="rounded-[14px] bg-[#1C2027] px-4 py-2.5 text-[13.5px] font-semibold disabled:opacity-50"
+              style={{ color: "#F5F2EA" }}
+            >
+              {isSending ? "กำลังสร้าง..." : "ส่ง"}
+            </button>
+          )}
         </div>
       </div>
     </div>

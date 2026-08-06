@@ -152,6 +152,7 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
               <StudioChatTab
                 tenantId={tenantId}
                 onAssetCreated={handleAssetCreated}
+                balance={balance}
               />
             )}
 

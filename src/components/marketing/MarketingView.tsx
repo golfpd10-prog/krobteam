@@ -41,12 +41,16 @@ export default function MarketingView({ tenantId }: { tenantId: number }) {
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
+              // color is inline, not a Tailwind text-* class -- see
+              // StudioEntityModal.tsx's palette note: globals.css's
+              // unlayered `button { color: inherit }` beats any
+              // @layer-utilities class on a <button> regardless of
+              // specificity.
               className={[
                 "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-                tab === t.key
-                  ? "bg-[#1C2027] text-[#F5F2EA]"
-                  : "text-[#8A8577]",
+                tab === t.key ? "bg-[#E85D75]" : "",
               ].join(" ")}
+              style={{ color: tab === t.key ? "#FFFFFF" : "#8A8577" }}
             >
               <span aria-hidden>{t.glyph}</span>
               {t.label}

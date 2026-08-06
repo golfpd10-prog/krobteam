@@ -110,12 +110,16 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
+                // color is inline, not a Tailwind text-* class -- see
+                // StudioEntityModal.tsx's palette note: globals.css's
+                // unlayered `button { color: inherit }` beats any
+                // @layer-utilities class on a <button> regardless of
+                // specificity.
                 className={[
                   "rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors",
-                  activeTab === tab.key
-                    ? "bg-[#1C2027] text-[#F5F2EA]"
-                    : "text-[#8A8577] hover:text-[#1C2027]",
+                  activeTab === tab.key ? "bg-[#E85D75]" : "",
                 ].join(" ")}
+                style={{ color: activeTab === tab.key ? "#FFFFFF" : "#8A8577" }}
               >
                 {tab.label}
               </button>

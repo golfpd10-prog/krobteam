@@ -172,16 +172,19 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
           </div>
         </div>
 
+        {/* color is inline, not a Tailwind text-* class -- see
+            StudioEntityModal.tsx's palette note: globals.css's unlayered
+            `button { color: inherit }` beats any @layer-utilities class on
+            a <button> regardless of specificity. */}
         <div className="flex rounded-full bg-[#F2F0E8] p-1">
           <button
             type="button"
             onClick={() => setMode("credits")}
             className={[
               "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-              mode === "credits"
-                ? "bg-[#1C2027] text-[#F5F2EA]"
-                : "text-[#8A8577]",
+              mode === "credits" ? "bg-[#E85D75]" : "",
             ].join(" ")}
+            style={{ color: mode === "credits" ? "#FFFFFF" : "#8A8577" }}
           >
             ● เติมเครดิต
           </button>
@@ -190,10 +193,9 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
             onClick={() => setMode("packages")}
             className={[
               "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-              mode === "packages"
-                ? "bg-[#1C2027] text-[#F5F2EA]"
-                : "text-[#8A8577]",
+              mode === "packages" ? "bg-[#E85D75]" : "",
             ].join(" ")}
+            style={{ color: mode === "packages" ? "#FFFFFF" : "#8A8577" }}
           >
             ▦ แพ็คเกจ
           </button>

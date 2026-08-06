@@ -335,11 +335,15 @@ export default function StudioChatTab({
             className="min-w-0 flex-1 rounded-[14px] border border-[#E4DECC] bg-[#F9F7F1] px-3.5 py-2.5 text-[13.5px] text-[#1C2027] outline-none focus:border-[#E85D75]"
           />
 
+          {/* color is inline -- see StudioEntityModal.tsx's palette note:
+              globals.css's unlayered `button { color: inherit }` beats any
+              Tailwind text-* class on a <button>. */}
           <button
             type="button"
             onClick={() => void handleSend()}
             disabled={isSending || !input.trim()}
-            className="rounded-[14px] bg-[#1C2027] px-4 py-2.5 text-[13.5px] font-semibold text-[#F5F2EA] disabled:opacity-50"
+            className="rounded-[14px] bg-[#1C2027] px-4 py-2.5 text-[13.5px] font-semibold disabled:opacity-50"
+            style={{ color: "#F5F2EA" }}
           >
             {isSending ? "กำลังสร้าง..." : "ส่ง"}
           </button>

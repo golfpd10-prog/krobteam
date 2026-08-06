@@ -18,6 +18,26 @@ import { useState } from "react";
 // The mockup's SIDEBAR (#181C24, navy) is its own outer app-nav icon rail
 // concept, not the character/product cabinet -- that cabinet is white in
 // the mockup, same as every other card here.
+//
+// SAFETY NOTE (added 2026-08-05 after a real ink-on-ink invisible-text bug
+// hit Marketplace/Studio/Marketing/Billing simultaneously -- all copied
+// from the same commit, a02f9d9): on <button> elements specifically,
+// globals.css's unlayered `button { color: inherit; }` (~line 87) beats
+// ANY Tailwind text-* utility class on a button, regardless of
+// specificity -- the inherited text-owner-ink from layout.tsx's /app/*
+// wrapper always wins instead. A Tailwind class like `text-[#F5F2EA]` on a
+// <button> silently does nothing; it will render as ink text no matter
+// what color the class says. Always set a <button>'s own text color via
+// inline `style={{ color: "#..." }}`, never a text-* class -- inline
+// styles bypass cascade layers entirely. This does NOT affect
+// background-color (bg-* classes are fine), and does NOT affect non-button
+// elements (div/span/a are unaffected by this rule).
+// Convention for active-tab buttons app-wide: bg-[#E85D75] (ROSE) + white
+// (#FFFFFF) inline text color when active, #8A8577 (MUTED) inline text
+// color when inactive -- see MarketplaceView.tsx, StudioView.tsx,
+// MarketingView.tsx, BillingView.tsx for the pattern. This is a tab-only
+// convention; other action buttons (e.g. StudioChatTab.tsx's send button)
+// keep their own bg/text colors, just via the same inline-style technique.
 
 export default function StudioEntityModal({
   title,

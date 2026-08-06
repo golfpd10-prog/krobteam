@@ -77,6 +77,27 @@ export type OrderItem = {
   unitPrice: number;
 };
 
+// Per orders.docs_issued's CHECK constraint
+// (20260805_alter_orders_add_docs_issued.sql). No issuance logic exists
+// yet -- see MarketplaceShippingTab.tsx's note on @react-pdf/renderer/
+// bwip-js/qrcode being installed but unused -- so this is always [] until
+// real document generation ships. UI renders against it as a stub.
+export type DocType = "label" | "picking" | "delivery" | "receipt";
+
+export const DOC_TYPE_VALUES: DocType[] = [
+  "label",
+  "picking",
+  "delivery",
+  "receipt",
+];
+
+export const DOC_TYPE_LABEL: Record<DocType, string> = {
+  label: "ฉลากจัดส่ง",
+  picking: "ใบจัดเตรียมสินค้า",
+  delivery: "ใบส่งของ",
+  receipt: "ใบเสร็จ/ใบกำกับภาษี",
+};
+
 export type Order = {
   id: number;
   tenantId: number;
@@ -97,6 +118,7 @@ export type Order = {
   status: OrderStatus;
   courier: string | null;
   trackingNumber: string | null;
+  docsIssued: DocType[];
   createdAt: string;
   updatedAt: string;
 };

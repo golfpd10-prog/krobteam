@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import {
+  DOC_TYPE_LABEL,
+  DOC_TYPE_VALUES,
   ORDER_STATUS_LABEL,
   ORDER_STATUS_VALUES,
   SHOP_PLATFORM_LABEL,
   type ConnectedShop,
+  type DocType,
   type Order,
   type OrderSlaSummary,
   type OrderStatus,
@@ -123,6 +126,64 @@ function LogoBadge({
   );
 }
 
+const DOC_TYPE_ABBR: Record<DocType, string> = {
+  label: "L",
+  picking: "P",
+  delivery: "D",
+  receipt: "R",
+};
+
+// UI stub -- orders.docs_issued (20260805 migration) exists so this has
+// real state to render against, but nothing writes to it yet (no document
+// generation exists, see MarketplaceShippingTab.tsx's note). Clicking a
+// badge opens the panel; "issue"/"download"/"reprint" inside it are all
+// disabled stubs, same convention as MarketplaceShippingTab.tsx's disabled
+// buttons -- never claim a capability that isn't built.
+//
+// Reuses LogoBadge (background-color, not text color) rather than a
+// colored emoji glyph -- CSS `color` doesn't reliably restyle color-emoji
+// glyphs across browsers/fonts, so an emoji-based issued/not-issued
+// indicator could silently render the same regardless of state. A
+// background-colored badge doesn't have that failure mode.
+function DocumentIcons({
+  order,
+  isPanelOpen,
+  onToggle,
+}: {
+  order: Order;
+  isPanelOpen: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="flex items-center gap-1"
+    >
+      {DOC_TYPE_VALUES.map((docType) => {
+        const issued = order.docsIssued.includes(docType);
+
+        return (
+          <span
+            key={docType}
+            title={`${DOC_TYPE_LABEL[docType]}${issued ? " (ออกแล้ว)" : " (ยังไม่ออก)"}`}
+          >
+            <LogoBadge
+              abbr={DOC_TYPE_ABBR[docType]}
+              bg={issued ? "#2F7A6E" : "#D8D2BE"}
+              size={18}
+            />
+          </span>
+        );
+      })}
+
+      {isPanelOpen && (
+        <span className="ml-1 text-[10px] text-[#8A8577]">▲</span>
+      )}
+    </button>
+  );
+}
+
 function OrderStatusBadge({ status }: { status: OrderStatus }) {
   const style = ORDER_STATUS_STYLE[status];
 
@@ -180,6 +241,9 @@ export default function MarketplaceOrdersTab({
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [docPanelForOrderId, setDocPanelForOrderId] = useState<number | null>(
+    null,
+  );
 
   // Shop list is independent of the order filters -- fetched once per
   // tenant, not refetched on every statusFilter/shopFilter change.
@@ -394,89 +458,152 @@ export default function MarketplaceOrdersTab({
 
         {!isLoading &&
           visibleOrders.map((order) => (
-            <div
-              key={order.id}
-              className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0"
-            >
-              <LogoBadge
-                abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
-                bg={PLATFORM_LOGO[order.shopPlatform].bg}
-              />
+            <Fragment key={order.id}>
+              <div className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0">
+                <LogoBadge
+                  abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
+                  bg={PLATFORM_LOGO[order.shopPlatform].bg}
+                />
 
-              <div className="min-w-[160px] flex-1">
-                <div className="flex items-center gap-1.5 text-sm font-medium text-[#1C2027]">
-                  {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
-                  {order.isNewCustomer && (
-                    <span className="rounded-full bg-[#E4F0EE] px-1.5 py-0.5 text-[10px] font-bold text-[#1F5850]">
-                      ลูกค้าใหม่
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-[#8A8577]">
-                  {SHOP_PLATFORM_LABEL[order.shopPlatform]} · {order.shopName}
-                  {order.externalOrderId && ` · #${order.externalOrderId}`}
-                </div>
-              </div>
-
-              <div className="min-w-[140px] text-xs text-[#52514E]">
-                {order.items.map((item, index) => (
-                  <div key={index}>
-                    {item.name}
-                    {item.variantLabel && ` (${item.variantLabel})`} ×{" "}
-                    {item.quantity}
+                <div className="min-w-[160px] flex-1">
+                  <div className="flex items-center gap-1.5 text-sm font-medium text-[#1C2027]">
+                    {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+                    {order.isNewCustomer && (
+                      <span className="rounded-full bg-[#E4F0EE] px-1.5 py-0.5 text-[10px] font-bold text-[#1F5850]">
+                        ลูกค้าใหม่
+                      </span>
+                    )}
                   </div>
-                ))}
-              </div>
-
-              <div
-                className="min-w-[80px] text-sm font-semibold text-[#1C2027]"
-                style={{ fontFamily: "monospace" }}
-              >
-                {formatBaht(order.totalAmount)}
-              </div>
-
-              <div className="flex min-w-[110px] items-center gap-1.5 text-xs text-[#8A8577]">
-                {order.courier ? (
-                  <LogoBadge
-                    abbr={getCourierLogo(order.courier).abbr}
-                    bg={getCourierLogo(order.courier).bg}
-                    size={20}
-                  />
-                ) : null}
-                <div>
-                  {order.courier ?? "—"}
-                  {order.trackingNumber && (
-                    <div style={{ fontFamily: "monospace" }}>
-                      {order.trackingNumber}
-                    </div>
-                  )}
+                  <div className="text-xs text-[#8A8577]">
+                    {SHOP_PLATFORM_LABEL[order.shopPlatform]} ·{" "}
+                    {order.shopName}
+                    {order.externalOrderId && ` · #${order.externalOrderId}`}
+                  </div>
                 </div>
+
+                <div className="min-w-[140px] text-xs text-[#52514E]">
+                  {order.items.map((item, index) => (
+                    <div key={index}>
+                      {item.name}
+                      {item.variantLabel && ` (${item.variantLabel})`} ×{" "}
+                      {item.quantity}
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  className="min-w-[80px] text-sm font-semibold text-[#1C2027]"
+                  style={{ fontFamily: "monospace" }}
+                >
+                  {formatBaht(order.totalAmount)}
+                </div>
+
+                <div className="flex min-w-[110px] items-center gap-1.5 text-xs text-[#8A8577]">
+                  {order.courier ? (
+                    <LogoBadge
+                      abbr={getCourierLogo(order.courier).abbr}
+                      bg={getCourierLogo(order.courier).bg}
+                      size={20}
+                    />
+                  ) : null}
+                  <div>
+                    {order.courier ?? "—"}
+                    {order.trackingNumber && (
+                      <div style={{ fontFamily: "monospace" }}>
+                        {order.trackingNumber}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="min-w-[90px] text-xs text-[#8A8577]">
+                  {formatDate(order.createdAt)}
+                </div>
+
+                <DocumentIcons
+                  order={order}
+                  isPanelOpen={docPanelForOrderId === order.id}
+                  onToggle={() =>
+                    setDocPanelForOrderId((current) =>
+                      current === order.id ? null : order.id,
+                    )
+                  }
+                />
+
+                <OrderStatusBadge status={order.status} />
+
+                <select
+                  value={order.status}
+                  disabled={updatingOrderId === order.id}
+                  onChange={(event) =>
+                    handleStatusChange(
+                      order.id,
+                      event.target.value as OrderStatus,
+                    )
+                  }
+                  className="rounded-full border border-[#E4DECC] bg-white px-2 py-1 text-[11px] font-medium text-[#1C2027] outline-none disabled:opacity-50"
+                >
+                  {ORDER_STATUS_VALUES.map((status) => (
+                    <option key={status} value={status}>
+                      {ORDER_STATUS_LABEL[status]}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="min-w-[90px] text-xs text-[#8A8577]">
-                {formatDate(order.createdAt)}
-              </div>
+              {docPanelForOrderId === order.id && (
+                <div className="border-b border-[#E4DECC] bg-[#F9F7F1] px-4 py-3 last:border-b-0">
+                  <div className="mb-2 text-xs font-medium text-[#8A8577]">
+                    เอกสารคำสั่งซื้อ
+                  </div>
 
-              <OrderStatusBadge status={order.status} />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {DOC_TYPE_VALUES.map((docType) => {
+                      const issued = order.docsIssued.includes(docType);
 
-              <select
-                value={order.status}
-                disabled={updatingOrderId === order.id}
-                onChange={(event) =>
-                  handleStatusChange(
-                    order.id,
-                    event.target.value as OrderStatus,
-                  )
-                }
-                className="rounded-full border border-[#E4DECC] bg-white px-2 py-1 text-[11px] font-medium text-[#1C2027] outline-none disabled:opacity-50"
-              >
-                {ORDER_STATUS_VALUES.map((status) => (
-                  <option key={status} value={status}>
-                    {ORDER_STATUS_LABEL[status]}
-                  </option>
-                ))}
-              </select>
-            </div>
+                      return (
+                        <div
+                          key={docType}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E4DECC] bg-white px-3 py-2"
+                        >
+                          <span className="flex items-center gap-2 text-xs text-[#1C2027]">
+                            <LogoBadge
+                              abbr={DOC_TYPE_ABBR[docType]}
+                              bg={issued ? "#2F7A6E" : "#D8D2BE"}
+                              size={16}
+                            />
+                            {DOC_TYPE_LABEL[docType]}
+                            <span className="text-[10px] text-[#8A8577]">
+                              {issued ? "(ออกแล้ว)" : "(ยังไม่ออก)"}
+                            </span>
+                          </span>
+
+                          {/* color is inline -- see StudioEntityModal.tsx's
+                              palette note: globals.css's unlayered
+                              `button { color: inherit }` beats any
+                              Tailwind text-* class on a <button>.
+                              Disabled/honestly labeled -- same convention
+                              as MarketplaceShippingTab.tsx: no document
+                              generation exists yet, so this never claims
+                              to do something it can't. */}
+                          <button
+                            type="button"
+                            disabled
+                            title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+                            className="cursor-not-allowed rounded-full border border-[#E4DECC] px-2.5 py-1 text-[11px] font-medium opacity-60"
+                            style={{ color: "#8A8577" }}
+                          >
+                            {issued
+                              ? "ดาวน์โหลด (เร็วๆ นี้)"
+                              : "ออกเอกสาร (เร็วๆ นี้)"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </Fragment>
           ))}
       </div>
     </div>

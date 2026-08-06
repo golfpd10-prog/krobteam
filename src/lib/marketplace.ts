@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { decryptToken, encryptToken } from "@/lib/token-encryption";
 import type {
   ConnectedShop,
+  DocType,
   ListingStatus,
   MarketplaceProductSummary,
   Order,
@@ -128,6 +129,7 @@ type OrderRow = {
   status: OrderStatus;
   courier: string | null;
   tracking_number: string | null;
+  docs_issued: DocType[];
   created_at: string;
   updated_at: string;
 };
@@ -148,6 +150,7 @@ function mapOrder(row: OrderRow): Order {
     status: row.status,
     courier: row.courier,
     trackingNumber: row.tracking_number,
+    docsIssued: row.docs_issued,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -161,7 +164,7 @@ const ORDER_SELECT = `
     customers.order_count AS customer_order_count,
     orders.external_order_id, orders.items, orders.total_amount,
     orders.status, orders.courier, orders.tracking_number,
-    orders.created_at, orders.updated_at
+    orders.docs_issued, orders.created_at, orders.updated_at
   FROM orders
   JOIN connected_shops ON connected_shops.id = orders.shop_id
   LEFT JOIN customers ON customers.id = orders.customer_id

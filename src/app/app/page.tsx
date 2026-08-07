@@ -78,12 +78,20 @@ export default async function OwnerDashboardPage() {
   const recentActivity = activity.slice(0, RECENT_ACTIVITY_LIMIT);
 
   return (
-    <div className="px-7 py-6">
-      <div className="mb-4">
-        <h2 className="m-0 text-xl font-bold text-owner-ink">
+    <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
+      {/* eyebrow + h1 + subtitle -- same 3-part heading hierarchy as the
+          mockup's .page-heading (docs/mockup-reference/globals.css
+          .eyebrow/h1/p) applied to this page's own real greeting copy;
+          OwnerTopbar.tsx already renders its own generic page title above
+          this in the shared shell, unrelated -- not touched here. */}
+      <div className="mb-6 lg:mb-8">
+        <p className="m-0 mb-1.5 text-[11px] font-extrabold uppercase tracking-[0.7px] text-owner-brand-dark">
+          ภาพรวมร้านของคุณ
+        </p>
+        <h1 className="m-0 text-[26px] font-bold leading-[1.15] tracking-tight text-owner-ink sm:text-[32px]">
           สวัสดีค่ะ 👋
-        </h2>
-        <p className="m-0 mt-1 text-[13px] text-owner-ink-2">
+        </h1>
+        <p className="m-0 mt-2 text-[13px] text-owner-ink-2">
           นี่คือสรุปงานของ{tenantName ?? "ร้านคุณ"}วันนี้ —{" "}
           {formatGreetingDate()}
         </p>
@@ -94,7 +102,7 @@ export default async function OwnerDashboardPage() {
           แทนที่ตึก 5 ชั้นเดิม (GoblinCompanyBuilding.tsx) ทั้งหมด, อยู่ในกล่อง
           เดียวกับแชทมะลิเหมือนเดิม แต่ไม่ยืดความสูงเท่ากันอีกต่อไป -- ฝั่ง
           แผนกสั้นกะทัดรัดตามเนื้อหาจริง ไม่ผูกกับความสูงตึกเดิมที่หายไปแล้ว */}
-      <div className="mb-4 flex flex-col gap-4 rounded-[14px] border border-owner-border bg-owner-surface p-4 lg:flex-row">
+      <div className="mb-5 flex flex-col gap-4 rounded-[18px] border border-owner-border bg-owner-surface p-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] lg:flex-row">
         <div className="lg:w-[280px] lg:shrink-0">
           <div className="mb-2 px-1 text-[15px] font-bold text-owner-ink">
             แผนกในทีมของคุณ
@@ -126,8 +134,8 @@ export default async function OwnerDashboardPage() {
       </div>
 
       {/* 2. รายงานสรุปผลงานเดือนนี้ */}
-      <div className="mb-4 rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-        <div className="mb-2 flex items-baseline justify-between">
+      <div className="mb-5 rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
+        <div className="mb-3 flex items-baseline justify-between">
           <div className="text-[15px] font-bold text-owner-ink">
             รายงานสรุปผลงานเดือนนี้
           </div>
@@ -196,65 +204,88 @@ export default async function OwnerDashboardPage() {
         </div>
       </div>
 
-      {/* 3. สถานะงาน 4 ช่อง -- lg not sm, same reason as above */}
-      <div className="mb-4 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+      {/* 3. สถานะงาน 4 ช่อง -- icon-box + label/number pattern matches the
+          mockup's .activity-stats article (docs/mockup-reference/
+          globals.css ~line 101-105), lg not sm for the column breakpoint,
+          same reason as above. */}
+      <div className="mb-5 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <Link
           href="/app/activity?status=awaitingDecision"
           prefetch={false}
-          className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
+          className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)] hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
-          <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-            รออนุมัติ
-          </div>
-          <div className="text-[23px] font-bold leading-none text-owner-warning">
-            {stats.awaitingDecision}
-          </div>
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-warning-bg text-[15px] text-owner-warning">
+            ◎
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              รออนุมัติ
+            </span>
+            <span className="block text-[23px] font-bold leading-none text-owner-warning">
+              {stats.awaitingDecision}
+            </span>
+          </span>
         </Link>
 
         <Link
           href="/app/activity?status=inProgress"
           prefetch={false}
-          className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
+          className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)] hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
-          <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-            กำลังดำเนินการ
-          </div>
-          <div className="text-[23px] font-bold leading-none text-owner-ink">
-            {stats.inProgress}
-          </div>
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-brand-soft text-[15px] text-owner-brand-dark">
+            ↻
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              กำลังดำเนินการ
+            </span>
+            <span className="block text-[23px] font-bold leading-none text-owner-ink">
+              {stats.inProgress}
+            </span>
+          </span>
         </Link>
 
         <Link
           href="/app/activity?status=doneThisMonth"
           prefetch={false}
-          className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
+          className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)] hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
-          <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-            เสร็จแล้วเดือนนี้
-          </div>
-          <div className="text-[23px] font-bold leading-none text-owner-good">
-            {stats.doneThisMonth}
-          </div>
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-good-bg text-[15px] text-owner-good">
+            ✓
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              เสร็จแล้วเดือนนี้
+            </span>
+            <span className="block text-[23px] font-bold leading-none text-owner-good">
+              {stats.doneThisMonth}
+            </span>
+          </span>
         </Link>
 
         <Link
           href="/app/activity?status=rejected"
           prefetch={false}
-          className="rounded-[14px] border border-owner-border bg-owner-surface px-4 py-3.5 hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
+          className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)] hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]"
         >
-          <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-            ถูกปฏิเสธ
-          </div>
-          <div className="text-[23px] font-bold leading-none text-owner-critical">
-            {stats.rejected}
-          </div>
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-critical-bg text-[15px] text-owner-critical">
+            ✕
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              ถูกปฏิเสธ
+            </span>
+            <span className="block text-[23px] font-bold leading-none text-owner-critical">
+              {stats.rejected}
+            </span>
+          </span>
         </Link>
       </div>
 
       {/* 4. กิจกรรมล่าสุด + คุยกับมะลิ/สินค้าขายดี */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.3fr_1fr] lg:items-start">
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-          <div className="mb-2 flex items-baseline justify-between">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.3fr_1fr] lg:items-start">
+        <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
+          <div className="mb-3 flex items-baseline justify-between">
             <div className="text-[15px] font-bold text-owner-ink">
               กิจกรรมล่าสุด
             </div>
@@ -309,8 +340,8 @@ export default async function OwnerDashboardPage() {
               panel at the top of the page (next to "แผนกในทีมของคุณ") is
               the one, single entry point to มะลิ, with the command box
               embedded directly in it. */}
-          <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-            <div className="mb-2 flex items-baseline justify-between">
+          <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
+            <div className="mb-3 flex items-baseline justify-between">
               <div className="text-[15px] font-bold text-owner-ink">
                 5 อันดับสินค้าขายดี
               </div>

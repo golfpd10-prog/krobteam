@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import type { OwnerActivityRow } from "@/lib/owner-activity";
+import { summarizeOwnerActivity, type OwnerActivityRow } from "@/lib/activity-types";
 import { getOwnerPersona } from "@/lib/owner-personas";
 import {
   UNIFIED_STATUS_BADGE_CLASSES,
@@ -89,6 +89,17 @@ const ACTIVITY_STATUS_FILTERS: {
 // (including "ทั้งหมด") clears it back to normal.
 type DashboardStatusFilter = "awaitingDecision" | "doneThisMonth";
 
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+// "30 วันล่าสุด" is a real rolling window computed from each row's own
+// createdAt, not a label slapped on an all-time count -- getOwnerActivity
+// has no date filter at all (fetches every Task for the tenant), so an
+// honest "last 30 days" figure has to be derived here, same discipline as
+// the rest of this app's "don't overclaim" convention.
+function isWithinLast30Days(row: OwnerActivityRow): boolean {
+  return Date.now() - new Date(row.createdAt).getTime() <= THIRTY_DAYS_MS;
+}
+
 function isDoneThisMonth(row: OwnerActivityRow): boolean {
   if (row.statusKey !== "done") {
     return false;
@@ -142,12 +153,29 @@ export default function OwnerActivityTable({
   >(new Set());
   const [isBulkApproving, setIsBulkApproving] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+
+  // Same underlying data as the status tabs below -- no separate fetch,
+  // no new data model. summarizeOwnerActivity is the exact function the
+  // Dashboard's own 4-box status row already uses (owner-activity.ts), so
+  // "รอตรวจสอบ"/"เสร็จแล้ว" here read the same way they do there.
+  const stats = summarizeOwnerActivity(rows);
+  const last30DaysCount = rows.filter(isWithinLast30Days).length;
 
   const activeFilter = ACTIVITY_STATUS_FILTERS.find(
     (filter) => filter.key === statusFilter,
   );
 
+  const normalizedSearch = search.trim().toLowerCase();
+
   const filteredRows = rows.filter((row) => {
+    if (
+      normalizedSearch &&
+      !row.title.toLowerCase().includes(normalizedSearch)
+    ) {
+      return false;
+    }
+
     if (statusFilter === "all") {
       return true;
     }
@@ -263,35 +291,123 @@ export default function OwnerActivityTable({
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setStatusFilter("all")}
-          className={[
-            "rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold",
-            statusFilter === "all"
-              ? "border-owner-brand bg-owner-brand text-white"
-              : "border-owner-border text-owner-ink-2",
-          ].join(" ")}
-        >
-          ทั้งหมด
-        </button>
+      {/* 4 summary cards -- all derived from the same `rows` prop the
+          status tabs below already filter, not a separate data model.
+          "กิจกรรมทั้งหมด" is a real rolling 30-day count (see
+          isWithinLast30Days), not an all-time total mislabeled -- there's
+          no date filter in getOwnerActivity, so an honest "last 30 days"
+          figure has to be computed client-side. "รอตรวจสอบ"/"เสร็จแล้ว" reuse
+          summarizeOwnerActivity, the exact same function/definitions the
+          Dashboard's own status row uses. */}
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-brand-soft text-[15px] text-owner-brand-dark">
+            ◷
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              กิจกรรมทั้งหมด
+            </span>
+            <span className="block text-[20px] font-bold leading-none text-owner-ink">
+              {last30DaysCount}
+            </span>
+            <span className="block text-[10px] text-owner-muted">
+              30 วันล่าสุด
+            </span>
+          </span>
+        </div>
 
-        {ACTIVITY_STATUS_FILTERS.map((filter) => (
+        <div className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-brand-soft text-[15px] text-owner-brand-dark">
+            ↻
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              กำลังทำงาน
+            </span>
+            <span className="block text-[20px] font-bold leading-none text-owner-ink">
+              {stats.inProgress}
+            </span>
+            <span className="block text-[10px] text-owner-muted">
+              ทีมกำลังดำเนินการ
+            </span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-warning-bg text-[15px] text-owner-warning">
+            ◎
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              รอตรวจสอบ
+            </span>
+            <span className="block text-[20px] font-bold leading-none text-owner-warning">
+              {stats.awaitingDecision}
+            </span>
+            <span className="block text-[10px] text-owner-muted">
+              ต้องดำเนินการ
+            </span>
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3 rounded-[15px] border border-owner-border bg-owner-surface p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
+          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-owner-good-bg text-[15px] text-owner-good">
+            ✓
+          </span>
+          <span>
+            <span className="block text-[11.5px] text-owner-ink-2">
+              เสร็จแล้ว
+            </span>
+            <span className="block text-[20px] font-bold leading-none text-owner-good">
+              {stats.doneThisMonth}
+            </span>
+            <span className="block text-[10px] text-owner-muted">
+              เดือนนี้
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
-            key={filter.key}
             type="button"
-            onClick={() => setStatusFilter(filter.key)}
+            onClick={() => setStatusFilter("all")}
             className={[
               "rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold",
-              statusFilter === filter.key
+              statusFilter === "all"
                 ? "border-owner-brand bg-owner-brand text-white"
                 : "border-owner-border text-owner-ink-2",
             ].join(" ")}
           >
-            {filter.label}
+            ทั้งหมด
           </button>
-        ))}
+
+          {ACTIVITY_STATUS_FILTERS.map((filter) => (
+            <button
+              key={filter.key}
+              type="button"
+              onClick={() => setStatusFilter(filter.key)}
+              className={[
+                "rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold",
+                statusFilter === filter.key
+                  ? "border-owner-brand bg-owner-brand text-white"
+                  : "border-owner-border text-owner-ink-2",
+              ].join(" ")}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+
+        <input
+          type="text"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="ค้นหางาน..."
+          className="min-h-9 min-w-[180px] flex-1 rounded-full border border-owner-border bg-white px-3.5 text-[12.5px] text-owner-ink outline-none focus:border-owner-brand sm:flex-none sm:basis-[220px]"
+        />
       </div>
 
       {dashboardFilterBannerText ? (

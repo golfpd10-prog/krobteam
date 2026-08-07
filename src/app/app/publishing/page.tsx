@@ -1,10 +1,9 @@
-import Link from "next/link";
-
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
-import PublishingManager from "@/components/publishing/PublishingManager";
+import ConnectionsManager from "@/components/publishing/ConnectionsManager";
 import PublishingStatusBanner from "@/components/publishing/PublishingStatusBanner";
 import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
+import { getPageEngagementStats } from "@/lib/publishing-engagement";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +12,21 @@ type SocialAccountRow = {
   page_id: string;
   page_name: string;
   connected_at: string;
+  expires_at: string | null;
+  status: "active" | "expiring_soon" | "inactive";
 };
 
+// Round 4 C3 (Owner decision, 2026-08-08): this page used to have its own
+// one-off Facebook post composer (PublishingManager.tsx). Removed --
+// StudioPostTab.tsx (/app/studio -> โพสต์) already does the same job
+// better (pulls from the Studio content library, lets you tag a related
+// product, has a free AI caption assist) and already reuses the exact same
+// backend (/api/app/publishing/post, /api/app/publishing/accounts) this
+// page's composer called, so nothing backend-side needed to change.
+// PublishingManager.tsx itself was deleted -- this page.tsx was its only
+// importer. This page is now purely what /app/publishing/connect already
+// was (ConnectionsManager, same data/component) -- connect/page.tsx now
+// redirects here instead of duplicating the same content in two places.
 export default async function PublishingPage() {
   const user = await requireOwnerUser();
 
@@ -24,7 +36,7 @@ export default async function PublishingPage() {
 
   const accountsResult = await db.query<SocialAccountRow>(
     `
-      SELECT id, page_id, page_name, connected_at
+      SELECT id, page_id, page_name, connected_at, expires_at, status
       FROM social_accounts
       WHERE tenant_id = $1 AND platform = 'facebook'
       ORDER BY connected_at DESC;
@@ -32,45 +44,26 @@ export default async function PublishingPage() {
     [user.tenantId],
   );
 
-  const accounts = accountsResult.rows.map((row) => ({
-    id: Number(row.id),
-    pageId: row.page_id,
-    pageName: row.page_name,
-    connectedAt: row.connected_at,
-  }));
+  const accounts = await Promise.all(
+    accountsResult.rows.map(async (row) => {
+      const stats = await getPageEngagementStats(Number(row.id));
+
+      return {
+        id: Number(row.id),
+        pageId: row.page_id,
+        pageName: row.page_name,
+        connectedAt: row.connected_at,
+        expiresAt: row.expires_at,
+        status: row.status,
+        followerCount: stats?.followersCount ?? stats?.fanCount ?? null,
+      };
+    }),
+  );
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
       <PublishingStatusBanner />
-
-      <div className="mb-3 flex justify-end">
-        <Link
-          href="/app/publishing/connect"
-          className="text-[12.5px] font-semibold text-owner-brand hover:underline"
-        >
-          จัดการการเชื่อมต่อ
-        </Link>
-      </div>
-
-      {accounts.length === 0 ? (
-        <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-8 text-center shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
-          <div className="text-[13.5px] font-semibold text-owner-ink">
-            ยังไม่ได้เชื่อมต่อ Facebook Page
-          </div>
-          <p className="mt-1 text-[12.5px] text-owner-ink-2">
-            เชื่อมต่อ Page ก่อนเพื่อเริ่มโพสต์รูปหรือวิดีโอ
-          </p>
-
-          <Link
-            href="/app/publishing/connect"
-            className="mt-4 inline-block rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
-          >
-            เชื่อมต่อ Facebook Page
-          </Link>
-        </div>
-      ) : (
-        <PublishingManager initialAccounts={accounts} />
-      )}
+      <ConnectionsManager initialAccounts={accounts} />
     </div>
   );
 }

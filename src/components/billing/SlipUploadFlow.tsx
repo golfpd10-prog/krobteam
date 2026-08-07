@@ -89,20 +89,20 @@ export default function SlipUploadFlow({
 
   if (step === "checking") {
     return (
-      <div className="rounded-2xl p-6 text-center border border-[#E4DECC] bg-white">
+      <div className="rounded-[18px] p-6 text-center border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
         <div className="mb-3 flex justify-center gap-1.5">
           {[0, 1, 2].map((i) => (
             <span
               key={i}
-              className="h-2 w-2 animate-bounce rounded-full bg-[#D4A657]"
+              className="h-2 w-2 animate-bounce rounded-full bg-[#C98500]"
               style={{ animationDelay: `${i * 0.15}s` }}
             />
           ))}
         </div>
-        <div className="mb-1 text-sm font-medium text-[#1C2027]">
+        <div className="mb-1 text-sm font-medium text-[#101936]">
           กำลังตรวจสอบสลิปกับธนาคาร...
         </div>
-        <div className="text-xs text-[#8A8577]">
+        <div className="text-xs text-[#687292]">
           ปกติใช้เวลาไม่เกิน 5 วินาที
         </div>
       </div>
@@ -111,18 +111,18 @@ export default function SlipUploadFlow({
 
   if (step === "success") {
     return (
-      <div className="rounded-2xl border border-[#2F7A6E] bg-[#F0F7F4] p-6 text-center">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#2F7A6E22] text-[22px] text-[#2F7A6E]">
+      <div className="rounded-[18px] border border-owner-good bg-owner-good-bg p-6 text-center">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[22px] text-owner-good">
           ✓
         </div>
-        <div className="mb-1 text-sm font-medium text-[#2F7A6E]">
+        <div className="mb-1 text-sm font-medium text-owner-good">
           ยืนยันสำเร็จ — เติมให้ทันทีแล้ว
         </div>
-        <div className="mb-4 text-xs text-[#8A8577]">{successMessage}</div>
+        <div className="mb-4 text-xs text-[#687292]">{successMessage}</div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg bg-[#2F7A6E] px-4 py-2 text-xs font-medium text-white"
+          className="rounded-lg bg-[#0CA30C] px-4 py-2 text-xs font-medium text-white"
         >
           เสร็จสิ้น
         </button>
@@ -132,26 +132,26 @@ export default function SlipUploadFlow({
 
   if (step === "error") {
     return (
-      <div className="rounded-2xl border border-[#E85D75] bg-[#FDF0F2] p-6 text-center">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#E85D7522] text-[22px] text-[#E85D75]">
+      <div className="rounded-[18px] border border-owner-critical bg-owner-critical-bg p-6 text-center">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[22px] text-owner-critical">
           ✕
         </div>
-        <div className="mb-1 text-sm font-medium text-[#E85D75]">
+        <div className="mb-1 text-sm font-medium text-owner-critical">
           ตรวจสอบสลิปไม่ผ่าน
         </div>
-        <div className="mb-4 text-xs text-[#8A8577]">{errorMessage}</div>
+        <div className="mb-4 text-xs text-[#687292]">{errorMessage}</div>
         <div className="flex justify-center gap-2">
           <button
             type="button"
             onClick={() => setStep("pay")}
-            className="rounded-lg bg-[#1C2027] px-4 py-2 text-xs font-medium text-white"
+            className="rounded-lg bg-[#101936] px-4 py-2 text-xs font-medium text-white"
           >
             ลองใหม่อีกครั้ง
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#E4DECC] px-4 py-2 text-xs font-medium text-[#8A8577]"
+            className="rounded-lg border border-[#DFE5F3] px-4 py-2 text-xs font-medium text-[#687292]"
           >
             ยกเลิก
           </button>
@@ -161,19 +161,19 @@ export default function SlipUploadFlow({
   }
 
   return (
-    <div className="rounded-2xl border border-[#E4DECC] bg-white p-5">
-      <div className="mb-1 text-sm font-medium text-[#1C2027]">
+    <div className="rounded-[18px] border border-[#DFE5F3] bg-white p-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
+      <div className="mb-1 text-sm font-medium text-[#101936]">
         ชำระเงิน
       </div>
-      <div className="mb-4 text-xs text-[#8A8577]">
+      <div className="mb-4 text-xs text-[#687292]">
         {label} — ยอดชำระ{" "}
-        <span className="font-semibold text-[#1C2027]">
+        <span className="font-semibold text-[#101936]">
           ฿{amountBaht.toLocaleString("th-TH")}
         </span>
       </div>
 
-      <div className="mb-4 rounded-xl bg-[#F9F7F1] p-4">
-        <div className="mb-1 text-xs text-[#8A8577]">โอนเข้าบัญชี</div>
+      <div className="mb-4 rounded-xl bg-[#F3F6FF] p-4">
+        <div className="mb-1 text-xs text-[#687292]">โอนเข้าบัญชี</div>
         <div className="flex items-center gap-1.5">
           <span
             className="text-sm font-medium"
@@ -189,12 +189,12 @@ export default function SlipUploadFlow({
               );
               setCopied(true);
             }}
-            className="text-[11px] font-semibold text-[#2F7A6E]"
+            className="text-[11px] font-semibold text-[#0CA30C]"
           >
             {copied ? "คัดลอกแล้ว" : "คัดลอก"}
           </button>
         </div>
-        <div className="text-[11px] text-[#8A8577]">
+        <div className="text-[11px] text-[#687292]">
           ธ.{BANK_NAME} · {ACCOUNT_NAME}
         </div>
       </div>
@@ -212,13 +212,13 @@ export default function SlipUploadFlow({
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#D8D2BE] bg-[#F2F0E8] py-2.5 text-sm font-medium text-[#1C2027]"
+        className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#CBD3E6] bg-[#E8EDFA] py-2.5 text-sm font-medium text-[#101936]"
       >
         ⬆ แนบสลิปการโอนเงิน
       </button>
 
-      <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[#8A8577]">
-        <span className="text-[#D4A657]">✦</span> ระบบตรวจสอบกับธนาคารจริงอัตโนมัติ
+      <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[#687292]">
+        <span className="text-[#C98500]">✦</span> ระบบตรวจสอบกับธนาคารจริงอัตโนมัติ
         เติมให้ทันที ไม่ต้องรอแอดมิน
       </div>
     </div>

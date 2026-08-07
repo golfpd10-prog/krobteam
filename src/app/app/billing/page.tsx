@@ -14,10 +14,8 @@ export default async function BillingPage() {
   }
 
   return (
-    <div className="px-7 py-6">
-      <Suspense fallback={null}>
-        <BillingView tenantId={user.tenantId} />
-      </Suspense>
-    </div>
+    <Suspense fallback={null}>
+      <BillingView tenantId={user.tenantId} />
+    </Suspense>
   );
 }

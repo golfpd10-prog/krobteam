@@ -151,22 +151,22 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
     PACKAGES.find((p) => p.id === plan)?.name ?? "Starter";
 
   return (
-    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F5F2EA]">
-      <div className="flex items-center justify-between border-b border-[#E4DECC] bg-white px-7 py-4">
+    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F3F6FF]">
+      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-7 py-4">
         <div>
-          <div className="text-[17px] font-semibold text-[#1C2027]">
+          <div className="text-[17px] font-semibold text-[#101936]">
             เติมเครดิต / แพ็คเกจ
           </div>
-          <div className="text-xs text-[#8A8577]">
+          <div className="text-xs text-[#687292]">
             ตอนนี้คุณมี{" "}
             <span
-              className="font-semibold text-[#1C2027]"
+              className="font-semibold text-[#101936]"
               style={{ fontFamily: "monospace" }}
             >
               {balance === null ? "…" : balance.toLocaleString("th-TH")}
             </span>{" "}
             เครดิต บนแพ็คเกจ{" "}
-            <span className="font-semibold text-[#1C2027]">
+            <span className="font-semibold text-[#101936]">
               {planLabel}
             </span>
           </div>
@@ -176,15 +176,15 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
             StudioEntityModal.tsx's palette note: globals.css's unlayered
             `button { color: inherit }` beats any @layer-utilities class on
             a <button> regardless of specificity. */}
-        <div className="flex rounded-full bg-[#F2F0E8] p-1">
+        <div className="flex rounded-full bg-[#E8EDFA] p-1">
           <button
             type="button"
             onClick={() => setMode("credits")}
             className={[
               "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-              mode === "credits" ? "bg-[#E85D75]" : "",
+              mode === "credits" ? "bg-[#146BFF]" : "",
             ].join(" ")}
-            style={{ color: mode === "credits" ? "#FFFFFF" : "#8A8577" }}
+            style={{ color: mode === "credits" ? "#FFFFFF" : "#687292" }}
           >
             ● เติมเครดิต
           </button>
@@ -193,9 +193,9 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
             onClick={() => setMode("packages")}
             className={[
               "rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-              mode === "packages" ? "bg-[#E85D75]" : "",
+              mode === "packages" ? "bg-[#146BFF]" : "",
             ].join(" ")}
-            style={{ color: mode === "packages" ? "#FFFFFF" : "#8A8577" }}
+            style={{ color: mode === "packages" ? "#FFFFFF" : "#687292" }}
           >
             ▦ แพ็คเกจ
           </button>
@@ -205,7 +205,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
       <div className="p-7">
         {mode === "credits" ? (
           <div className="max-w-3xl">
-            <div className="mb-4 text-xs text-[#8A8577]">
+            <div className="mb-4 text-xs text-[#687292]">
               เครดิตใช้ได้กับ KrobStudio (สร้างรูป/คลิป/ตัดต่อ) ไม่มีวันหมดอายุ
               ซื้อเพิ่มได้ตลอดเวลา
             </div>
@@ -216,21 +216,21 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                   key={bundle.id}
                   type="button"
                   onClick={() => setSelectedBundle(bundle)}
-                  className="relative rounded-2xl bg-white p-4 text-left"
+                  className="relative rounded-[18px] bg-white p-4 text-left shadow-[0_10px_30px_rgba(16,25,54,0.04)]"
                   style={{
                     border:
                       selectedBundle?.id === bundle.id
-                        ? "2px solid #D4A657"
-                        : "1px solid #E4DECC",
+                        ? "2px solid #C98500"
+                        : "1px solid #DFE5F3",
                   }}
                 >
                   {bundle.popular && (
-                    <span className="absolute -top-2.5 left-4 rounded-full bg-[#D4A657] px-2 py-0.5 text-[10px] font-medium text-white">
+                    <span className="absolute -top-2.5 left-4 rounded-full bg-[#C98500] px-2 py-0.5 text-[10px] font-medium text-white">
                       ยอดนิยม
                     </span>
                   )}
                   <div className="mb-1 flex items-center gap-1.5">
-                    <span className="text-[#D4A657]">●</span>
+                    <span className="text-[#C98500]">●</span>
                     <span
                       className="text-lg font-semibold"
                       style={{ fontFamily: "monospace" }}
@@ -238,10 +238,10 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                       {bundle.credits.toLocaleString("th-TH")}
                     </span>
                   </div>
-                  <div className="mb-2 text-xs text-[#8A8577]">
+                  <div className="mb-2 text-xs text-[#687292]">
                     {bundle.note}
                   </div>
-                  <div className="text-base font-medium text-[#1C2027]">
+                  <div className="text-base font-medium text-[#101936]">
                     ฿{bundle.price.toLocaleString("th-TH")}
                   </div>
                 </button>
@@ -262,7 +262,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
           </div>
         ) : (
           <div className="max-w-4xl">
-            <div className="mb-4 text-xs text-[#8A8577]">
+            <div className="mb-4 text-xs text-[#687292]">
               แพ็คเกจปลดล็อกทีมงาน AI ตามแผนก — ยกเลิก/เปลี่ยนแพ็คเกจได้ทุกเดือน
             </div>
 
@@ -273,28 +273,28 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                 return (
                   <div
                     key={pkg.id}
-                    className="flex flex-col rounded-2xl bg-white p-4"
+                    className="flex flex-col rounded-[18px] bg-white p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)]"
                     style={{
                       border: pkg.popular
-                        ? "2px solid #2F7A6E"
-                        : "1px solid #E4DECC",
+                        ? "2px solid #0CA30C"
+                        : "1px solid #DFE5F3",
                     }}
                   >
                     {pkg.popular && (
-                      <span className="absolute -mt-6 ml-0 w-fit rounded-full bg-[#2F7A6E] px-2 py-0.5 text-[10px] font-medium text-white">
+                      <span className="absolute -mt-6 ml-0 w-fit rounded-full bg-[#0CA30C] px-2 py-0.5 text-[10px] font-medium text-white">
                         ✦ แนะนำ
                       </span>
                     )}
-                    <div className="mb-0.5 text-sm font-semibold text-[#1C2027]">
+                    <div className="mb-0.5 text-sm font-semibold text-[#101936]">
                       {pkg.name}
                     </div>
                     <div
-                      className="mb-2 text-lg font-medium text-[#1C2027]"
+                      className="mb-2 text-lg font-medium text-[#101936]"
                       style={{ fontFamily: "monospace" }}
                     >
                       {pkg.price === 0 ? "ฟรี" : `฿${pkg.priceLabel}`}
                     </div>
-                    <div className="mb-3 flex-1 text-xs text-[#8A8577]">
+                    <div className="mb-3 flex-1 text-xs text-[#687292]">
                       {pkg.desc}
                     </div>
 
@@ -308,14 +308,14 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                           >
                             <span
                               style={{
-                                color: has ? "#2F7A6E" : "#C7C2B0",
+                                color: has ? "#0CA30C" : "#CBD3E6",
                               }}
                             >
                               {has ? "✓" : "🔒"}
                             </span>
                             <span
                               style={{
-                                color: has ? "#1C2027" : "#C7C2B0",
+                                color: has ? "#101936" : "#CBD3E6",
                               }}
                             >
                               {DEPT_LABEL[dept]}
@@ -331,8 +331,8 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                       disabled={isCurrent}
                       className="w-full rounded-xl py-2 text-xs font-medium"
                       style={{
-                        background: isCurrent ? "#F2F0E8" : "#1C2027",
-                        color: isCurrent ? "#8A8577" : "#F5F2EA",
+                        background: isCurrent ? "#E8EDFA" : "#101936",
+                        color: isCurrent ? "#687292" : "#F3F6FF",
                       }}
                     >
                       {isCurrent ? "แพ็คเกจปัจจุบัน" : "อัพเกรด →"}

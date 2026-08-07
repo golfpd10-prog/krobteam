@@ -34,7 +34,7 @@ function EntityList<T extends { id: number; name: string; referenceImageUrl: str
   return (
     <div className="mb-5">
       {items.length === 0 && (
-        <p className="mb-2 text-[11.5px] text-[#8A8577]">{emptyLabel}</p>
+        <p className="mb-2 text-[11.5px] text-[#687292]">{emptyLabel}</p>
       )}
 
       <div className="mb-2.5 flex flex-col gap-1.5">
@@ -42,7 +42,7 @@ function EntityList<T extends { id: number; name: string; referenceImageUrl: str
           <div
             key={item.id}
             className="flex items-center gap-2 rounded-[12px] px-2.5 py-1.5"
-            style={{ background: "#F9F7F1", border: "1px solid #EEE9DA" }}
+            style={{ background: "#FFFFFF", border: "1px solid #DFE5F3" }}
           >
             {item.referenceImageUrl ? (
               <img
@@ -51,17 +51,17 @@ function EntityList<T extends { id: number; name: string; referenceImageUrl: str
                 className="h-7 w-7 shrink-0 rounded-[8px] object-cover"
               />
             ) : (
-              <div className="h-7 w-7 shrink-0 rounded-[8px] bg-[#E4DECC]" />
+              <div className="h-7 w-7 shrink-0 rounded-[8px] bg-[#DFE5F3]" />
             )}
 
-            <span className="min-w-0 flex-1 truncate text-[12px] text-[#1C2027]">
+            <span className="min-w-0 flex-1 truncate text-[12px] text-[#101936]">
               {item.name}
             </span>
 
             <button
               type="button"
               onClick={() => void onDelete(item.id)}
-              className="shrink-0 text-[11px] font-semibold text-[#E85D75]"
+              className="shrink-0 text-[11px] font-semibold text-[#D03B3B]"
             >
               ลบ
             </button>
@@ -72,7 +72,7 @@ function EntityList<T extends { id: number; name: string; referenceImageUrl: str
       <button
         type="button"
         onClick={onOpenModal}
-        className="w-full rounded-[12px] border border-dashed border-[#D8D2BE] px-2.5 py-2 text-[12px] font-semibold text-[#8A8577] hover:border-[#B5AF9C] hover:text-[#1C2027]"
+        className="w-full rounded-[12px] border border-dashed border-[#CBD3E6] px-2.5 py-2 text-[12px] font-semibold text-[#687292] hover:border-[#9AA5C7] hover:text-[#101936]"
       >
         {addLabel}
       </button>
@@ -157,8 +157,8 @@ export default function StudioSidebar({ tenantId }: { tenantId: number }) {
   }, [tenantId]);
 
   return (
-    <aside className="w-[240px] shrink-0 rounded-[24px] border border-[#E4DECC] bg-white p-4">
-      <p className="mb-2.5 text-[12.5px] font-bold text-[#1C2027]">
+    <aside className="w-[240px] shrink-0 rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
+      <p className="mb-2.5 text-[12.5px] font-bold text-[#101936]">
         คลังคาแรกเตอร์
       </p>
 
@@ -175,7 +175,7 @@ export default function StudioSidebar({ tenantId }: { tenantId: number }) {
         }}
       />
 
-      <p className="mb-2.5 text-[12.5px] font-bold text-[#1C2027]">
+      <p className="mb-2.5 text-[12.5px] font-bold text-[#101936]">
         คลังสินค้า
       </p>
 

@@ -214,10 +214,10 @@ export default function StudioChatTab({
     remainingCredit !== null && remainingCredit < 0;
 
   return (
-    <div className="flex h-[600px] flex-col rounded-[24px] border border-[#E4DECC] bg-white">
+    <div className="flex h-[600px] flex-col rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
       <div className="flex-1 overflow-y-auto px-4 py-4">
         {messages.length === 0 && (
-          <p className="text-[13px] text-[#8A8577]">
+          <p className="text-[13px] text-[#687292]">
             อธิบายภาพที่อยากได้ เช่น &quot;ทำโปสเตอร์โปรโมชั่นกาแฟลดราคา
             พื้นหลังสีน้ำตาลอบอุ่น&quot; แล้วส่งข้อความได้เลยค่ะ
           </p>
@@ -229,8 +229,8 @@ export default function StudioChatTab({
               key={message.id}
               className={
                 message.role === "owner"
-                  ? "ml-auto max-w-[80%] rounded-[18px] bg-[#1C2027] px-3.5 py-2.5 text-[13.5px] text-[#F5F2EA]"
-                  : "mr-auto max-w-[80%] rounded-[18px] border border-[#E4DECC] bg-white px-3.5 py-2.5 text-[13.5px] text-[#1C2027]"
+                  ? "ml-auto max-w-[80%] rounded-[18px] bg-[#101936] px-3.5 py-2.5 text-[13.5px] text-[#F3F6FF]"
+                  : "mr-auto max-w-[80%] rounded-[18px] border border-[#DFE5F3] bg-white px-3.5 py-2.5 text-[13.5px] text-[#101936]"
               }
             >
               <p className="whitespace-pre-wrap">{message.content}</p>
@@ -239,7 +239,7 @@ export default function StudioChatTab({
                 <img
                   src={message.asset.fileUrl}
                   alt="ภาพที่สร้างโดย KrobStudio"
-                  className="mt-2.5 max-w-full rounded-[14px] border border-[#E4DECC]"
+                  className="mt-2.5 max-w-full rounded-[14px] border border-[#DFE5F3]"
                 />
               )}
 
@@ -249,7 +249,7 @@ export default function StudioChatTab({
                   other path, so an unexpected one still renders sanely
                   instead of trying (and failing) to <img> a null file. */}
               {message.asset && message.asset.type === "video" && (
-                <div className="mt-2.5 rounded-[12px] border border-dashed border-[#E85D75] bg-white px-3 py-2.5 text-[12px] font-semibold text-[#E85D75]">
+                <div className="mt-2.5 rounded-[12px] border border-dashed border-[#C98500] bg-white px-3 py-2.5 text-[12px] font-semibold text-[#C98500]">
                   แผนงาน (storyboard) — ยังไม่ใช่ไฟล์วิดีโอจริง
                 </div>
               )}
@@ -260,14 +260,14 @@ export default function StudioChatTab({
         <div ref={bottomRef} />
       </div>
 
-      <div className="border-t border-[#E4DECC] px-3.5 py-3">
+      <div className="border-t border-[#DFE5F3] px-3.5 py-3">
         <div className="mb-2.5 flex flex-wrap gap-1.5">
           {STYLE_CHIPS.map((style) => (
             <button
               key={style}
               type="button"
               onClick={() => handleStyleChip(style)}
-              className="rounded-full bg-[#FDF0F2] px-3 py-1 text-[11.5px] font-semibold text-[#E85D75] hover:bg-[#FBE1E6]"
+              className="rounded-full bg-owner-brand-soft px-3 py-1 text-[11.5px] font-semibold text-owner-brand-dark hover:bg-[#CFE0FF]"
             >
               {style}
             </button>
@@ -284,7 +284,7 @@ export default function StudioChatTab({
             (src/app/api/krobstudio/chat/route.ts) still accepts and handles
             mode: "video" today, this UI just never sends it. */}
         <div className="mb-2.5 flex items-center gap-2">
-          <span className="rounded-full bg-[#1C2027] px-3.5 py-1.5 text-[12px] font-semibold text-[#F5F2EA]">
+          <span className="rounded-full bg-[#101936] px-3.5 py-1.5 text-[12px] font-semibold text-[#F3F6FF]">
             รูปภาพ ({IMAGE_CREDIT_COST} เครดิต)
           </span>
         </div>
@@ -294,15 +294,15 @@ export default function StudioChatTab({
             <img
               src={referenceImageUrl}
               alt="รูปอ้างอิง"
-              className="h-10 w-10 rounded-[8px] border border-[#E4DECC] object-cover"
+              className="h-10 w-10 rounded-[8px] border border-[#DFE5F3] object-cover"
             />
-            <span className="text-[11.5px] text-[#8A8577]">
+            <span className="text-[11.5px] text-[#687292]">
               แนบรูปอ้างอิงแล้ว
             </span>
             <button
               type="button"
               onClick={() => setReferenceImageUrl(null)}
-              className="text-[11px] font-semibold text-[#E85D75]"
+              className="text-[11px] font-semibold text-[#146BFF]"
             >
               เอาออก
             </button>
@@ -327,7 +327,7 @@ export default function StudioChatTab({
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploadingReference}
             title="แนบรูปอ้างอิง"
-            className="shrink-0 rounded-[10px] border border-[#E4DECC] px-3 py-2.5 text-[15px] text-[#8A8577] hover:text-[#1C2027] disabled:opacity-50"
+            className="shrink-0 rounded-[10px] border border-[#DFE5F3] px-3 py-2.5 text-[15px] text-[#687292] hover:text-[#101936] disabled:opacity-50"
           >
             📎
           </button>
@@ -348,7 +348,7 @@ export default function StudioChatTab({
             }}
             placeholder="อธิบายภาพที่อยากได้..."
             disabled={isSending}
-            className="min-w-0 flex-1 rounded-[14px] border border-[#E4DECC] bg-[#F9F7F1] px-3.5 py-2.5 text-[13.5px] text-[#1C2027] outline-none focus:border-[#E85D75]"
+            className="min-w-0 flex-1 rounded-[14px] border border-[#DFE5F3] bg-[#FFFFFF] px-3.5 py-2.5 text-[13.5px] text-[#101936] outline-none focus:border-[#146BFF]"
           />
 
           {/* color is inline -- see StudioEntityModal.tsx's palette note:
@@ -357,8 +357,8 @@ export default function StudioChatTab({
           {hasInsufficientCredit ? (
             <Link
               href="/app/billing"
-              className="flex shrink-0 items-center rounded-[14px] bg-[#D4A657] px-4 py-2.5 text-[13.5px] font-semibold"
-              style={{ color: "#1C2027" }}
+              className="flex shrink-0 items-center rounded-[14px] bg-[#C98500] px-4 py-2.5 text-[13.5px] font-semibold"
+              style={{ color: "#101936" }}
             >
               เติมเครดิต
             </Link>
@@ -367,8 +367,8 @@ export default function StudioChatTab({
               type="button"
               onClick={() => void handleSend()}
               disabled={isSending || !input.trim()}
-              className="rounded-[14px] bg-[#1C2027] px-4 py-2.5 text-[13.5px] font-semibold disabled:opacity-50"
-              style={{ color: "#F5F2EA" }}
+              className="rounded-[14px] bg-[#101936] px-4 py-2.5 text-[13.5px] font-semibold disabled:opacity-50"
+              style={{ color: "#F3F6FF" }}
             >
               {isSending ? "กำลังสร้าง..." : "ส่ง"}
             </button>

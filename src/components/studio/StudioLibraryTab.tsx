@@ -68,7 +68,7 @@ export default function StudioLibraryTab({
   }, [tenantId, filter, refreshKey]);
 
   return (
-    <div className="rounded-[24px] border border-[#E4DECC] bg-white p-4">
+    <div className="rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
       <div className="mb-4 flex gap-1.5">
         {FILTERS.map((option) => (
           <button
@@ -78,8 +78,8 @@ export default function StudioLibraryTab({
             className={[
               "rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold",
               filter === option.key
-                ? "bg-[#E85D75] text-white"
-                : "border border-[#E4DECC] text-[#8A8577]",
+                ? "bg-[#146BFF] text-white"
+                : "border border-[#DFE5F3] text-[#687292]",
             ].join(" ")}
           >
             {option.label}
@@ -88,11 +88,11 @@ export default function StudioLibraryTab({
       </div>
 
       {isLoading && (
-        <p className="text-[13px] text-[#8A8577]">กำลังโหลด...</p>
+        <p className="text-[13px] text-[#687292]">กำลังโหลด...</p>
       )}
 
       {!isLoading && assets.length === 0 && (
-        <p className="text-[13px] text-[#8A8577]">
+        <p className="text-[13px] text-[#687292]">
           ยังไม่มีผลงานประเภทนี้ในคลัง
         </p>
       )}
@@ -102,7 +102,7 @@ export default function StudioLibraryTab({
           {assets.map((asset) => (
             <div
               key={asset.id}
-              className="overflow-hidden rounded-[16px] border border-[#E4DECC] bg-[#F5F2EA]"
+              className="overflow-hidden rounded-[16px] border border-[#DFE5F3] bg-[#F3F6FF]"
             >
               {asset.type === "image" ? (
                 <img
@@ -111,13 +111,13 @@ export default function StudioLibraryTab({
                   className="aspect-square w-full object-cover"
                 />
               ) : (
-                <div className="flex aspect-square w-full items-center justify-center px-2 text-center text-[11px] text-[#8A8577]">
+                <div className="flex aspect-square w-full items-center justify-center px-2 text-center text-[11px] text-[#687292]">
                   แผนงาน (storyboard) — ยังไม่ใช่ไฟล์วิดีโอจริง
                 </div>
               )}
 
               {asset.promptUsed && (
-                <p className="truncate px-2 py-1.5 text-[11px] text-[#8A8577]">
+                <p className="truncate px-2 py-1.5 text-[11px] text-[#687292]">
                   {asset.promptUsed}
                 </p>
               )}

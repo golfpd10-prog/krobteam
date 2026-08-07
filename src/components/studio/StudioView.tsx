@@ -94,17 +94,17 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
   const showSidebar = TABS_WITH_SIDEBAR.has(activeTab);
 
   return (
-    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F5F2EA]">
-      <div className="flex items-center justify-between border-b border-[#E4DECC] bg-white px-7 py-3.5">
+    <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
+      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-4 py-3.5 md:px-[clamp(20px,4vw,54px)]">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="text-[15px] text-[#E85D75]">✦</span>
-            <span className="text-[13.5px] font-semibold text-[#1C2027]">
+            <span className="text-[15px] text-[#146BFF]">✦</span>
+            <span className="text-[13.5px] font-semibold text-[#101936]">
               KrobStudio
             </span>
           </div>
 
-          <div className="flex rounded-full bg-[#F2F0E8] p-0.5">
+          <div className="flex rounded-full bg-[#E8EDFA] p-0.5">
             {TABS.map((tab) => (
               <button
                 key={tab.key}
@@ -117,9 +117,9 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
                 // specificity.
                 className={[
                   "rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors",
-                  activeTab === tab.key ? "bg-[#E85D75]" : "",
+                  activeTab === tab.key ? "bg-[#146BFF]" : "",
                 ].join(" ")}
-                style={{ color: activeTab === tab.key ? "#FFFFFF" : "#8A8577" }}
+                style={{ color: activeTab === tab.key ? "#FFFFFF" : "#687292" }}
               >
                 {tab.label}
               </button>
@@ -133,17 +133,17 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
             Owner paid by some other means), not replaced by this. */}
         <a
           href="/app/billing"
-          className="flex items-center gap-2 rounded-full border border-[#E4DECC] bg-[#F2F0E8] px-3.5 py-1.5 text-[13px] hover:border-[#D4A657]"
+          className="flex items-center gap-2 rounded-full border border-[#DFE5F3] bg-[#E8EDFA] px-3.5 py-1.5 text-[13px] hover:border-[#C98500]"
         >
-          <span className="text-[#D4A657]">●</span>
-          <span className="font-semibold text-[#1C2027]">
+          <span className="text-[#C98500]">●</span>
+          <span className="font-semibold text-[#101936]">
             {balance === null ? "…" : balance.toLocaleString("th-TH")}
           </span>
-          <span className="text-[#8A8577]">เครดิต</span>
+          <span className="text-[#687292]">เครดิต</span>
         </a>
       </div>
 
-      <div className="px-7 py-6">
+      <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
         <div className="flex min-w-0 gap-5">
           {showSidebar && <StudioSidebar tenantId={tenantId} />}
 

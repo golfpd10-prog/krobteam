@@ -209,8 +209,8 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   }
 
   return (
-    <div className="rounded-[24px] border border-[#E4DECC] bg-white p-4">
-      <p className="mb-3 text-[13.5px] font-semibold text-[#1C2027]">
+    <div className="rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
+      <p className="mb-3 text-[13.5px] font-semibold text-[#101936]">
         เลือกผลงานจากคลัง
       </p>
 
@@ -226,7 +226,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             className={[
               "overflow-hidden rounded-[10px] border-2",
               selectedAssetId === asset.id
-                ? "border-[#E85D75]"
+                ? "border-[#146BFF]"
                 : "border-transparent",
             ].join(" ")}
           >
@@ -239,7 +239,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         ))}
       </div>
 
-      <p className="mb-2 text-[13.5px] font-semibold text-[#1C2027]">
+      <p className="mb-2 text-[13.5px] font-semibold text-[#101936]">
         หรืออัปโหลดไฟล์ใหม่
       </p>
 
@@ -253,10 +253,10 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             setSelectedAssetId(null);
           }
         }}
-        className="mb-4 text-[12.5px] text-[#8A8577]"
+        className="mb-4 text-[12.5px] text-[#687292]"
       />
 
-      <p className="mb-1.5 text-[13.5px] font-semibold text-[#1C2027]">
+      <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
         สินค้าที่เกี่ยวข้อง (ถ้ามี)
       </p>
 
@@ -265,7 +265,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         onChange={(event) =>
           setSelectedProductId(Number(event.target.value) || null)
         }
-        className="mb-4 w-full rounded-[14px] border border-[#E4DECC] bg-[#F5F2EA] px-3 py-2 text-[13px] text-[#1C2027]"
+        className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       >
         <option value="">-- ไม่ระบุ --</option>
         {products.map((product) => (
@@ -275,7 +275,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         ))}
       </select>
 
-      <p className="mb-1.5 text-[13.5px] font-semibold text-[#1C2027]">
+      <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
         เลือก Facebook Page
       </p>
 
@@ -284,7 +284,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         onChange={(event) =>
           setSelectedAccountId(Number(event.target.value) || null)
         }
-        className="mb-4 w-full rounded-[14px] border border-[#E4DECC] bg-[#F5F2EA] px-3 py-2 text-[13px] text-[#1C2027]"
+        className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       >
         <option value="">-- เลือก Page --</option>
         {accounts.map((account) => (
@@ -295,14 +295,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </select>
 
       {accounts.length === 0 && (
-        <p className="mb-4 text-[12px] font-semibold text-[#B8863F]">
+        <p className="mb-4 text-[12px] font-semibold text-[#C98500]">
           ยังไม่ได้เชื่อมต่อ Facebook Page ไปที่หน้า Publishing
           เพื่อเชื่อมต่อก่อนนะคะ
         </p>
       )}
 
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-[13.5px] font-semibold text-[#1C2027]">
+        <p className="text-[13.5px] font-semibold text-[#101936]">
           แคปชั่น
         </p>
 
@@ -310,7 +310,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           type="button"
           onClick={() => void handleSuggestCaption()}
           disabled={isSuggestingCaption}
-          className="text-[12px] font-semibold text-[#E85D75] disabled:opacity-50"
+          className="text-[12px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
           {isSuggestingCaption
             ? "กำลังคิด..."
@@ -323,26 +323,26 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         onChange={(event) => setCaption(event.target.value)}
         rows={3}
         placeholder="เขียนแคปชั่นโพสต์..."
-        className="mb-4 w-full rounded-[14px] border border-[#E4DECC] bg-[#F5F2EA] px-3 py-2 text-[13px] text-[#1C2027]"
+        className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       />
 
       <button
         type="button"
         onClick={() => void handlePost()}
         disabled={postResult.status === "posting"}
-        className="rounded-[14px] bg-[#E85D75] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
+        className="rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
       >
         {postResult.status === "posting" ? "กำลังโพสต์..." : "โพสต์"}
       </button>
 
       {postResult.status === "success" && (
-        <p className="mt-3 text-[12.5px] font-semibold text-[#E85D75]">
+        <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
           โพสต์สำเร็จค่ะ (Facebook Post ID: {postResult.facebookPostId})
         </p>
       )}
 
       {postResult.status === "error" && (
-        <p className="mt-3 text-[12.5px] font-semibold text-[#C0405C]">
+        <p className="mt-3 text-[12.5px] font-semibold text-[#D03B3B]">
           {postResult.message}
         </p>
       )}

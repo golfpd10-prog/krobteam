@@ -11,9 +11,5 @@ export default async function StudioPage() {
     return <AdminPreviewNotice />;
   }
 
-  return (
-    <div className="px-7 py-6">
-      <StudioView tenantId={user.tenantId} />
-    </div>
-  );
+  return <StudioView tenantId={user.tenantId} />;
 }

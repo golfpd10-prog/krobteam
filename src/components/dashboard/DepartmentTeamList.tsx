@@ -9,8 +9,9 @@ import {
 } from "@/lib/team-departments";
 
 // Owner-confirmed layout/style reference (2026-08-03 JSX mockup) -- palette
-// matches Billing/Studio/Marketing exactly (same INK/PAPER/TEAL/GOLD/MUTED/
-// ROSE values). No icon library is a project dependency (see StudioView.tsx's
+// re-pointed 2026-08-07 to the new mockup's blue/cyan/purple theme (see
+// globals.css's --color-owner-* token comment for the role mapping this
+// followed). No icon library is a project dependency (see StudioView.tsx's
 // note); each department's `glyph` (see team-departments.ts) substitutes for
 // the mockup's lucide-react Icon, and Lock/Clock become emoji glyphs here
 // too. Replaces GoblinCompanyBuilding.tsx's 5-floor illustration -- shows
@@ -60,7 +61,7 @@ export default function DepartmentTeamList({
   }, []);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#E4DECC] bg-white">
+    <div className="overflow-hidden rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
       {departments.map((department, index) => (
         <Link
           key={department.id}
@@ -68,7 +69,7 @@ export default function DepartmentTeamList({
           prefetch={false}
           className="flex items-center gap-3.5 px-4 py-3.5"
           style={{
-            borderTop: index > 0 ? "1px solid #F0EDE1" : "none",
+            borderTop: index > 0 ? "1px solid #DFE5F3" : "none",
             opacity: department.unlocked ? 1 : 0.6,
           }}
         >
@@ -77,21 +78,26 @@ export default function DepartmentTeamList({
             style={{
               background: department.unlocked
                 ? `${department.color}1A`
-                : "#F2F0E8",
+                : "#E8EDFA",
             }}
           >
             {department.unlocked ? (
               <span aria-hidden>{department.glyph}</span>
             ) : (
-              <span aria-hidden className="text-[17px]" style={{ color: "#C7C2B0" }}>
+              <span aria-hidden className="text-[17px]" style={{ color: "#CBD3E6" }}>
                 🔒
               </span>
             )}
 
+            {/* "busy" reuses the same accent-blue treatment as this
+                Dashboard's own "กำลังดำเนินการ" KPI tile (src/app/app/
+                page.tsx) for one consistent "in progress" meaning app-wide,
+                rather than department.color (which is purely decorative/
+                categorical per department, not a status signal). */}
             {department.unlocked && department.busy && (
               <div
                 className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full"
-                style={{ background: "#D4A657", border: "2px solid #fff" }}
+                style={{ background: "#146BFF", border: "2px solid #fff" }}
               />
             )}
           </div>
@@ -100,7 +106,7 @@ export default function DepartmentTeamList({
             <div className="mb-1 flex items-center gap-2">
               <span
                 className="text-sm font-medium"
-                style={{ color: department.unlocked ? "#1C2027" : "#B5AF9C" }}
+                style={{ color: department.unlocked ? "#101936" : "#9AA5C7" }}
               >
                 {department.brandName}
               </span>
@@ -108,7 +114,7 @@ export default function DepartmentTeamList({
               {department.unlocked && department.busy && (
                 <span
                   className="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-                  style={{ background: "#D4A65722", color: "#D4A657" }}
+                  style={{ background: "#DFEAFF", color: "#146BFF" }}
                 >
                   กำลังทำงาน
                 </span>
@@ -123,12 +129,12 @@ export default function DepartmentTeamList({
                   style={{
                     background:
                       capability.active && department.unlocked
-                        ? "#F0F7F4"
-                        : "#F5F2EA",
+                        ? "#E7F7E6"
+                        : "#F3F6FF",
                     color:
                       capability.active && department.unlocked
-                        ? "#2F7A6E"
-                        : "#B5AF9C",
+                        ? "#0CA30C"
+                        : "#9AA5C7",
                   }}
                 >
                   {!capability.active && (
@@ -143,7 +149,7 @@ export default function DepartmentTeamList({
           </div>
 
           {!department.unlocked && department.lockedReason && (
-            <span className="shrink-0 text-[11px]" style={{ color: "#8A8577" }}>
+            <span className="shrink-0 text-[11px]" style={{ color: "#687292" }}>
               {department.lockedReason}
             </span>
           )}

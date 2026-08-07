@@ -29,9 +29,16 @@ export type TeamDepartmentDefinition = {
   // directly, no re-mapping.
   gatedDepartment: GatedDepartment | null;
   capabilities: TeamCapability[];
-  // Icon-avatar background/foreground accent. No icon library is a project
-  // dependency (see StudioView.tsx's note); `glyph` is the emoji substitute
-  // rendered in its place, same convention as Billing/Studio/Marketing.
+  // Icon-avatar background/foreground accent -- decorative/categorical per
+  // department (like the mockup's customer-avatar rose/teal/gold/blue/
+  // violet palette, which survived the 2026 logo palette refresh
+  // unchanged), deliberately NOT the primary brand blue or a semantic
+  // status color, so 3 different departments stay visually distinct from
+  // each other and from "this is a warning/success/critical" meanings
+  // elsewhere on the same dashboard. No icon library is a project
+  // dependency (see StudioView.tsx's note); `glyph` is the emoji
+  // substitute rendered in its place, same convention as
+  // Billing/Studio/Marketing.
   color: string;
   glyph: string;
 };
@@ -66,7 +73,7 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
     brandName: "KrobStudio",
     href: "/app/studio",
     gatedDepartment: null,
-    color: "#D4A657",
+    color: "#C19B5D",
     glyph: "🎨",
     capabilities: [
       { label: "สร้างภาพ", active: true },
@@ -81,7 +88,7 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
     brandName: "KrobMarketing",
     href: "/app/marketing",
     gatedDepartment: "marketing",
-    color: "#2F7A6E",
+    color: "#8E78A3",
     glyph: "📣",
     capabilities: [
       { label: "วางแผนกลยุทธ์", active: true },
@@ -99,7 +106,7 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
     // UX decision, not groundwork.
     href: "/app/marketplace",
     gatedDepartment: "marketplace",
-    color: "#E85D75",
+    color: "#C7828E",
     glyph: "📦",
     capabilities: [
       { label: "รับ-ส่งออเดอร์", active: false },

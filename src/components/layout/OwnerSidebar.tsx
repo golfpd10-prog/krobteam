@@ -40,7 +40,7 @@ export default function OwnerSidebar({
   return (
     <aside
       className={[
-        "flex h-screen w-[244px] shrink-0 flex-col gap-[22px] overflow-y-auto px-3.5 py-5 text-white transition-transform duration-200",
+        "flex h-screen w-[244px] shrink-0 flex-col gap-[22px] overflow-y-auto px-4 pt-[25px] pb-[18px] text-white transition-transform duration-200",
         // 3-stop gradient is the actual rendered sidebar background in the
         // 2026 logo palette refresh (docs/mockup-reference/globals.css
         // ~line 425) -- kept as an inline gradient here rather than a flat
@@ -56,17 +56,17 @@ export default function OwnerSidebar({
         "md:sticky md:top-0 md:z-auto md:translate-x-0",
       ].join(" ")}
     >
-      <div className="flex justify-center px-2">
+      <div className="flex justify-center">
         <img
           src="/krobteam-logo-circle.png"
           alt="KrobTeam"
-          className="h-[62px] w-[62px] rounded-full object-cover drop-shadow-[0_8px_16px_rgba(0,0,0,0.4)]"
+          className="h-[78px] w-[78px] rounded-full object-cover drop-shadow-[0_8px_16px_rgba(0,0,0,0.4)]"
         />
       </div>
 
       <nav
         aria-label="Main navigation"
-        className="flex flex-1 flex-col gap-0.5"
+        className="flex flex-1 flex-col gap-[5px]"
       >
         {navigationItems.map((item) => {
           const isActive =
@@ -82,7 +82,7 @@ export default function OwnerSidebar({
               prefetch={false}
               onClick={closeMobileSidebar}
               className={[
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13.5px] transition-colors",
+                "flex min-h-[42px] items-center gap-3 rounded-[9px] px-3 text-[13px] transition-colors",
                 isActive
                   ? // Rendered active-nav gradient + shadow, same source
                     // as the sidebar background above.

@@ -78,7 +78,7 @@ export default function OwnerTopbar({
   const logo = resolveCompanyLogo(logoKey);
 
   return (
-    <header className="flex items-center justify-between border-b border-owner-border bg-owner-surface px-4 py-4 sm:px-7">
+    <header className="flex h-[64px] items-center justify-between border-b border-owner-border bg-owner-surface px-4 md:h-[74px] md:px-[clamp(20px,4vw,54px)]">
       <div className="flex items-center gap-3">
         {/* md:hidden -- OwnerSidebar.tsx is back in normal sticky flow
             above that breakpoint, so there's nothing to toggle. color is

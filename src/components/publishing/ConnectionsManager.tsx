@@ -14,9 +14,19 @@ export type SocialAccountSummary = {
 };
 
 function formatDate(value: string): string {
+  // timeZone pinned explicitly -- without it this defaults to whatever
+  // timezone the running environment happens to be in, which differs
+  // between the server (Node process, not necessarily Bangkok) and the
+  // browser (the Owner's local timezone), so the server-rendered and
+  // client-rendered strings differed and React threw a hydration
+  // mismatch. Same fix already applied everywhere else in this codebase
+  // that formats a date (e.g. the Dashboard's formatGreetingDate,
+  // CustomerList.tsx's formatMemberSince, OwnerActivityTable.tsx's
+  // formatDate) -- this one was just missed.
   return new Intl.DateTimeFormat("th-TH", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Bangkok",
   }).format(new Date(value));
 }
 

@@ -15,9 +15,15 @@ export type KnowledgeDocumentSummary = {
 };
 
 function formatDate(value: string): string {
+  // timeZone pinned explicitly -- same hydration-mismatch fix as
+  // ConnectionsManager.tsx's formatDate (Round 5 #1): without it, this
+  // defaults to the running environment's ambient timezone, which differs
+  // between server (Node process) and browser, so the server-rendered and
+  // client-rendered strings would differ.
   return new Intl.DateTimeFormat("th-TH", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Bangkok",
   }).format(new Date(value));
 }
 

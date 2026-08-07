@@ -205,8 +205,67 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
       <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
         {mode === "credits" ? (
           <div className="max-w-3xl">
-            <div className="mb-4 text-xs text-[#687292]">
-              เครดิตใช้ได้กับ KrobStudio (สร้างรูป/คลิป/ตัดต่อ) ไม่มีวันหมดอายุ
+            {/* Hero card -- same navy/blue/purple gradient family as the
+                Dashboard's Mali hero card (src/app/app/page.tsx) and the
+                sidebar/primary-button gradients, for one consistent
+                "gradient hero" look app-wide. Decorative ring echoes the
+                mockup's .credit-orbit (concentric circles around the same
+                balance number), aria-hidden since it's purely visual. */}
+            <div
+              className="relative mb-4 flex items-center justify-between overflow-hidden rounded-[18px] px-6 py-6"
+              style={{
+                background:
+                  "radial-gradient(circle at 85% 15%, #6557e8 0%, transparent 34%), linear-gradient(120deg, #071c67 0%, #075bdc 58%, #3f3bcf 100%)",
+              }}
+            >
+              <div>
+                <div
+                  className="mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                  style={{ color: "#b9d9d2" }}
+                >
+                  เครดิตของคุณ
+                </div>
+                <div
+                  className="text-[36px] leading-none text-white"
+                  style={{ fontFamily: "monospace", fontWeight: 700 }}
+                >
+                  {balance === null ? "…" : balance.toLocaleString("th-TH")}{" "}
+                  <span className="text-[15px] font-normal" style={{ color: "#d9e7e4" }}>
+                    เครดิต
+                  </span>
+                </div>
+                <p className="mt-2 text-[12px]" style={{ color: "#d9e7e4" }}>
+                  เติมครั้งเดียว ใช้ได้จนกว่าจะหมด ไม่มีวันหมดอายุ
+                </p>
+              </div>
+
+              <div
+                aria-hidden
+                className="relative hidden shrink-0 items-center justify-center rounded-full sm:flex"
+                style={{
+                  width: 110,
+                  height: 110,
+                  border: "1px solid rgba(255,255,255,0.18)",
+                }}
+              >
+                <div
+                  className="absolute rounded-full"
+                  style={{
+                    inset: -16,
+                    border: "1px solid rgba(255,255,255,0.1)",
+                  }}
+                />
+                <span
+                  className="text-[24px] font-bold text-white"
+                  style={{ fontFamily: "monospace" }}
+                >
+                  {balance === null ? "…" : balance.toLocaleString("th-TH")}
+                </span>
+              </div>
+            </div>
+
+            <div className="mb-4 rounded-[11px] border border-owner-border bg-owner-plane px-3.5 py-2.5 text-xs text-[#687292]">
+              เครดิตใช้ได้กับ KrobStudio (สร้างรูปภาพ) ไม่มีวันหมดอายุ
               ซื้อเพิ่มได้ตลอดเวลา
             </div>
 

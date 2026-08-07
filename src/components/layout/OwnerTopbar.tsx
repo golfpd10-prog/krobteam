@@ -90,7 +90,7 @@ export default function OwnerTopbar({
           onClick={toggleMobileSidebar}
           aria-label="เปิดเมนู"
           className="shrink-0 rounded-lg border border-owner-border p-2 text-[18px] leading-none md:hidden"
-          style={{ color: "#1C2027" }}
+          style={{ color: "#101936" }}
         >
           ☰
         </button>

@@ -8,16 +8,16 @@ import { useMobileSidebar } from "@/components/layout/MobileSidebarProvider";
 import { useChatWidget } from "@/components/secretary-mali/ChatWidgetProvider";
 
 const navigationItems = [
-  { label: "แดชบอร์ด", href: "/app" },
-  { label: "กิจกรรมทั้งหมด", href: "/app/activity" },
-  { label: "ลูกค้า", href: "/app/customers" },
-  { label: "ข้อมูลบริษัท", href: "/app/company" },
-  { label: "สินค้า", href: "/app/products" },
-  { label: "คลังความรู้", href: "/app/knowledge-bases" },
-  { label: "Publishing", href: "/app/publishing" },
-  { label: "Marketing", href: "/app/marketing" },
-  { label: "KrobStudio", href: "/app/studio" },
-  { label: "เติมเครดิต/แพ็คเกจ", href: "/app/billing" },
+  { label: "แดชบอร์ด", href: "/app", icon: "⌂" },
+  { label: "กิจกรรมทั้งหมด", href: "/app/activity", icon: "◷" },
+  { label: "ลูกค้า", href: "/app/customers", icon: "♙" },
+  { label: "ข้อมูลบริษัท", href: "/app/company", icon: "▣" },
+  { label: "สินค้า", href: "/app/products", icon: "◇" },
+  { label: "คลังความรู้", href: "/app/knowledge-bases", icon: "▤" },
+  { label: "Publishing", href: "/app/publishing", icon: "◫" },
+  { label: "Marketing", href: "/app/marketing", icon: "✦" },
+  { label: "KrobStudio", href: "/app/studio", icon: "✣" },
+  { label: "เติมเครดิต/แพ็คเกจ", href: "/app/billing", icon: "◉" },
 ];
 
 export default function OwnerSidebar({
@@ -40,7 +40,13 @@ export default function OwnerSidebar({
   return (
     <aside
       className={[
-        "flex h-screen w-[220px] shrink-0 flex-col gap-[22px] overflow-y-auto bg-owner-sidebar px-3.5 py-5 text-white transition-transform duration-200",
+        "flex h-screen w-[244px] shrink-0 flex-col gap-[22px] overflow-y-auto px-3.5 py-5 text-white transition-transform duration-200",
+        // 3-stop gradient is the actual rendered sidebar background in the
+        // 2026 logo palette refresh (docs/mockup-reference/globals.css
+        // ~line 425) -- kept as an inline gradient here rather than a flat
+        // --color-owner-sidebar token, which only holds the gradient's
+        // darkest stop as a fallback (see globals.css's token comment).
+        "bg-[linear-gradient(180deg,#081231_0%,#111943_60%,#15134b_100%)]",
         // Below md, this is an off-canvas drawer (fixed, translated
         // off-screen until MobileSidebarProvider's isOpen flips) instead
         // of the always-visible sticky flex sibling it is at md+ -- see
@@ -50,14 +56,12 @@ export default function OwnerSidebar({
         "md:sticky md:top-0 md:z-auto md:translate-x-0",
       ].join(" ")}
     >
-      <div className="px-2">
-        <p className="text-[17px] font-bold tracking-tight">
-          KrobTeam
-        </p>
-
-        <p className="mt-0.5 text-[11.5px] text-owner-sidebar-soft">
-          สำหรับเจ้าของร้าน
-        </p>
+      <div className="flex justify-center px-2">
+        <img
+          src="/krobteam-logo-circle.png"
+          alt="KrobTeam"
+          className="h-[62px] w-[62px] rounded-full object-cover drop-shadow-[0_8px_16px_rgba(0,0,0,0.4)]"
+        />
       </div>
 
       <nav
@@ -78,20 +82,25 @@ export default function OwnerSidebar({
               prefetch={false}
               onClick={closeMobileSidebar}
               className={[
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13.5px]",
+                "flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13.5px] transition-colors",
                 isActive
-                  ? "bg-owner-brand font-semibold text-white"
-                  : "text-[#d7d8dc] hover:bg-white/[0.06]",
+                  ? // Rendered active-nav gradient + shadow, same source
+                    // as the sidebar background above.
+                    "bg-[linear-gradient(115deg,#008cff,#5338f2)] font-semibold text-white shadow-[0_8px_23px_rgba(0,29,108,0.4)]"
+                  : "text-[#d7d8dc] hover:bg-[#1a2c6355]",
               ].join(" ")}
             >
-              <span
-                className={[
-                  "h-[7px] w-[7px] shrink-0 rounded-full bg-current",
-                  isActive ? "opacity-100" : "opacity-55",
-                ].join(" ")}
-              />
+              <span className="w-4 shrink-0 text-center text-[13px]" aria-hidden>
+                {item.icon}
+              </span>
 
               <span>{item.label}</span>
+
+              {item.href === "/app/marketing" && (
+                <span className="ml-auto rounded px-1.5 py-0.5 text-[8px] font-extrabold text-[#17191e]" style={{ background: "#dcbf73" }}>
+                  PRO
+                </span>
+              )}
             </Link>
           );
         })}

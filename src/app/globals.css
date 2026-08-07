@@ -22,29 +22,49 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 
-  /* Owner Mode design tokens. Originally copied verbatim from
-     docs/owner-mode-mockup-v3.html's :root; brand/plane/sidebar/ink were
-     re-pointed 2026-08-04 to match the palette already proven consistent
-     across 7+ Studio/Billing/Marketing components (bg-[#F5F2EA]/#181C24/
-     #2F7A6E/#D4A657/#E85D75/#1C2027 arbitrary-value classes, see
-     StudioEntityModal.tsx's palette note) -- same token names, new values,
-     so every existing bg-owner-NAME/text-owner-NAME utility across /app/*
-     picks up the new palette automatically. good/warning/serious/critical/
-     grid/border are untouched -- no reference value exists for those in
-     either mockup. Not used outside /app/* -- the Admin side keeps its
-     existing slate/emerald Tailwind defaults untouched. */
-  --color-owner-brand: #2f7a6e;
-  --color-owner-brand-dark: #256155;
-  --color-owner-brand-soft: #e6f5ee;
-  --color-owner-surface: #fcfcfb;
-  --color-owner-plane: #f5f2ea;
-  --color-owner-sidebar: #181c24;
-  --color-owner-sidebar-soft: #8b8d94;
-  --color-owner-ink: #1c2027;
-  --color-owner-ink-2: #52514e;
-  --color-owner-muted: #898781;
-  --color-owner-border: rgba(11, 11, 11, 0.1);
-  --color-owner-grid: #e1e0d9;
+  /* Owner Mode design tokens. Re-pointed 2026-08-07 to the 2026 KrobTeam
+     "logo palette refresh" (docs/mockup-reference/globals.css, the block
+     literally commented "2026 logo palette refresh" at ~line 424) --
+     values below are the actually-*rendered* post-cascade colors from
+     that file, not its :root variable names (--green/--gold/--pink there
+     hold blue/cyan/purple values -- misleading legacy names from an
+     earlier teal/gold iteration this refresh overrode; deliberately not
+     carried into this codebase). Same token names as before this repoint
+     (originally from docs/owner-mode-mockup-v3.html, then the 2026-08-04
+     cream/teal repoint), new values -- every existing bg-owner-NAME/
+     text-owner-NAME utility across /app/* picks up the new palette
+     automatically. Sourced per-token:
+       brand:       .primary's rendered border-color (#146bff)
+       brand-dark:  .eyebrow/.card-kicker/.text-button/.positive (#305be3)
+       brand-soft:  .icon-box.pale's rendered background (#dfeaff)
+       plane:       --cream (#f3f6ff, not touched by the refresh)
+       sidebar:     darkest stop of .sidebar's rendered gradient
+                    (#081231→#111943→#15134b) -- the full 3-stop gradient
+                    is applied directly on OwnerSidebar.tsx, not as a flat
+                    token; this is just its flat-color fallback
+       sidebar-soft: nav button's rendered color, untouched by the refresh
+       ink/muted/border: --ink/--muted/--line, none touched by the refresh
+       ink-2:       representative of the refresh's secondary-label text
+                    cluster (e.g. .manual-order-form label's #4c5771)
+       surface:     --paper (#fff, not touched by the refresh)
+     good/warning/serious/critical/grid are untouched -- no reference value
+     exists for those in the new mockup either, and their contrast against
+     the barely-shifted plane background (#f3f6ff vs #f5f2ea, both very
+     light) isn't meaningfully affected. Not used outside /app/* -- the
+     Admin side keeps its existing slate/emerald Tailwind defaults
+     untouched. */
+  --color-owner-brand: #146bff;
+  --color-owner-brand-dark: #305be3;
+  --color-owner-brand-soft: #dfeaff;
+  --color-owner-surface: #ffffff;
+  --color-owner-plane: #f3f6ff;
+  --color-owner-sidebar: #081231;
+  --color-owner-sidebar-soft: #b9bdc1;
+  --color-owner-ink: #101936;
+  --color-owner-ink-2: #4c5771;
+  --color-owner-muted: #687292;
+  --color-owner-border: #dfe5f3;
+  --color-owner-grid: #e6eaf5;
   --color-owner-good: #0ca30c;
   --color-owner-good-bg: #e7f7e6;
   --color-owner-warning: #c98500;
@@ -74,7 +94,7 @@ body {
     #0a0d18;
   background-size: 24px 24px, 24px 24px, auto, auto;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: Arial, "Noto Sans Thai", Helvetica, sans-serif;
 }
 
 button,

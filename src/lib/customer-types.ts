@@ -32,9 +32,49 @@ export type Customer = {
   email: string | null;
   phone: string | null;
   note: string | null;
+  // Real, maintained column (see 20260804_alter_customers_marketplace_fields.sql
+  // -- incremented in marketplace.ts on every order match/create, not
+  // computed here). orderCount === 1 is already this codebase's established
+  // "new customer" signal (marketplace.ts's isNewCustomer) -- deriveCustomerSegment
+  // below reuses that exact threshold rather than inventing a second one.
+  orderCount: number;
+  // Sum of orders.total_amount for statuses that represent real, collected
+  // revenue (to_print/awaiting_pickup/in_transit/delivered/completed/paused)
+  // -- unpaid/failed/cancelled/returned orders are excluded so this never
+  // overstates what a customer has actually paid. 0 for a customer with no
+  // qualifying orders, not null -- there's nothing to distinguish "spent
+  // nothing" from "no orders yet" for this figure specifically.
+  totalSpend: number;
   createdAt: string;
   updatedAt: string;
 };
+
+// No VIP tier exists anywhere in this codebase (no tag/flag column, no
+// spend-based tier logic) -- deliberately not invented here. "new" mirrors
+// marketplace.ts's isNewCustomer (orderCount === 1) exactly, so a customer
+// reads as "new" the same way in both places rather than two slightly
+// different definitions drifting apart.
+export type CustomerSegment = "none" | "new" | "returning";
+
+export const CUSTOMER_SEGMENT_VALUES: CustomerSegment[] = [
+  "none",
+  "new",
+  "returning",
+];
+
+export const CUSTOMER_SEGMENT_LABEL: Record<CustomerSegment, string> = {
+  none: "ยังไม่ซื้อ",
+  new: "ลูกค้าใหม่",
+  returning: "ลูกค้าประจำ",
+};
+
+export function deriveCustomerSegment(orderCount: number): CustomerSegment {
+  if (orderCount <= 0) {
+    return "none";
+  }
+
+  return orderCount === 1 ? "new" : "returning";
+}
 
 export type CustomerInput = {
   name: string;

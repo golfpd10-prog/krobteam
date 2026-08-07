@@ -27,7 +27,24 @@ type CustomerRow = {
   note: string | null;
   created_at: string;
   updated_at: string;
+  order_count: number | string;
+  total_spend: number | string | null;
 };
+
+// Statuses that represent real, collected revenue -- see Customer.totalSpend's
+// comment in customer-types.ts. Kept as its own list (not imported from
+// marketplace-types.ts's OrderStatus) since this file must stay independent
+// of the Marketplace department -- a tenant on a plan without Marketplace
+// still has this customers page, and orders.status values are plain TEXT,
+// not an enum this file needs to import to filter on.
+const SPEND_QUALIFYING_STATUSES = [
+  "to_print",
+  "awaiting_pickup",
+  "in_transit",
+  "delivered",
+  "completed",
+  "paused",
+];
 
 // No POS/sales-channel integration exists, so there is no independently
 // generated customer code -- deriving "CUS-0042" from the row's own id
@@ -46,13 +63,21 @@ function mapRow(row: CustomerRow): Customer {
     email: row.email,
     phone: row.phone,
     note: row.note,
+    orderCount: Number(row.order_count),
+    totalSpend: row.total_spend == null ? 0 : Number(row.total_spend),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
+// order_count included so createCustomer/createCustomersBulk's RETURNING
+// still satisfies mapRow -- a freshly-inserted customer is always 0 (the
+// column's default), and total_spend is correctly left absent from these
+// two (mapRow treats a missing/null total_spend as 0), since a brand-new
+// customer cannot have any qualifying orders yet.
 const CUSTOMER_COLUMNS = `
-  id, tenant_id, name, channel, email, phone, note, created_at, updated_at
+  id, tenant_id, name, channel, email, phone, note, created_at, updated_at,
+  order_count
 `;
 
 export async function listCustomers(
@@ -60,12 +85,23 @@ export async function listCustomers(
 ): Promise<Customer[]> {
   const result = await db.query<CustomerRow>(
     `
-      SELECT ${CUSTOMER_COLUMNS}
+      SELECT
+        customers.id, customers.tenant_id, customers.name, customers.channel,
+        customers.email, customers.phone, customers.note,
+        customers.created_at, customers.updated_at,
+        customers.order_count,
+        spend.total_spend
       FROM customers
-      WHERE tenant_id = $1
-      ORDER BY created_at DESC;
+      LEFT JOIN (
+        SELECT customer_id, SUM(total_amount) AS total_spend
+        FROM orders
+        WHERE status = ANY($2::text[])
+        GROUP BY customer_id
+      ) spend ON spend.customer_id = customers.id
+      WHERE customers.tenant_id = $1
+      ORDER BY customers.created_at DESC;
     `,
-    [tenantId],
+    [tenantId, SPEND_QUALIFYING_STATUSES],
   );
 
   return result.rows.map(mapRow);

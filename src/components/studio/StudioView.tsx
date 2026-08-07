@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import StudioAutoEditTab from "@/components/studio/StudioAutoEditTab";
-import StudioChatTab from "@/components/studio/StudioChatTab";
+import StudioCreateWizard from "@/components/studio/StudioCreateWizard";
 import StudioLibraryTab from "@/components/studio/StudioLibraryTab";
 import StudioPostTab from "@/components/studio/StudioPostTab";
 import StudioSidebar from "@/components/studio/StudioSidebar";
@@ -149,7 +149,7 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
 
           <div className="min-w-0 flex-1">
             {activeTab === "chat" && (
-              <StudioChatTab
+              <StudioCreateWizard
                 tenantId={tenantId}
                 onAssetCreated={handleAssetCreated}
                 balance={balance}

@@ -94,7 +94,7 @@ body {
     #0a0d18;
   background-size: 24px 24px, 24px 24px, auto, auto;
   color: var(--foreground);
-  font-family: Arial, "Noto Sans Thai", Helvetica, sans-serif;
+  font-family: var(--font-noto-sans-thai), Arial, Helvetica, sans-serif;
 }
 
 button,

@@ -1,7 +1,8 @@
 import Link from "next/link";
 
+import CompanyTabs from "@/components/company/CompanyTabs";
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
-import CompanyInfoForm from "@/components/company/CompanyInfoForm";
+import { getOwnKnowledgeBases } from "@/lib/owner-knowledge-bases";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { getCompanyInfo } from "@/lib/owner-tenant";
 
@@ -14,7 +15,10 @@ export default async function OwnerCompanyPage() {
     return <AdminPreviewNotice />;
   }
 
-  const companyInfo = await getCompanyInfo(user.tenantId);
+  const [companyInfo, knowledgeBases] = await Promise.all([
+    getCompanyInfo(user.tenantId),
+    getOwnKnowledgeBases(user.tenantId),
+  ]);
 
   if (!companyInfo) {
     return (
@@ -30,8 +34,8 @@ export default async function OwnerCompanyPage() {
   }
 
   return (
-    <div className="px-7 py-6">
-      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+    <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
+      <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
         <div className="text-[15px] font-bold text-owner-ink">
           ข้อมูลบริษัท
         </div>
@@ -39,7 +43,10 @@ export default async function OwnerCompanyPage() {
           ข้อมูลนี้มะลิจะใช้อ้างอิงเวลาทำงานให้ร้านของคุณ และใช้แสดงในระบบ
         </div>
 
-        <CompanyInfoForm initial={companyInfo} />
+        <CompanyTabs
+          companyInfo={companyInfo}
+          knowledgeBase={knowledgeBases[0] ?? null}
+        />
 
         <hr className="my-5 border-owner-grid" />
 

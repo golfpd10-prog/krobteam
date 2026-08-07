@@ -859,7 +859,7 @@ export default function MarketplaceOrdersTab({
               </div>
 
               {docPanelForOrderId === order.id && (
-                <div className="border-b border-[#DFE5F3] bg-[#FFFFFF] px-4 py-3 last:border-b-0">
+                <div className="border-b border-[#DFE5F3] bg-[#F3F6FF] px-4 py-3 last:border-b-0">
                   <div className="mb-2 text-xs font-medium text-[#687292]">
                     เอกสารคำสั่งซื้อ
                   </div>

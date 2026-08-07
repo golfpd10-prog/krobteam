@@ -40,7 +40,7 @@ export default async function PublishingPage() {
   }));
 
   return (
-    <div className="px-7 py-6">
+    <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
       <PublishingStatusBanner />
 
       <div className="mb-3 flex justify-end">
@@ -53,7 +53,7 @@ export default async function PublishingPage() {
       </div>
 
       {accounts.length === 0 ? (
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-8 text-center">
+        <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-8 text-center shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
           <div className="text-[13.5px] font-semibold text-owner-ink">
             ยังไม่ได้เชื่อมต่อ Facebook Page
           </div>

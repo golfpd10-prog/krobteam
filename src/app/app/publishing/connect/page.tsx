@@ -55,7 +55,7 @@ export default async function PublishingConnectPage() {
   );
 
   return (
-    <div className="px-7 py-6">
+    <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
       <PublishingStatusBanner />
       <ConnectionsManager initialAccounts={accounts} />
     </div>

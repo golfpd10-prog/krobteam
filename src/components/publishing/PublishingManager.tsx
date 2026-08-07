@@ -232,7 +232,7 @@ export default function PublishingManager({
   return (
     <form
       onSubmit={handlePost}
-      className="space-y-3 rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5"
+      className="space-y-3 rounded-[18px] shadow-[0_10px_30px_rgba(16,25,54,0.04)] border border-owner-border bg-owner-surface px-5 py-4.5"
     >
       <div className="text-[14px] font-bold text-owner-ink">
         โพสต์ไปที่ Facebook

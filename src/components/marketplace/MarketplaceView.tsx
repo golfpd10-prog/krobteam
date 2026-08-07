@@ -6,12 +6,13 @@ import MarketplaceOrdersTab from "@/components/marketplace/MarketplaceOrdersTab"
 import MarketplaceProductsTab from "@/components/marketplace/MarketplaceProductsTab";
 import MarketplaceShippingTab from "@/components/marketplace/MarketplaceShippingTab";
 
-// Palette matches marketplace-mockup.jsx exactly (same INK/PAPER/TEAL/
-// GOLD/MUTED/ROSE values already used across Billing/Studio/Marketing --
-// see StudioEntityModal.tsx's palette note). No icon library is a project
-// dependency (see StudioView.tsx's note); the mockup's lucide-react icons
-// are substituted with text/emoji glyphs, same convention as
-// DepartmentTeamList.tsx.
+// Palette re-pointed 2026-08-07 to the new mockup's blue/cyan/purple
+// theme -- same arbitrary-hex-class approach as before (this module isn't
+// on the owner-*/@theme inline token system), values just updated (see
+// globals.css's --color-owner-* token comment for how each role maps).
+// No icon library is a project dependency (see StudioView.tsx's note);
+// the mockup's lucide-react icons are substituted with text/emoji
+// glyphs, same convention as DepartmentTeamList.tsx.
 
 type MarketplaceTab = "orders" | "products" | "shipping";
 
@@ -25,18 +26,18 @@ export default function MarketplaceView({ tenantId }: { tenantId: number }) {
   const [tab, setTab] = useState<MarketplaceTab>("orders");
 
   return (
-    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F5F2EA]">
-      <div className="flex items-center justify-between border-b border-[#E4DECC] bg-white px-7 py-4">
+    <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
+      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
         <div>
-          <div className="text-[17px] font-semibold text-[#1C2027]">
+          <div className="text-[17px] font-semibold text-[#101936]">
             KrobMarketplace
           </div>
-          <div className="text-xs text-[#8A8577]">
+          <div className="text-xs text-[#687292]">
             รับ-ส่งออเดอร์จากทุกช่องทางในที่เดียว
           </div>
         </div>
 
-        <div className="flex rounded-full bg-[#F2F0E8] p-1">
+        <div className="flex rounded-full bg-[#E8EDFA] p-1">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -50,9 +51,9 @@ export default function MarketplaceView({ tenantId }: { tenantId: number }) {
               // MarketplaceView's palette note). Inline style always wins.
               className={[
                 "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-                tab === t.key ? "bg-[#E85D75]" : "",
+                tab === t.key ? "bg-[#146BFF]" : "",
               ].join(" ")}
-              style={{ color: tab === t.key ? "#FFFFFF" : "#8A8577" }}
+              style={{ color: tab === t.key ? "#FFFFFF" : "#687292" }}
             >
               <span aria-hidden>{t.glyph}</span>
               {t.label}
@@ -61,7 +62,7 @@ export default function MarketplaceView({ tenantId }: { tenantId: number }) {
         </div>
       </div>
 
-      <div className="p-6">
+      <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
         {tab === "orders" && <MarketplaceOrdersTab tenantId={tenantId} />}
         {tab === "products" && <MarketplaceProductsTab tenantId={tenantId} />}
         {tab === "shipping" && <MarketplaceShippingTab tenantId={tenantId} />}

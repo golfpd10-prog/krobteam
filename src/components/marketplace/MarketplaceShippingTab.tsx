@@ -62,19 +62,19 @@ export default function MarketplaceShippingTab({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-dashed border-[#D8D2BE] bg-white p-4 text-xs text-[#8A8577]">
+      <div className="rounded-2xl border border-dashed border-[#CBD3E6] bg-white p-4 text-xs text-[#687292]">
         ระบบพิมพ์ใบจัดส่ง/QR/บาร์โค้ดอัตโนมัติยังอยู่ระหว่างพัฒนา —
         รายการด้านล่างคือออเดอร์ที่รอดำเนินการจัดส่งจริงจากระบบ
         แต่ยังต้องพิมพ์เอกสารด้วยช่องทางอื่นไปก่อน
       </div>
 
-      <div className="rounded-2xl border border-[#E4DECC] bg-white">
+      <div className="rounded-2xl border border-[#DFE5F3] bg-white">
         {isLoading && (
-          <p className="p-4 text-xs text-[#8A8577]">กำลังโหลด…</p>
+          <p className="p-4 text-xs text-[#687292]">กำลังโหลด…</p>
         )}
 
         {!isLoading && orders.length === 0 && (
-          <p className="p-4 text-xs text-[#8A8577]">
+          <p className="p-4 text-xs text-[#687292]">
             ไม่มีออเดอร์ที่รอจัดส่ง
           </p>
         )}
@@ -83,19 +83,19 @@ export default function MarketplaceShippingTab({
           orders.map((order) => (
             <div
               key={order.id}
-              className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0"
+              className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0"
             >
               <div className="min-w-[160px] flex-1">
-                <div className="text-sm font-medium text-[#1C2027]">
+                <div className="text-sm font-medium text-[#101936]">
                   {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
                 </div>
-                <div className="text-xs text-[#8A8577]">
+                <div className="text-xs text-[#687292]">
                   {SHOP_PLATFORM_LABEL[order.shopPlatform]} · {order.shopName}
                   {order.externalOrderId && ` · #${order.externalOrderId}`}
                 </div>
               </div>
 
-              <div className="min-w-[100px] text-xs text-[#8A8577]">
+              <div className="min-w-[100px] text-xs text-[#687292]">
                 {order.courier ?? "ยังไม่ระบุขนส่ง"}
               </div>
 
@@ -106,8 +106,8 @@ export default function MarketplaceShippingTab({
                 type="button"
                 disabled
                 title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
-                style={{ color: "#8A8577" }}
+                className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#687292" }}
               >
                 พิมพ์ใบจัดส่ง (เร็วๆ นี้)
               </button>
@@ -116,8 +116,8 @@ export default function MarketplaceShippingTab({
                 type="button"
                 disabled
                 title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
-                style={{ color: "#8A8577" }}
+                className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#687292" }}
               >
                 สร้าง QR/บาร์โค้ด (เร็วๆ นี้)
               </button>

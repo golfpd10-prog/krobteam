@@ -13,14 +13,14 @@ const LISTING_STATUS_STYLE: Record<
   ListingStatus,
   { bg: string; text: string; dot: string }
 > = {
-  active: { bg: "bg-[#E4F0EE]", text: "text-[#1F5850]", dot: "bg-[#2F7A6E]" },
+  active: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
   needs_edit: {
-    bg: "bg-[#FBE7EA]",
-    text: "text-[#9C3347]",
-    dot: "bg-[#E85D75]",
+    bg: "bg-[#FBE7E7]",
+    text: "text-[#D03B3B]",
+    dot: "bg-[#D03B3B]",
   },
-  disabled: { bg: "bg-[#F2F0E8]", text: "text-[#8A8577]", dot: "bg-[#8A8577]" },
-  draft: { bg: "bg-[#FBF0DC]", text: "text-[#8A6A1F]", dot: "bg-[#D4A657]" },
+  disabled: { bg: "bg-[#E8EDFA]", text: "text-[#687292]", dot: "bg-[#687292]" },
+  draft: { bg: "bg-[#FFF4DD]", text: "text-[#C98500]", dot: "bg-[#C98500]" },
 };
 
 function ListingStatusBadge({ status }: { status: ListingStatus }) {
@@ -134,11 +134,11 @@ export default function MarketplaceProductsTab({
   }
 
   return (
-    <div className="rounded-2xl border border-[#E4DECC] bg-white">
-      {isLoading && <p className="p-4 text-xs text-[#8A8577]">กำลังโหลด…</p>}
+    <div className="rounded-2xl border border-[#DFE5F3] bg-white">
+      {isLoading && <p className="p-4 text-xs text-[#687292]">กำลังโหลด…</p>}
 
       {!isLoading && products.length === 0 && (
-        <p className="p-4 text-xs text-[#8A8577]">ยังไม่มีสินค้า</p>
+        <p className="p-4 text-xs text-[#687292]">ยังไม่มีสินค้า</p>
       )}
 
       {!isLoading &&
@@ -149,14 +149,14 @@ export default function MarketplaceProductsTab({
           return (
             <div
               key={product.id}
-              className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0"
+              className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0"
             >
               <div className="min-w-[160px] flex-1">
-                <div className="text-sm font-medium text-[#1C2027]">
+                <div className="text-sm font-medium text-[#101936]">
                   {product.name}
                 </div>
                 <div
-                  className="text-xs text-[#8A8577]"
+                  className="text-xs text-[#687292]"
                   style={{ fontFamily: "monospace" }}
                 >
                   {product.sku}
@@ -166,14 +166,14 @@ export default function MarketplaceProductsTab({
               </div>
 
               <div
-                className="min-w-[80px] text-sm font-semibold text-[#1C2027]"
+                className="min-w-[80px] text-sm font-semibold text-[#101936]"
                 style={{ fontFamily: "monospace" }}
               >
                 {formatBaht(product.price)}
               </div>
 
               <div
-                className="min-w-[60px] text-xs text-[#8A8577]"
+                className="min-w-[60px] text-xs text-[#687292]"
                 style={{ fontFamily: "monospace" }}
               >
                 คงเหลือ {product.stock.toLocaleString("th-TH")}
@@ -181,14 +181,14 @@ export default function MarketplaceProductsTab({
 
               <div className="flex min-w-[140px] flex-wrap gap-1">
                 {product.listings.length === 0 ? (
-                  <span className="text-xs text-[#8A8577]">
+                  <span className="text-xs text-[#687292]">
                     ยังไม่เชื่อมร้านค้า
                   </span>
                 ) : (
                   product.listings.map((listing) => (
                     <span
                       key={listing.shopId}
-                      className="rounded-full bg-[#F2F0E8] px-2 py-0.5 text-[10px] font-medium text-[#52514E]"
+                      className="rounded-full bg-[#E8EDFA] px-2 py-0.5 text-[10px] font-medium text-[#4C5771]"
                       title={LISTING_STATUS_LABEL[listing.status]}
                     >
                       {SHOP_PLATFORM_LABEL[listing.shopPlatform]}
@@ -212,7 +212,7 @@ export default function MarketplaceProductsTab({
                 }
                 className={[
                   "relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                  isActive ? "bg-[#2F7A6E]" : "bg-[#D8D2BE]",
+                  isActive ? "bg-[#0CA30C]" : "bg-[#CBD3E6]",
                 ].join(" ")}
               >
                 <span

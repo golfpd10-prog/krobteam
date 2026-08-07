@@ -15,9 +15,5 @@ export default async function MarketplacePage() {
     return <AdminPreviewNotice />;
   }
 
-  return (
-    <div className="px-7 py-6">
-      <MarketplaceView tenantId={user.tenantId} />
-    </div>
-  );
+  return <MarketplaceView tenantId={user.tenantId} />;
 }

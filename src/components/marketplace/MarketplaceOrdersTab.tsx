@@ -17,28 +17,28 @@ import {
 } from "@/lib/marketplace-types";
 
 // Palette/fetch conventions match MarketingOverviewTab.tsx/StudioLibraryTab.tsx
-// (isCancelled-guarded useEffect fetch, #F5F2EA/#E4DECC/#8A8577/#1C2027/
-// #2F7A6E/#D4A657/#E85D75 arbitrary-value classes) -- see MarketplaceView.tsx's
+// (isCancelled-guarded useEffect fetch, #F3F6FF/#DFE5F3/#687292/#101936/
+// #0CA30C/#C98500/#146BFF arbitrary-value classes) -- see MarketplaceView.tsx's
 // palette note.
 
 const ORDER_STATUS_STYLE: Record<
   OrderStatus,
   { bg: string; text: string; dot: string }
 > = {
-  to_print: { bg: "bg-[#FBF0DC]", text: "text-[#8A6A1F]", dot: "bg-[#D4A657]" },
+  to_print: { bg: "bg-[#FFF4DD]", text: "text-[#C98500]", dot: "bg-[#C98500]" },
   awaiting_pickup: {
-    bg: "bg-[#FBF0DC]",
-    text: "text-[#8A6A1F]",
-    dot: "bg-[#D4A657]",
+    bg: "bg-[#FFF4DD]",
+    text: "text-[#C98500]",
+    dot: "bg-[#C98500]",
   },
-  in_transit: { bg: "bg-[#E4F0EE]", text: "text-[#1F5850]", dot: "bg-[#2F7A6E]" },
-  delivered: { bg: "bg-[#E4F0EE]", text: "text-[#1F5850]", dot: "bg-[#2F7A6E]" },
-  completed: { bg: "bg-[#E4F0EE]", text: "text-[#1F5850]", dot: "bg-[#2F7A6E]" },
-  failed: { bg: "bg-[#FBE7EA]", text: "text-[#9C3347]", dot: "bg-[#E85D75]" },
-  unpaid: { bg: "bg-[#FBE7EA]", text: "text-[#9C3347]", dot: "bg-[#E85D75]" },
-  paused: { bg: "bg-[#F2F0E8]", text: "text-[#8A8577]", dot: "bg-[#8A8577]" },
-  cancelled: { bg: "bg-[#F2F0E8]", text: "text-[#8A8577]", dot: "bg-[#8A8577]" },
-  returned: { bg: "bg-[#FBE7EA]", text: "text-[#9C3347]", dot: "bg-[#E85D75]" },
+  in_transit: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
+  delivered: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
+  completed: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
+  failed: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]", dot: "bg-[#D03B3B]" },
+  unpaid: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]", dot: "bg-[#D03B3B]" },
+  paused: { bg: "bg-[#E8EDFA]", text: "text-[#687292]", dot: "bg-[#687292]" },
+  cancelled: { bg: "bg-[#E8EDFA]", text: "text-[#687292]", dot: "bg-[#687292]" },
+  returned: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]", dot: "bg-[#D03B3B]" },
 };
 
 // Matches the mockup's CHANNEL_LOGO/COURIER_LOGO -- real brand colors, per
@@ -49,7 +49,7 @@ const ORDER_STATUS_STYLE: Record<
 const PLATFORM_LOGO: Record<ShopPlatform, { abbr: string; bg: string }> = {
   shopee: { abbr: "S", bg: "#EE4D2D" },
   lazada: { abbr: "L", bg: "#0F146D" },
-  manual: { abbr: "+", bg: "#8A8577" },
+  manual: { abbr: "+", bg: "#687292" },
 };
 
 const COURIER_LOGO: Record<string, { abbr: string; bg: string }> = {
@@ -62,7 +62,7 @@ function getCourierLogo(courier: string): { abbr: string; bg: string } {
   return (
     COURIER_LOGO[courier] ?? {
       abbr: courier.trim().charAt(0).toUpperCase() || "?",
-      bg: "#8A8577",
+      bg: "#687292",
     }
   );
 }
@@ -95,7 +95,7 @@ function pickTextColor(bgHex: string): string {
   const white = "FFFFFF";
   const ink = "1C2027";
 
-  return contrastRatio(bg, white) >= contrastRatio(bg, ink) ? "#FFFFFF" : "#1C2027";
+  return contrastRatio(bg, white) >= contrastRatio(bg, ink) ? "#FFFFFF" : "#101936";
 }
 
 // <div>, not <button> -- unaffected by globals.css's `button { color:
@@ -170,7 +170,7 @@ function DocumentIcons({
           >
             <LogoBadge
               abbr={DOC_TYPE_ABBR[docType]}
-              bg={issued ? "#2F7A6E" : "#D8D2BE"}
+              bg={issued ? "#0CA30C" : "#CBD3E6"}
               size={18}
             />
           </span>
@@ -178,7 +178,7 @@ function DocumentIcons({
       })}
 
       {isPanelOpen && (
-        <span className="ml-1 text-[10px] text-[#8A8577]">▲</span>
+        <span className="ml-1 text-[10px] text-[#687292]">▲</span>
       )}
     </button>
   );
@@ -548,13 +548,13 @@ export default function MarketplaceOrdersTab({
         {SLA_CARDS.map((card) => (
           <div
             key={card.key}
-            className="rounded-2xl border border-[#E4DECC] bg-white p-4"
+            className="rounded-2xl border border-[#DFE5F3] bg-white p-4"
           >
-            <div className="mb-1 text-xs text-[#8A8577]">
+            <div className="mb-1 text-xs text-[#687292]">
               <span aria-hidden>{card.glyph}</span> {card.label}
             </div>
             <div
-              className="text-xl font-semibold text-[#1C2027]"
+              className="text-xl font-semibold text-[#101936]"
               style={{ fontFamily: "monospace" }}
             >
               {slaSummary === null ? "…" : slaSummary[card.key]}
@@ -564,15 +564,15 @@ export default function MarketplaceOrdersTab({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-[#E4DECC] bg-white px-3 py-2">
-          <span aria-hidden className="text-[#8A8577]">
+        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-[#DFE5F3] bg-white px-3 py-2">
+          <span aria-hidden className="text-[#687292]">
             🔎
           </span>
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="ค้นหาเลขคำสั่งซื้อ หรือชื่อลูกค้า..."
-            className="flex-1 bg-transparent text-xs text-[#1C2027] outline-none placeholder:text-[#B5AF9C]"
+            className="flex-1 bg-transparent text-xs text-[#101936] outline-none placeholder:text-[#9AA5C7]"
           />
         </div>
 
@@ -585,7 +585,7 @@ export default function MarketplaceOrdersTab({
                 : Number(event.target.value),
             )
           }
-          className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+          className="rounded-full border border-[#DFE5F3] bg-white px-3 py-1.5 text-xs font-medium text-[#101936] outline-none"
         >
           <option value="all">ทุกร้านค้า</option>
           {shops.map((shop) => (
@@ -600,7 +600,7 @@ export default function MarketplaceOrdersTab({
           onChange={(event) =>
             setStatusFilter(event.target.value as OrderStatus | "all")
           }
-          className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+          className="rounded-full border border-[#DFE5F3] bg-white px-3 py-1.5 text-xs font-medium text-[#101936] outline-none"
         >
           <option value="all">ทุกสถานะ</option>
           {ORDER_STATUS_VALUES.map((status) => (
@@ -616,10 +616,10 @@ export default function MarketplaceOrdersTab({
         <button
           type="button"
           onClick={() => setIsFilterPanelOpen((open) => !open)}
-          className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs font-medium"
+          className="rounded-full border border-[#DFE5F3] bg-white px-3 py-1.5 text-xs font-medium"
           style={{
-            color: isFilterPanelOpen ? "#E85D75" : "#1C2027",
-            borderColor: isFilterPanelOpen ? "#E85D75" : undefined,
+            color: isFilterPanelOpen ? "#146BFF" : "#101936",
+            borderColor: isFilterPanelOpen ? "#146BFF" : undefined,
           }}
         >
           ☷ ตัวกรอง {isFilterPanelOpen ? "⌃" : "⌄"}
@@ -627,9 +627,9 @@ export default function MarketplaceOrdersTab({
       </div>
 
       {isFilterPanelOpen && (
-        <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+        <div className="rounded-2xl border border-[#DFE5F3] bg-white p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <label className="text-xs font-medium text-[#8A8577]">
+            <label className="text-xs font-medium text-[#687292]">
               ช่องทาง
               <select
                 value={channelFilter}
@@ -638,7 +638,7 @@ export default function MarketplaceOrdersTab({
                     event.target.value as ShopPlatform | "all",
                   )
                 }
-                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DFE5F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#101936] outline-none"
               >
                 <option value="all">ทุกช่องทาง</option>
                 {(Object.keys(SHOP_PLATFORM_LABEL) as ShopPlatform[]).map(
@@ -651,12 +651,12 @@ export default function MarketplaceOrdersTab({
               </select>
             </label>
 
-            <label className="text-xs font-medium text-[#8A8577]">
+            <label className="text-xs font-medium text-[#687292]">
               ขนส่ง
               <select
                 value={carrierFilter}
                 onChange={(event) => setCarrierFilter(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DFE5F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#101936] outline-none"
               >
                 <option value="all">ทุกขนส่ง</option>
                 {carrierOptions.map((courier) => (
@@ -667,38 +667,38 @@ export default function MarketplaceOrdersTab({
               </select>
             </label>
 
-            <label className="text-xs font-medium text-[#8A8577]">
+            <label className="text-xs font-medium text-[#687292]">
               การชำระเงิน
               <select
                 value={paymentFilter}
                 onChange={(event) =>
                   setPaymentFilter(event.target.value as PaymentFilter)
                 }
-                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DFE5F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#101936] outline-none"
               >
                 <option value="all">ทั้งหมด</option>
                 <option value="unpaid">รอชำระเงิน</option>
               </select>
             </label>
 
-            <label className="text-xs font-medium text-[#8A8577]">
+            <label className="text-xs font-medium text-[#687292]">
               วันที่สั่งซื้อ
               <input
                 type="date"
                 value={orderDateFilter}
                 onChange={(event) => setOrderDateFilter(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DFE5F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#101936] outline-none"
               />
             </label>
 
-            <label className="text-xs font-medium text-[#8A8577]">
+            <label className="text-xs font-medium text-[#687292]">
               กำหนดส่ง
               <select
                 value={dueFilter}
                 onChange={(event) =>
                   setDueFilter(event.target.value as DueBucket)
                 }
-                className="mt-1 w-full rounded-lg border border-[#E4DECC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C2027] outline-none"
+                className="mt-1 w-full rounded-lg border border-[#DFE5F3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#101936] outline-none"
               >
                 {(Object.keys(DUE_BUCKET_LABEL) as DueBucket[]).map(
                   (bucket) => (
@@ -717,15 +717,15 @@ export default function MarketplaceOrdersTab({
             <button
               type="button"
               onClick={clearAdvancedFilters}
-              className="rounded-full border border-[#E4DECC] px-3.5 py-1.5 text-xs font-medium"
-              style={{ color: "#8A8577" }}
+              className="rounded-full border border-[#DFE5F3] px-3.5 py-1.5 text-xs font-medium"
+              style={{ color: "#687292" }}
             >
               ล้างตัวกรอง
             </button>
             <button
               type="button"
               onClick={() => setIsFilterPanelOpen(false)}
-              className="rounded-full bg-[#E85D75] px-3.5 py-1.5 text-xs font-medium"
+              className="rounded-full bg-[#146BFF] px-3.5 py-1.5 text-xs font-medium"
               style={{ color: "#FFFFFF" }}
             >
               ใช้ตัวกรอง
@@ -734,17 +734,17 @@ export default function MarketplaceOrdersTab({
         </div>
       )}
 
-      <div className="rounded-2xl border border-[#E4DECC] bg-white">
+      <div className="rounded-2xl border border-[#DFE5F3] bg-white">
         {isLoading && (
-          <p className="p-4 text-xs text-[#8A8577]">กำลังโหลด…</p>
+          <p className="p-4 text-xs text-[#687292]">กำลังโหลด…</p>
         )}
 
         {!isLoading && orders.length === 0 && (
-          <p className="p-4 text-xs text-[#8A8577]">ยังไม่มีออเดอร์</p>
+          <p className="p-4 text-xs text-[#687292]">ยังไม่มีออเดอร์</p>
         )}
 
         {!isLoading && orders.length > 0 && visibleOrders.length === 0 && (
-          <p className="p-4 text-xs text-[#8A8577]">
+          <p className="p-4 text-xs text-[#687292]">
             ไม่พบออเดอร์ตามเงื่อนไขที่เลือก
           </p>
         )}
@@ -752,7 +752,7 @@ export default function MarketplaceOrdersTab({
         {!isLoading &&
           visibleOrders.map((order) => (
             <Fragment key={order.id}>
-              <div className="flex flex-wrap items-center gap-3 border-b border-[#E4DECC] px-4 py-3 last:border-b-0">
+              <div className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0">
                 <input
                   type="checkbox"
                   aria-label={`เลือกออเดอร์ #${order.id}`}
@@ -764,7 +764,7 @@ export default function MarketplaceOrdersTab({
                         : current.filter((id) => id !== order.id),
                     )
                   }
-                  className="h-4 w-4 shrink-0 accent-[#E85D75]"
+                  className="h-4 w-4 shrink-0 accent-[#146BFF]"
                 />
 
                 <LogoBadge
@@ -773,22 +773,22 @@ export default function MarketplaceOrdersTab({
                 />
 
                 <div className="min-w-[160px] flex-1">
-                  <div className="flex items-center gap-1.5 text-sm font-medium text-[#1C2027]">
+                  <div className="flex items-center gap-1.5 text-sm font-medium text-[#101936]">
                     {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
                     {order.isNewCustomer && (
-                      <span className="rounded-full bg-[#E4F0EE] px-1.5 py-0.5 text-[10px] font-bold text-[#1F5850]">
+                      <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
                         ลูกค้าใหม่
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-[#8A8577]">
+                  <div className="text-xs text-[#687292]">
                     {SHOP_PLATFORM_LABEL[order.shopPlatform]} ·{" "}
                     {order.shopName}
                     {order.externalOrderId && ` · #${order.externalOrderId}`}
                   </div>
                 </div>
 
-                <div className="min-w-[140px] text-xs text-[#52514E]">
+                <div className="min-w-[140px] text-xs text-[#4C5771]">
                   {order.items.map((item, index) => (
                     <div key={index}>
                       {item.name}
@@ -799,13 +799,13 @@ export default function MarketplaceOrdersTab({
                 </div>
 
                 <div
-                  className="min-w-[80px] text-sm font-semibold text-[#1C2027]"
+                  className="min-w-[80px] text-sm font-semibold text-[#101936]"
                   style={{ fontFamily: "monospace" }}
                 >
                   {formatBaht(order.totalAmount)}
                 </div>
 
-                <div className="flex min-w-[110px] items-center gap-1.5 text-xs text-[#8A8577]">
+                <div className="flex min-w-[110px] items-center gap-1.5 text-xs text-[#687292]">
                   {order.courier ? (
                     <LogoBadge
                       abbr={getCourierLogo(order.courier).abbr}
@@ -823,7 +823,7 @@ export default function MarketplaceOrdersTab({
                   </div>
                 </div>
 
-                <div className="min-w-[90px] text-xs text-[#8A8577]">
+                <div className="min-w-[90px] text-xs text-[#687292]">
                   {formatDate(order.createdAt)}
                 </div>
 
@@ -848,7 +848,7 @@ export default function MarketplaceOrdersTab({
                       event.target.value as OrderStatus,
                     )
                   }
-                  className="rounded-full border border-[#E4DECC] bg-white px-2 py-1 text-[11px] font-medium text-[#1C2027] outline-none disabled:opacity-50"
+                  className="rounded-full border border-[#DFE5F3] bg-white px-2 py-1 text-[11px] font-medium text-[#101936] outline-none disabled:opacity-50"
                 >
                   {ORDER_STATUS_VALUES.map((status) => (
                     <option key={status} value={status}>
@@ -859,8 +859,8 @@ export default function MarketplaceOrdersTab({
               </div>
 
               {docPanelForOrderId === order.id && (
-                <div className="border-b border-[#E4DECC] bg-[#F9F7F1] px-4 py-3 last:border-b-0">
-                  <div className="mb-2 text-xs font-medium text-[#8A8577]">
+                <div className="border-b border-[#DFE5F3] bg-[#FFFFFF] px-4 py-3 last:border-b-0">
+                  <div className="mb-2 text-xs font-medium text-[#687292]">
                     เอกสารคำสั่งซื้อ
                   </div>
 
@@ -871,16 +871,16 @@ export default function MarketplaceOrdersTab({
                       return (
                         <div
                           key={docType}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E4DECC] bg-white px-3 py-2"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5F3] bg-white px-3 py-2"
                         >
-                          <span className="flex items-center gap-2 text-xs text-[#1C2027]">
+                          <span className="flex items-center gap-2 text-xs text-[#101936]">
                             <LogoBadge
                               abbr={DOC_TYPE_ABBR[docType]}
-                              bg={issued ? "#2F7A6E" : "#D8D2BE"}
+                              bg={issued ? "#0CA30C" : "#CBD3E6"}
                               size={16}
                             />
                             {DOC_TYPE_LABEL[docType]}
-                            <span className="text-[10px] text-[#8A8577]">
+                            <span className="text-[10px] text-[#687292]">
                               {issued ? "(ออกแล้ว)" : "(ยังไม่ออก)"}
                             </span>
                           </span>
@@ -897,8 +897,8 @@ export default function MarketplaceOrdersTab({
                             type="button"
                             disabled
                             title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                            className="cursor-not-allowed rounded-full border border-[#E4DECC] px-2.5 py-1 text-[11px] font-medium opacity-60"
-                            style={{ color: "#8A8577" }}
+                            className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-2.5 py-1 text-[11px] font-medium opacity-60"
+                            style={{ color: "#687292" }}
                           >
                             {issued
                               ? "ดาวน์โหลด (เร็วๆ นี้)"
@@ -921,19 +921,19 @@ export default function MarketplaceOrdersTab({
           buttons -- see StudioEntityModal.tsx's palette note. */}
       {selectedOrderIds.length > 0 && (
         <div className="fixed inset-x-4 bottom-4 z-30 md:inset-x-auto md:right-4 md:left-[236px]">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E4DECC] bg-white px-4 py-3 shadow-lg">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFE5F3] bg-white px-4 py-3 shadow-lg">
             <div className="flex items-center gap-2">
               <span
-                className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#1C2027] px-2 text-xs font-bold"
-                style={{ color: "#F5F2EA" }}
+                className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#101936] px-2 text-xs font-bold"
+                style={{ color: "#F3F6FF" }}
               >
                 {selectedOrderIds.length}
               </span>
               <div>
-                <div className="text-xs font-semibold text-[#1C2027]">
+                <div className="text-xs font-semibold text-[#101936]">
                   เลือกคำสั่งซื้อแล้ว
                 </div>
-                <div className="text-[10px] text-[#8A8577]">
+                <div className="text-[10px] text-[#687292]">
                   การเลือกจะถูกล้างเมื่อเปลี่ยนแท็บหรือตัวกรอง
                 </div>
               </div>
@@ -944,8 +944,8 @@ export default function MarketplaceOrdersTab({
                 type="button"
                 disabled
                 title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
-                style={{ color: "#8A8577" }}
+                className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#687292" }}
               >
                 ▣ พิมพ์ฉลาก
               </button>
@@ -954,8 +954,8 @@ export default function MarketplaceOrdersTab({
                 type="button"
                 disabled
                 title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium opacity-60"
-                style={{ color: "#8A8577" }}
+                className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium opacity-60"
+                style={{ color: "#687292" }}
               >
                 ◫ สร้างแพ็ก
               </button>
@@ -964,7 +964,7 @@ export default function MarketplaceOrdersTab({
                 type="button"
                 onClick={() => void handleBulkMarkShipped()}
                 disabled={isBulkActionRunning}
-                className="rounded-full bg-[#2F7A6E] px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                className="rounded-full bg-[#0CA30C] px-3 py-1.5 text-xs font-medium disabled:opacity-50"
                 style={{ color: "#FFFFFF" }}
               >
                 {isBulkActionRunning
@@ -975,8 +975,8 @@ export default function MarketplaceOrdersTab({
               <button
                 type="button"
                 onClick={() => setSelectedOrderIds([])}
-                className="rounded-full border border-[#E4DECC] px-3 py-1.5 text-xs font-medium"
-                style={{ color: "#8A8577" }}
+                className="rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium"
+                style={{ color: "#687292" }}
               >
                 ล้าง
               </button>

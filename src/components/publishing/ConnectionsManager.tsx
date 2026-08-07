@@ -120,7 +120,7 @@ export default function ConnectionsManager({
   return (
     <div className="space-y-5">
       <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-y-2">
           <div>
             <div className="text-[15px] font-bold text-owner-ink">
               จัดการการเชื่อมต่อ Facebook
@@ -156,7 +156,7 @@ export default function ConnectionsManager({
             {initialAccounts.map((account) => (
               <li
                 key={account.id}
-                className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div>
                   <div className="flex items-center gap-2">

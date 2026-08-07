@@ -21,7 +21,7 @@ const navigationItems = [
   { label: "Commerce", href: "/app/marketplace", icon: "▦" },
   { label: "Publishing", href: "/app/publishing", icon: "◫" },
   { label: "Marketing", href: "/app/marketing", icon: "✦" },
-  { label: "KrobStudio", href: "/app/studio", icon: "✣" },
+  { label: "Studio", href: "/app/studio", icon: "✣" },
   { label: "เติมเครดิต/แพ็คเกจ", href: "/app/billing", icon: "◉" },
 ];
 

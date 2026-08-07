@@ -95,16 +95,16 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
-      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-4 py-3.5 md:px-[clamp(20px,4vw,54px)]">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-y-2 border-b border-[#DFE5F3] bg-white px-4 py-3.5 md:px-[clamp(20px,4vw,54px)]">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
             <span className="text-[15px] text-[#146BFF]">✦</span>
             <span className="text-[13.5px] font-semibold text-[#101936]">
-              KrobStudio
+              Studio
             </span>
           </div>
 
-          <div className="flex rounded-full bg-[#E8EDFA] p-0.5">
+          <div className="flex flex-wrap rounded-full bg-[#E8EDFA] p-0.5">
             {TABS.map((tab) => (
               <button
                 key={tab.key}
@@ -144,7 +144,7 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
       </div>
 
       <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
-        <div className="flex min-w-0 gap-5">
+        <div className="flex min-w-0 flex-col gap-5 lg:flex-row">
           {showSidebar && <StudioSidebar tenantId={tenantId} />}
 
           <div className="min-w-0 flex-1">

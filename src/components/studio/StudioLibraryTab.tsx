@@ -107,7 +107,7 @@ export default function StudioLibraryTab({
               {asset.type === "image" ? (
                 <img
                   src={asset.fileUrl}
-                  alt={asset.promptUsed ?? "ผลงานจาก KrobStudio"}
+                  alt={asset.promptUsed ?? "ผลงานจาก Studio"}
                   className="aspect-square w-full object-cover"
                 />
               ) : (

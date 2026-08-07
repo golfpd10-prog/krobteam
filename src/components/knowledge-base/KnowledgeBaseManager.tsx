@@ -206,7 +206,7 @@ export default function KnowledgeBaseManager({
   return (
     <div className="space-y-5">
       <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-y-2">
           <div>
             <div className="text-[15px] font-bold text-owner-ink">
               คลังความรู้: {knowledgeBaseName}
@@ -360,7 +360,7 @@ export default function KnowledgeBaseManager({
             {initialDocuments.map((doc) => (
               <div
                 key={doc.id}
-                className="flex items-center justify-between rounded-lg border border-owner-border px-3.5 py-3"
+                className="flex flex-wrap items-center justify-between gap-y-2 rounded-lg border border-owner-border px-3.5 py-3"
               >
                 <div>
                   <div className="text-[13.5px] font-semibold text-owner-ink">

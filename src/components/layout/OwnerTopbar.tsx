@@ -113,12 +113,12 @@ export default function OwnerTopbar({
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5">
-        <div className="text-right text-[12.5px] text-owner-ink-2">
-          <b className="block text-[13px] text-owner-ink">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="min-w-0 text-right text-[12.5px] text-owner-ink-2">
+          <b className="block truncate text-[13px] text-owner-ink">
             {tenantName ?? "โหมดพรีวิวแอดมิน"}
           </b>
-          {email}
+          <span className="block truncate">{email}</span>
         </div>
 
         {logoUrl ? (

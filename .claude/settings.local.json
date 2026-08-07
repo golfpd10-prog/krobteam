@@ -214,7 +214,20 @@
       "Bash(tee /tmp/claude-0/-opt-goblin-web-admin-frontend/14687ca7-1338-4ea2-bc98-50ea4af9a11b/scratchpad/tsc-out.txt)",
       "Bash(PORT=3002 npm run dev)",
       "Bash(disown)",
-      "Bash(kill 1271180)"
+      "Bash(kill 1271180)",
+      "Bash(npx prettier *)",
+      "Bash(git -C /opt/goblin-web-admin-frontend log --all --oneline)",
+      "Bash(git -C /opt/goblin-web-admin-frontend log --diff-filter=D --summary --all)",
+      "Bash(xargs -I{} wc -l {})",
+      "Bash(netstat -tlnp)",
+      "Bash(ps -p 1275012 -o pid,ppid,cmd,etime,stat)",
+      "Bash(find / -maxdepth 6 -iname \"mockup-reference\" -not -path \"*/node_modules/*\")",
+      "Bash(find / -maxdepth 8 -iname \"globals.css\" -newer /opt/goblin-web-admin-frontend/package.json -not -path \"*/node_modules/*\")",
+      "Bash(lsof -i :3002 -sTCP:LISTEN)",
+      "Bash(find / -xdev -not -path \"*/node_modules/*\" -not -path \"/proc/*\" -iname \"*round5*\")",
+      "Bash(find / -xdev -not -path \"*/node_modules/*\" -not -path \"/proc/*\" -iname \"*krobmarketplace*\")",
+      "Bash(awk 'NR>1{print $2}')",
+      "Bash(xargs -I{} sh -c 'echo \"== {} ==\"; cat {}')"
     ]
   }
 }

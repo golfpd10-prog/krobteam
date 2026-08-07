@@ -331,7 +331,7 @@ export default function StudioCreateWizard({
               สร้างวิดีโอยังไม่เปิดใช้งาน
             </p>
             <p className="max-w-[320px] text-[12px] text-[#687292]">
-              ตอนนี้ KrobStudio รองรับการสร้างรูปภาพเท่านั้น
+              ตอนนี้ Studio รองรับการสร้างรูปภาพเท่านั้น
               ระบบสร้างวิดีโอกำลังอยู่ระหว่างพัฒนาค่ะ
             </p>
           </div>

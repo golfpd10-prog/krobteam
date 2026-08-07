@@ -4,8 +4,10 @@ import { type GatedDepartment } from "@/lib/plan-access";
 // the old 5-floor GoblinCompanyBuilding illustration): this dashboard shows
 // only department-level cards, never individual persona names -- มะลิ/
 // ขนมหวาน/แต้ม etc. only ever surface once the Owner is actually inside a
-// department's own page/chat. Brand names are the full product names
-// (KrobStudio/KrobMarketing/KrobMarketplace), never the bare "Studio" etc.
+// department's own page/chat. Brand names dropped the "Krob" prefix
+// (2026-08-07 decision, superseding the earlier full-name convention):
+// Studio/Marketing/Marketplace, not KrobStudio/KrobMarketing/
+// KrobMarketplace.
 //
 // Client-safe only -- no `db`/getOwnerEmployeeStatuses import here. The DB
 // round trip lives in team-departments-server.ts instead; this file is
@@ -70,7 +72,7 @@ export type TeamDepartmentDefinition = {
 export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
   {
     id: "studio",
-    brandName: "KrobStudio",
+    brandName: "Studio",
     href: "/app/studio",
     gatedDepartment: null,
     color: "#C19B5D",
@@ -85,7 +87,7 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
   },
   {
     id: "marketing",
-    brandName: "KrobMarketing",
+    brandName: "Marketing",
     href: "/app/marketing",
     gatedDepartment: "marketing",
     color: "#8E78A3",
@@ -98,7 +100,7 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
   },
   {
     id: "marketplace",
-    brandName: "KrobMarketplace",
+    brandName: "Marketplace",
     // NOTE: no page exists at this path yet (src/app/app/marketplace is
     // empty) -- a business-plan tenant would currently 404 clicking an
     // "unlocked" KrobMarketplace row. Flagged for the Owner; not silently

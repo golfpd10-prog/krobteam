@@ -133,7 +133,7 @@ export default function ProductListView({
       </div>
 
       <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-y-2">
           <div>
             <div className="text-[15px] font-bold text-owner-ink">
               สินค้า / เมนู

@@ -157,7 +157,7 @@ export default function StudioSidebar({ tenantId }: { tenantId: number }) {
   }, [tenantId]);
 
   return (
-    <aside className="w-[240px] shrink-0 rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
+    <aside className="w-full shrink-0 rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4 lg:w-[240px]">
       <p className="mb-2.5 text-[12.5px] font-bold text-[#101936]">
         คลังคาแรกเตอร์
       </p>

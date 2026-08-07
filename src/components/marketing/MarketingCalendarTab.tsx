@@ -152,7 +152,7 @@ export default function MarketingCalendarTab({
   return (
     <div className="flex gap-4">
       <div className="flex-1 rounded-2xl border border-[#DFE5F3] bg-white p-4">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-y-2">
           <div className="flex items-center gap-2">
             <button
               type="button"

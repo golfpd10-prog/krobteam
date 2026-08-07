@@ -129,7 +129,7 @@ export default function OnboardingWizard() {
         <p className="mt-3 text-[13px] font-semibold text-red-700">{error}</p>
       ) : null}
 
-      <div className="mt-5 flex items-center justify-between">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-y-2">
         <button
           type="button"
           onClick={() => void handleSkip()}

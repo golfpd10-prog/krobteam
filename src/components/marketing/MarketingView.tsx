@@ -41,7 +41,7 @@ export default function MarketingView({
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
-      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
+      <div className="flex flex-wrap items-center justify-between gap-y-2 border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
         <div>
           <div className="text-[17px] font-semibold text-[#101936]">
             Marketing
@@ -51,7 +51,7 @@ export default function MarketingView({
           </div>
         </div>
 
-        <div className="flex rounded-full bg-[#E8EDFA] p-1">
+        <div className="flex flex-wrap rounded-full bg-[#E8EDFA] p-1">
           {TABS.map((t) => (
             <button
               key={t.key}

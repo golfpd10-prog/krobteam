@@ -51,9 +51,9 @@ export default async function StudioCreditsAdminPage() {
       <div className="min-h-full bg-slate-100 px-6 py-8 lg:px-8">
         <div className="mx-auto max-w-3xl">
           <PageHeader
-            eyebrow="KrobStudio"
+            eyebrow="Studio"
             title="เติมเครดิต (Manual)"
-            description="เติมเครดิต KrobStudio ให้ tenant โดยตรง -- ชั่วคราวจนกว่าจะมีระบบชำระเงินจริง"
+            description="เติมเครดิต Studio ให้ tenant โดยตรง -- ชั่วคราวจนกว่าจะมีระบบชำระเงินจริง"
           />
 
           <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

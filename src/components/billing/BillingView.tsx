@@ -151,8 +151,8 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
     PACKAGES.find((p) => p.id === plan)?.name ?? "Starter";
 
   return (
-    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F3F6FF]">
-      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-7 py-4">
+    <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
+      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
         <div>
           <div className="text-[17px] font-semibold text-[#101936]">
             เติมเครดิต / แพ็คเกจ
@@ -202,7 +202,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
         </div>
       </div>
 
-      <div className="p-7">
+      <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
         {mode === "credits" ? (
           <div className="max-w-3xl">
             <div className="mb-4 text-xs text-[#687292]">

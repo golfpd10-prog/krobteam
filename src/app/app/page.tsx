@@ -126,27 +126,108 @@ export default async function OwnerDashboardPage() {
           <DepartmentTeamList initialDepartments={departments} />
         </div>
 
-        <div
-          className="flex flex-1 flex-col overflow-hidden rounded-[10px] border border-owner-border"
-          style={{ height: TEAM_CHAT_PANEL_HEIGHT }}
-        >
-          <div className="flex items-center gap-2.5 border-b border-owner-border px-4 py-3">
-            <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-owner-brand text-[13px] font-bold text-white">
-              ม
-            </div>
-            <b className="text-sm text-owner-ink">
-              มะลิ — เลขาฯ AI ของร้าน
-            </b>
-          </div>
+        {knowledgeBases.length === 0 ? (
+          // Hero card, not the chat embed -- there's nothing for มะลิ to
+          // answer from yet (no Knowledge Base), so SecretaryMaliChat's own
+          // generic "มะลิยังไม่พร้อมใช้งาน" empty state undersold this as a
+          // dead end instead of an entry point. Links to /app/onboarding,
+          // the real 3-step wizard (OnboardingWizard.tsx: business
+          // description -> shipping policy -> FAQ) that already exists and
+          // already redirects back to /app once
+          // tenants.onboarding_completed_at is set -- not a placeholder.
+          <Link
+            href="/app/onboarding"
+            className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-[18px] px-6 py-6"
+            style={{
+              minHeight: TEAM_CHAT_PANEL_HEIGHT,
+              background:
+                "radial-gradient(circle at 82% 12%, #6557e8 0%, transparent 34%), linear-gradient(135deg, #071c67 0%, #075bdc 55%, #3f3bcf 100%)",
+            }}
+          >
+            <div>
+              <div className="mb-3 flex items-center gap-2">
+                <span
+                  className="flex h-9 w-9 items-center justify-center rounded-[10px] text-[15px]"
+                  style={{ background: "rgba(255,255,255,0.12)", color: "#f2d58c" }}
+                >
+                  ✦
+                </span>
+                <span
+                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                  style={{ color: "#b9d9d2" }}
+                >
+                  ผู้ช่วย AI ของร้าน
+                </span>
+              </div>
 
-          <div className="min-h-0 flex-1">
-            <SecretaryMaliChat
-              knowledgeBases={knowledgeBases}
-              hideTechnicalDetails
-              variant="widget"
-            />
+              <h2
+                className="mb-2 max-w-[80%] text-[21px] leading-[1.25] text-white"
+                style={{ fontWeight: 700 }}
+              >
+                มาช่วยให้มะลิรู้จักร้านคุณ
+              </h2>
+
+              <p
+                className="max-w-[85%] text-[12.5px] leading-[1.6]"
+                style={{ color: "#d9e7e4" }}
+              >
+                เพิ่มข้อมูลธุรกิจเพียง 3 ขั้นตอน แล้วเริ่มสั่งงานมะลิได้เลย
+              </p>
+            </div>
+
+            <span
+              className="relative z-10 inline-flex w-fit items-center gap-1.5 rounded-[10px] bg-white px-4 py-2.5 text-[13px] font-semibold"
+              style={{ color: "#173a9f" }}
+            >
+              เริ่มตั้งค่า <span aria-hidden>→</span>
+            </span>
+
+            {/* Decorative มะลิ avatar graphic, bottom-right -- matches the
+                mockup's .mali-orb treatment. aria-hidden, purely visual. */}
+            <div
+              aria-hidden
+              className="absolute flex items-center justify-center rounded-full"
+              style={{
+                width: 132,
+                height: 132,
+                right: -6,
+                bottom: -8,
+                background:
+                  "radial-gradient(circle at 35% 28%, #c7fbff, #00cbe9 30%, #1a62ff 60%, #5b38e4 82%)",
+                border: "8px solid rgba(255,255,255,0.1)",
+              }}
+            >
+              <span
+                className="rounded-full px-2.5 py-1 text-[10px] font-bold"
+                style={{ background: "rgba(255,255,255,0.65)", color: "#3b5550" }}
+              >
+                มะลิ
+              </span>
+            </div>
+          </Link>
+        ) : (
+          <div
+            className="flex flex-1 flex-col overflow-hidden rounded-[10px] border border-owner-border"
+            style={{ height: TEAM_CHAT_PANEL_HEIGHT }}
+          >
+            <div className="flex items-center gap-2.5 border-b border-owner-border px-4 py-3">
+              <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-owner-brand text-[13px] font-bold text-white">
+                ม
+              </div>
+              <b className="text-sm text-owner-ink">
+                มะลิ — เลขาฯ AI ของร้าน
+              </b>
+            </div>
+
+            <div className="min-h-0 flex-1">
+              <SecretaryMaliChat
+                knowledgeBases={knowledgeBases}
+                hideTechnicalDetails
+                variant="widget"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* 2. รายงานสรุปผลงานเดือนนี้ */}

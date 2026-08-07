@@ -85,10 +85,26 @@ export default async function OwnerDashboardPage() {
           OwnerTopbar.tsx already renders its own generic page title above
           this in the shared shell, unrelated -- not touched here. */}
       <div className="mb-6 lg:mb-8">
-        <p className="m-0 mb-1.5 text-[11px] font-extrabold uppercase tracking-[0.7px] text-owner-brand-dark">
+        {/* fontWeight is inline, not the font-extrabold/font-bold Tailwind
+            classes -- live-verified (2026-08-08) that those utilities were
+            not winning here despite no reproducible selector conflict found
+            in globals.css; this codebase already has one confirmed
+            mechanism for exactly this failure mode (globals.css's unlayered
+            `button { color: inherit }`, see StudioEntityModal.tsx's palette
+            note) where a plain, unlayered CSS rule beats any Tailwind
+            utility regardless of specificity. Inline style always wins
+            regardless of cascade layers, so it's used here directly rather
+            than chasing the exact conflicting selector. */}
+        <p
+          className="m-0 mb-1.5 text-[11px] uppercase tracking-[0.7px] text-owner-brand-dark"
+          style={{ fontWeight: 800 }}
+        >
           ภาพรวมร้านของคุณ
         </p>
-        <h1 className="m-0 text-[26px] font-bold leading-[1.15] tracking-tight text-owner-ink sm:text-[32px]">
+        <h1
+          className="m-0 text-[26px] leading-[1.15] tracking-tight text-owner-ink sm:text-[32px]"
+          style={{ fontWeight: 700 }}
+        >
           สวัสดีค่ะ 👋
         </h1>
         <p className="m-0 mt-2 text-[13px] text-owner-ink-2">

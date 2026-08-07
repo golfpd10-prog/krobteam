@@ -96,7 +96,15 @@ export default function OwnerTopbar({
         </button>
 
         <div>
-          <h1 className="m-0 text-[19px] font-bold text-owner-ink">
+          {/* fontWeight is inline -- see src/app/app/page.tsx's note on
+              why: this is the one heading rendered on every /app/* page,
+              so if the font-bold utility isn't reliably winning here it's
+              the highest-impact place to guarantee it directly rather than
+              rely on the class. */}
+          <h1
+            className="m-0 text-[19px] text-owner-ink"
+            style={{ fontWeight: 700 }}
+          >
             {title}
           </h1>
           <p className="m-0 mt-0.5 text-[12.5px] text-owner-ink-2">

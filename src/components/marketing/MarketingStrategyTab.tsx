@@ -14,17 +14,17 @@ type Campaign = {
 };
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  pending: { label: "วางแผนอยู่", color: "#D4A657" },
-  running: { label: "กำลังทำ", color: "#2F7A6E" },
-  waiting_approval: { label: "รอตรวจสอบ", color: "#D4A657" },
-  completed: { label: "เสร็จแล้ว", color: "#8A8577" },
+  pending: { label: "วางแผนอยู่", color: "#C98500" },
+  running: { label: "กำลังทำ", color: "#0CA30C" },
+  waiting_approval: { label: "รอตรวจสอบ", color: "#C98500" },
+  completed: { label: "เสร็จแล้ว", color: "#687292" },
   completed_with_errors: {
     label: "เสร็จแล้ว (มีข้อผิดพลาดบางส่วน)",
-    color: "#8A8577",
+    color: "#687292",
   },
-  failed: { label: "ล้มเหลว", color: "#E85D75" },
-  rejected: { label: "ถูกปฏิเสธ", color: "#E85D75" },
-  cancelled: { label: "ยกเลิกแล้ว", color: "#8A8577" },
+  failed: { label: "ล้มเหลว", color: "#D03B3B" },
+  rejected: { label: "ถูกปฏิเสธ", color: "#D03B3B" },
+  cancelled: { label: "ยกเลิกแล้ว", color: "#687292" },
 };
 
 function formatDate(value: string): string {
@@ -78,9 +78,9 @@ export default function MarketingStrategyTab({
   return (
     <div className="max-w-3xl space-y-3">
       {campaigns === null ? (
-        <div className="text-xs text-[#8A8577]">กำลังโหลด…</div>
+        <div className="text-xs text-[#687292]">กำลังโหลด…</div>
       ) : campaigns.length === 0 ? (
-        <div className="rounded-2xl border border-[#E4DECC] bg-white px-4 py-6 text-center text-xs text-[#8A8577]">
+        <div className="rounded-2xl border border-[#DFE5F3] bg-white px-4 py-6 text-center text-xs text-[#687292]">
           ยังไม่มีแคมเปญ — เริ่มได้จากการสั่งงาน Marketing Workflow
         </div>
       ) : (
@@ -92,7 +92,7 @@ export default function MarketingStrategyTab({
           return (
             <div
               key={campaign.id}
-              className="rounded-2xl border border-[#E4DECC] bg-white p-4"
+              className="rounded-2xl border border-[#DFE5F3] bg-white p-4"
             >
               <button
                 type="button"
@@ -102,10 +102,10 @@ export default function MarketingStrategyTab({
                 className="flex w-full items-center justify-between gap-3 text-left"
               >
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-[#1C2027]">
+                  <div className="truncate text-sm font-medium text-[#101936]">
                     {summarize(campaign.requestText)}
                   </div>
-                  <div className="mt-1 text-[11px] text-[#8A8577]">
+                  <div className="mt-1 text-[11px] text-[#687292]">
                     {formatDate(campaign.createdAt)}
                   </div>
                 </div>
@@ -117,29 +117,29 @@ export default function MarketingStrategyTab({
                   >
                     {meta.label}
                   </span>
-                  <span className="text-[#8A8577]" aria-hidden>
+                  <span className="text-[#687292]" aria-hidden>
                     {isExpanded ? "▾" : "▸"}
                   </span>
                 </div>
               </button>
 
               {isExpanded && (
-                <div className="mt-3 space-y-3 border-t border-[#E4DECC] pt-3 text-xs">
+                <div className="mt-3 space-y-3 border-t border-[#DFE5F3] pt-3 text-xs">
                   <div>
-                    <div className="mb-1 font-medium text-[#1C2027]">
+                    <div className="mb-1 font-medium text-[#101936]">
                       คำขอเดิม
                     </div>
-                    <p className="whitespace-pre-wrap text-[#1C2027]">
+                    <p className="whitespace-pre-wrap text-[#101936]">
                       {campaign.requestText}
                     </p>
                   </div>
 
                   {campaign.managerAnalysis !== null ? (
                     <div>
-                      <div className="mb-1 font-medium text-[#1C2027]">
+                      <div className="mb-1 font-medium text-[#101936]">
                         การวิเคราะห์
                       </div>
-                      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#F5F2EA] p-2 text-[11px] text-[#1C2027]">
+                      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#F3F6FF] p-2 text-[11px] text-[#101936]">
                         {JSON.stringify(campaign.managerAnalysis, null, 2)}
                       </pre>
                     </div>
@@ -147,10 +147,10 @@ export default function MarketingStrategyTab({
 
                   {campaign.finalResult !== null ? (
                     <div>
-                      <div className="mb-1 font-medium text-[#1C2027]">
+                      <div className="mb-1 font-medium text-[#101936]">
                         ผลลัพธ์
                       </div>
-                      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#F5F2EA] p-2 text-[11px] text-[#1C2027]">
+                      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-[#F3F6FF] p-2 text-[11px] text-[#101936]">
                         {JSON.stringify(campaign.finalResult, null, 2)}
                       </pre>
                     </div>
@@ -166,7 +166,7 @@ export default function MarketingStrategyTab({
         type="button"
         disabled
         title="เร็วๆ นี้"
-        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#D8D2BE] p-3.5 text-center text-sm text-[#8A8577] opacity-60"
+        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#CBD3E6] p-3.5 text-center text-sm text-[#687292] opacity-60"
       >
         <span aria-hidden>✦</span>
         ให้ AI ช่วยวางแคมเปญใหม่ (เร็วๆ นี้)

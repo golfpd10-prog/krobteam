@@ -40,9 +40,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
-  pending: "#D4A657",
-  posted: "#2F7A6E",
-  failed: "#E85D75",
+  pending: "#C98500",
+  posted: "#0CA30C",
+  failed: "#D03B3B",
 };
 
 const WEEKDAY_LABELS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
@@ -151,7 +151,7 @@ export default function MarketingCalendarTab({
 
   return (
     <div className="flex gap-4">
-      <div className="flex-1 rounded-2xl border border-[#E4DECC] bg-white p-4">
+      <div className="flex-1 rounded-2xl border border-[#DFE5F3] bg-white p-4">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
@@ -165,11 +165,11 @@ export default function MarketingCalendarTab({
                     : { year: prev.year, month };
                 })
               }
-              className="rounded-full px-2 py-1 text-sm text-[#8A8577] hover:bg-[#F5F2EA]"
+              className="rounded-full px-2 py-1 text-sm text-[#687292] hover:bg-[#F3F6FF]"
             >
               ‹
             </button>
-            <span className="text-sm font-medium text-[#1C2027]">
+            <span className="text-sm font-medium text-[#101936]">
               {monthLabel}
             </span>
             <button
@@ -183,7 +183,7 @@ export default function MarketingCalendarTab({
                     : { year: prev.year, month };
                 })
               }
-              className="rounded-full px-2 py-1 text-sm text-[#8A8577] hover:bg-[#F5F2EA]"
+              className="rounded-full px-2 py-1 text-sm text-[#687292] hover:bg-[#F3F6FF]"
             >
               ›
             </button>
@@ -192,7 +192,7 @@ export default function MarketingCalendarTab({
           <select
             value={accountFilter}
             onChange={(event) => setAccountFilter(event.target.value)}
-            className="rounded-full border border-[#E4DECC] bg-white px-3 py-1.5 text-xs text-[#1C2027]"
+            className="rounded-full border border-[#DFE5F3] bg-white px-3 py-1.5 text-xs text-[#101936]"
           >
             <option value="all">ทุกบัญชี</option>
             {(data?.accounts ?? []).map((account) => (
@@ -203,7 +203,7 @@ export default function MarketingCalendarTab({
           </select>
         </div>
 
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[#8A8577]">
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[#687292]">
           {WEEKDAY_LABELS.map((label) => (
             <div key={label} className="py-1">
               {label}
@@ -228,11 +228,11 @@ export default function MarketingCalendarTab({
                 onClick={() => setSelectedDay(isSelected ? null : key)}
                 className="flex aspect-square flex-col items-center justify-start gap-1 rounded-lg p-1 text-xs"
                 style={{
-                  background: isSelected ? "#F5F2EA" : "transparent",
+                  background: isSelected ? "#F3F6FF" : "transparent",
                   border: isSelected
-                    ? "1px solid #D4A657"
+                    ? "1px solid #C98500"
                     : "1px solid transparent",
-                  color: "#1C2027",
+                  color: "#101936",
                 }}
               >
                 <span>{date.getDate()}</span>
@@ -244,7 +244,7 @@ export default function MarketingCalendarTab({
                         className="h-1.5 w-1.5 rounded-full"
                         style={{
                           background:
-                            PLATFORM_COLOR[post.platform] ?? "#8A8577",
+                            PLATFORM_COLOR[post.platform] ?? "#687292",
                         }}
                       />
                     ))}
@@ -256,12 +256,12 @@ export default function MarketingCalendarTab({
         </div>
 
         {platformsPresent.length > 0 && (
-          <div className="mt-4 flex items-center gap-3 border-t border-[#E4DECC] pt-3 text-[11px] text-[#8A8577]">
+          <div className="mt-4 flex items-center gap-3 border-t border-[#DFE5F3] pt-3 text-[11px] text-[#687292]">
             {platformsPresent.map((platform) => (
               <div key={platform} className="flex items-center gap-1.5">
                 <span
                   className="h-1.5 w-1.5 rounded-full"
-                  style={{ background: PLATFORM_COLOR[platform] ?? "#8A8577" }}
+                  style={{ background: PLATFORM_COLOR[platform] ?? "#687292" }}
                 />
                 {PLATFORM_LABEL[platform] ?? platform}
               </div>
@@ -270,8 +270,8 @@ export default function MarketingCalendarTab({
         )}
       </div>
 
-      <div className="w-[260px] shrink-0 rounded-2xl border border-[#E4DECC] bg-white p-4">
-        <div className="mb-3 text-sm font-medium text-[#1C2027]">
+      <div className="w-[260px] shrink-0 rounded-2xl border border-[#DFE5F3] bg-white p-4">
+        <div className="mb-3 text-sm font-medium text-[#101936]">
           {selectedDay
             ? new Date(
                 Number(selectedDay.split("-")[0]),
@@ -285,33 +285,33 @@ export default function MarketingCalendarTab({
         </div>
 
         {selectedDay && selectedPosts.length === 0 && (
-          <div className="text-xs text-[#8A8577]">ไม่มีโพสต์ในวันนี้</div>
+          <div className="text-xs text-[#687292]">ไม่มีโพสต์ในวันนี้</div>
         )}
 
         <div className="space-y-3">
           {selectedPosts.map((post) => (
             <div
               key={post.id}
-              className="rounded-xl border border-[#E4DECC] p-2.5 text-xs"
+              className="rounded-xl border border-[#DFE5F3] p-2.5 text-xs"
             >
               <div className="mb-1 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-medium text-[#1C2027]">
+                <span className="flex items-center gap-1.5 font-medium text-[#101936]">
                   <span
                     className="h-1.5 w-1.5 rounded-full"
                     style={{
-                      background: PLATFORM_COLOR[post.platform] ?? "#8A8577",
+                      background: PLATFORM_COLOR[post.platform] ?? "#687292",
                     }}
                   />
                   {post.pageName}
                 </span>
                 <span
                   className="rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white"
-                  style={{ background: STATUS_COLOR[post.status] ?? "#8A8577" }}
+                  style={{ background: STATUS_COLOR[post.status] ?? "#687292" }}
                 >
                   {STATUS_LABEL[post.status] ?? post.status}
                 </span>
               </div>
-              <div className="text-[#8A8577]">
+              <div className="text-[#687292]">
                 {post.caption ? post.caption : "(ไม่มีแคปชั่น)"}
               </div>
             </div>

@@ -11,9 +11,5 @@ export default async function MarketingPage() {
     return <AdminPreviewNotice />;
   }
 
-  return (
-    <div className="px-7 py-6">
-      <MarketingView tenantId={user.tenantId} />
-    </div>
-  );
+  return <MarketingView tenantId={user.tenantId} />;
 }

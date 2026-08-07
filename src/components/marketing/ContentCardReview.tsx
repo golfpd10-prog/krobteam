@@ -46,11 +46,11 @@ const BADGE_STYLES: Record<
 > = {
   approved: {
     label: "อนุมัติแล้ว",
-    className: "bg-owner-good-bg text-[#0a7a0a]",
+    className: "bg-owner-good-bg text-owner-good",
   },
   revised: {
     label: "แก้ไขแล้ว",
-    className: "bg-owner-warning-bg text-[#8a6100]",
+    className: "bg-owner-warning-bg text-owner-warning",
   },
   pending: {
     label: "รออนุมัติ",

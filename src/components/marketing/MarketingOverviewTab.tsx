@@ -67,24 +67,24 @@ export default function MarketingOverviewTab({
   }, [tenantId]);
 
   if (loading) {
-    return <div className="text-xs text-[#8A8577]">กำลังโหลด…</div>;
+    return <div className="text-xs text-[#687292]">กำลังโหลด…</div>;
   }
 
   if (!data) {
     return (
-      <div className="text-xs text-[#8A8577]">โหลดข้อมูลไม่สำเร็จ</div>
+      <div className="text-xs text-[#687292]">โหลดข้อมูลไม่สำเร็จ</div>
     );
   }
 
   return (
     <div className="max-w-3xl space-y-4">
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
-          <div className="mb-3 text-sm font-medium text-[#1C2027]">
+        <div className="rounded-2xl border border-[#DFE5F3] bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-[#101936]">
             ผู้ติดตาม
           </div>
           {data.accounts.length === 0 ? (
-            <div className="text-xs text-[#8A8577]">
+            <div className="text-xs text-[#687292]">
               ยังไม่มี Facebook Page ที่เชื่อมต่อ
             </div>
           ) : (
@@ -98,11 +98,11 @@ export default function MarketingOverviewTab({
                     key={account.id}
                     className="flex items-center justify-between text-xs"
                   >
-                    <span className="text-[#1C2027]">
+                    <span className="text-[#101936]">
                       {account.pageName}
                     </span>
                     <span
-                      className="font-semibold text-[#1C2027]"
+                      className="font-semibold text-[#101936]"
                       style={{ fontFamily: "monospace" }}
                     >
                       {count === null
@@ -116,42 +116,42 @@ export default function MarketingOverviewTab({
           )}
         </div>
 
-        <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
-          <div className="mb-3 text-sm font-medium text-[#1C2027]">
+        <div className="rounded-2xl border border-[#DFE5F3] bg-white p-4">
+          <div className="mb-3 text-sm font-medium text-[#101936]">
             สถิติการโพสต์
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div>
-              <div className="text-[#8A8577]">โพสต์ทั้งหมด</div>
+              <div className="text-[#687292]">โพสต์ทั้งหมด</div>
               <div
-                className="text-base font-semibold text-[#1C2027]"
+                className="text-base font-semibold text-[#101936]"
                 style={{ fontFamily: "monospace" }}
               >
                 {data.jobStats.total}
               </div>
             </div>
             <div>
-              <div className="text-[#8A8577]">สำเร็จ</div>
+              <div className="text-[#687292]">สำเร็จ</div>
               <div
-                className="text-base font-semibold text-[#2F7A6E]"
+                className="text-base font-semibold text-[#0CA30C]"
                 style={{ fontFamily: "monospace" }}
               >
                 {data.jobStats.posted}
               </div>
             </div>
             <div>
-              <div className="text-[#8A8577]">ล้มเหลว</div>
+              <div className="text-[#687292]">ล้มเหลว</div>
               <div
-                className="text-base font-semibold text-[#E85D75]"
+                className="text-base font-semibold text-[#D03B3B]"
                 style={{ fontFamily: "monospace" }}
               >
                 {data.jobStats.failed}
               </div>
             </div>
             <div>
-              <div className="text-[#8A8577]">อัตราสำเร็จ</div>
+              <div className="text-[#687292]">อัตราสำเร็จ</div>
               <div
-                className="text-base font-semibold text-[#1C2027]"
+                className="text-base font-semibold text-[#101936]"
                 style={{ fontFamily: "monospace" }}
               >
                 {data.jobStats.successRate === null
@@ -163,30 +163,30 @@ export default function MarketingOverviewTab({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+      <div className="rounded-2xl border border-[#DFE5F3] bg-white p-4">
         <div className="mb-4 flex items-center gap-1.5">
-          <span className="text-[#2F7A6E]" aria-hidden>
+          <span className="text-[#0CA30C]" aria-hidden>
             ▦
           </span>
-          <span className="text-sm font-medium text-[#1C2027]">
+          <span className="text-sm font-medium text-[#101936]">
             เอนเกจเมนต์ 7 วันล่าสุด
           </span>
         </div>
-        <div className="rounded-xl border border-dashed border-[#D8D2BE] px-4 py-6 text-center text-xs text-[#8A8577]">
+        <div className="rounded-xl border border-dashed border-[#CBD3E6] px-4 py-6 text-center text-xs text-[#687292]">
           ยังไม่มีข้อมูล engagement — ต้องเชื่อม Facebook Insights API เพิ่ม
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#E4DECC] bg-white p-4">
+      <div className="rounded-2xl border border-[#DFE5F3] bg-white p-4">
         <div className="mb-3 flex items-center gap-1.5">
-          <span className="text-[#D4A657]" aria-hidden>
+          <span className="text-[#C98500]" aria-hidden>
             ★
           </span>
-          <span className="text-sm font-medium text-[#1C2027]">
+          <span className="text-sm font-medium text-[#101936]">
             โพสต์ที่เอนเกจเมนต์สูงสุด
           </span>
         </div>
-        <div className="rounded-xl border border-dashed border-[#D8D2BE] px-4 py-6 text-center text-xs text-[#8A8577]">
+        <div className="rounded-xl border border-dashed border-[#CBD3E6] px-4 py-6 text-center text-xs text-[#687292]">
           ยังไม่มีข้อมูล — ต้องเชื่อม Facebook Insights API เพิ่ม
         </div>
       </div>

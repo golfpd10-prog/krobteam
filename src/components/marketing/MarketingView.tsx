@@ -6,11 +6,12 @@ import MarketingCalendarTab from "@/components/marketing/MarketingCalendarTab";
 import MarketingOverviewTab from "@/components/marketing/MarketingOverviewTab";
 import MarketingStrategyTab from "@/components/marketing/MarketingStrategyTab";
 
-// Palette matches marketing-subdomain-mockup.jsx exactly (same values
-// already used across src/components/billing/* and src/components/studio/*
-// -- see StudioEntityModal.tsx's palette note). No icon library is pulled
-// in (the mockup uses lucide-react, not a dependency of this project --
-// see StudioView.tsx's note); text/glyph substitutes stand in instead.
+// Palette re-pointed 2026-08-07 to the new mockup's blue/cyan/purple
+// theme (see globals.css's --color-owner-* token comment and
+// MarketplaceView.tsx's reskin commit for the role mapping this
+// followed). No icon library is pulled in (the mockup uses lucide-react,
+// not a dependency of this project -- see StudioView.tsx's note);
+// text/glyph substitutes stand in instead.
 
 type MarketingTab = "overview" | "strategy" | "calendar";
 
@@ -24,18 +25,18 @@ export default function MarketingView({ tenantId }: { tenantId: number }) {
   const [tab, setTab] = useState<MarketingTab>("overview");
 
   return (
-    <div className="-mx-7 -my-6 min-h-[calc(100vh-64px)] bg-[#F5F2EA]">
-      <div className="flex items-center justify-between border-b border-[#E4DECC] bg-white px-7 py-4">
+    <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
+      <div className="flex items-center justify-between border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
         <div>
-          <div className="text-[17px] font-semibold text-[#1C2027]">
+          <div className="text-[17px] font-semibold text-[#101936]">
             Marketing
           </div>
-          <div className="text-xs text-[#8A8577]">
+          <div className="text-xs text-[#687292]">
             ภาพรวม กลยุทธ์ และปฏิทินคอนเทนต์
           </div>
         </div>
 
-        <div className="flex rounded-full bg-[#F2F0E8] p-1">
+        <div className="flex rounded-full bg-[#E8EDFA] p-1">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -48,9 +49,9 @@ export default function MarketingView({ tenantId }: { tenantId: number }) {
               // specificity.
               className={[
                 "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-                tab === t.key ? "bg-[#E85D75]" : "",
+                tab === t.key ? "bg-[#146BFF]" : "",
               ].join(" ")}
-              style={{ color: tab === t.key ? "#FFFFFF" : "#8A8577" }}
+              style={{ color: tab === t.key ? "#FFFFFF" : "#687292" }}
             >
               <span aria-hidden>{t.glyph}</span>
               {t.label}
@@ -59,7 +60,7 @@ export default function MarketingView({ tenantId }: { tenantId: number }) {
         </div>
       </div>
 
-      <div className="p-7">
+      <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
         {tab === "overview" && <MarketingOverviewTab tenantId={tenantId} />}
         {tab === "strategy" && <MarketingStrategyTab tenantId={tenantId} />}
         {tab === "calendar" && <MarketingCalendarTab tenantId={tenantId} />}

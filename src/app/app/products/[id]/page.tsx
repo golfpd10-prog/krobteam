@@ -45,7 +45,7 @@ export default async function OwnerProductDetailPage({
   );
 
   return (
-    <div className="px-7 py-6">
+    <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
       <Link
         href="/app/products"
         prefetch={false}
@@ -54,7 +54,7 @@ export default async function OwnerProductDetailPage({
         ← กลับไปหน้าสินค้า
       </Link>
 
-      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
         <div className="mb-4 flex items-center gap-3">
           <span
             className="flex h-12 w-12 items-center justify-center rounded-xl text-2xl"

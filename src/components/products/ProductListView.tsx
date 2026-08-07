@@ -15,7 +15,9 @@ type StatusFilter = ProductStatus | "all";
 const STATUS_CARDS: {
   key: StatusFilter;
   label: string;
+  icon: string;
   valueClassName: string;
+  iconBoxClassName: string;
   count: (stats: {
     total: number;
     onSale: number;
@@ -27,31 +29,41 @@ const STATUS_CARDS: {
   {
     key: "all",
     label: "สินค้าทั้งหมด",
+    icon: "◇",
     valueClassName: "text-owner-ink",
+    iconBoxClassName: "bg-owner-brand-soft text-owner-brand-dark",
     count: (stats) => stats.total,
   },
   {
     key: "good",
     label: "พร้อมขาย",
+    icon: "✓",
     valueClassName: "text-owner-ink",
+    iconBoxClassName: "bg-owner-good-bg text-owner-good",
     count: (stats) => stats.onSale,
   },
   {
     key: "neutral",
     label: "ปิดการขาย",
+    icon: "⏸",
     valueClassName: "text-owner-ink",
+    iconBoxClassName: "bg-owner-plane text-owner-muted",
     count: (stats) => stats.offSale,
   },
   {
     key: "warning",
     label: "ใกล้หมด",
+    icon: "⚠",
     valueClassName: "text-owner-warning",
+    iconBoxClassName: "bg-owner-warning-bg text-owner-warning",
     count: (stats) => stats.low,
   },
   {
     key: "critical",
     label: "หมด",
+    icon: "✕",
     valueClassName: "text-owner-critical",
+    iconBoxClassName: "bg-owner-critical-bg text-owner-critical",
     count: (stats) => stats.out,
   },
 ];
@@ -82,35 +94,45 @@ export default function ProductListView({
 
   return (
     <div>
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {STATUS_CARDS.map((card) => (
           <button
             key={card.key}
             type="button"
             onClick={() => setStatusFilter(card.key)}
             className={[
-              "rounded-[14px] border bg-owner-surface px-4 py-3.5 text-left hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]",
+              "flex items-center gap-3 rounded-[15px] border bg-owner-surface p-4 text-left shadow-[0_10px_30px_rgba(16,25,54,0.04)] hover:shadow-[0_0_0_2px_var(--color-owner-brand-soft)]",
               statusFilter === card.key
                 ? "border-owner-brand"
                 : "border-owner-border",
             ].join(" ")}
           >
-            <div className="mb-1.5 text-[11.5px] text-owner-ink-2">
-              {card.label}
-            </div>
-            <div
+            <span
               className={[
-                "text-[23px] font-bold leading-none",
-                card.valueClassName,
+                "flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] text-[15px]",
+                card.iconBoxClassName,
               ].join(" ")}
             >
-              {card.count(stats)}
-            </div>
+              {card.icon}
+            </span>
+            <span>
+              <span className="block text-[11.5px] text-owner-ink-2">
+                {card.label}
+              </span>
+              <span
+                className={[
+                  "block text-[23px] font-bold leading-none",
+                  card.valueClassName,
+                ].join(" ")}
+              >
+                {card.count(stats)}
+              </span>
+            </span>
           </button>
         ))}
       </div>
 
-      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
         <div className="mb-3 flex items-center justify-between">
           <div>
             <div className="text-[15px] font-bold text-owner-ink">

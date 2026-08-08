@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import ProductForm from "@/components/products/ProductForm";
-import ProductVariantManager from "@/components/products/ProductVariantManager";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import {
   getProduct,
@@ -75,12 +74,7 @@ export default async function OwnerProductDetailPage({
           </div>
         </div>
 
-        <ProductForm mode="edit" product={product} />
-
-        <ProductVariantManager
-          productId={product.id}
-          variants={variants}
-        />
+        <ProductForm mode="edit" product={product} variants={variants} />
       </div>
     </div>
   );

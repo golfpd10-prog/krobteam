@@ -85,6 +85,11 @@ export type Product = {
   images: string[];
   fdaRegistrationNumber: string | null;
   videoUrl: string | null;
+  // Round 6 form rebuild, section 2 (ข้อมูลการขาย) -- the "no variants"
+  // case's own promo price/barcode (variant rows have their own, see
+  // ProductVariant below).
+  promoPrice: number | null;
+  barcode: string | null;
 };
 
 // No categories table exists (category was always free text) -- Owner's
@@ -119,6 +124,16 @@ export const MAX_PRODUCT_IMAGES = 5;
 // -- e.g. optionLabel "ไซส์", optionValue "M". Each variant has its own
 // SKU/price/stock, independent of the parent Product row (which stays the
 // base price+stock for a product with no variants at all).
+//
+// Round 6: the rebuilt form generates one row per *combination* across up
+// to 3 variant axes (e.g. สี x ไซต์) rather than one axis at a time --
+// deliberately NOT restructuring this table to a multi-column axis shape
+// (would ripple into Commerce's product-listing sync, which already reads
+// CommerceProductVariantSummary against this exact row shape). Instead
+// optionLabel holds the joined axis names ("สี, ไซต์") and optionValue
+// holds the joined combination ("แดง, S") -- still one flat row per
+// combination, just carrying more than one axis worth of text in each
+// field. See buildVariantCombinations below.
 export type ProductVariant = {
   id: number;
   tenantId: number;
@@ -127,7 +142,9 @@ export type ProductVariant = {
   optionValue: string;
   sku: string;
   price: number;
+  promoPrice: number | null;
   stock: number;
+  barcode: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -137,8 +154,60 @@ export type ProductVariantInput = {
   optionValue: string;
   sku: string;
   price: number;
+  promoPrice: number | null;
   stock: number;
+  barcode: string | null;
 };
+
+// One variant axis as entered in the form (ชื่อตัวเลือกสินค้า + ค่าตัวเลือก
+// list) -- up to 3 axes, up to Owner's own "+เพิ่มตัวเลือก" for values.
+export type VariantAxis = {
+  name: string;
+  values: string[];
+};
+
+export const MAX_VARIANT_AXES = 3;
+
+// Cartesian product across all axes' values -- e.g. สี=[แดง] x
+// ไซต์=[S,M,L,XL] produces 4 combinations: "แดง, S" / "แดง, M" / ...
+// Empty axes (no values yet) are skipped so a half-filled axis doesn't
+// collapse the whole product to zero rows while the Owner is still typing.
+export function buildVariantCombinations(
+  axes: VariantAxis[],
+): { label: string; optionLabel: string; optionValue: string }[] {
+  const usableAxes = axes.filter(
+    (axis) => axis.name.trim() && axis.values.some((v) => v.trim()),
+  );
+
+  if (usableAxes.length === 0) {
+    return [];
+  }
+
+  let combinations: string[][] = [[]];
+
+  for (const axis of usableAxes) {
+    const values = axis.values.map((v) => v.trim()).filter(Boolean);
+    const next: string[][] = [];
+
+    for (const combo of combinations) {
+      for (const value of values) {
+        next.push([...combo, value]);
+      }
+    }
+
+    combinations = next;
+  }
+
+  const optionLabel = usableAxes.map((axis) => axis.name.trim()).join(", ");
+
+  return combinations.map((combo) => ({
+    label: usableAxes
+      .map((axis, i) => `${axis.name.trim()}${combo[i]}`)
+      .join(" "),
+    optionLabel,
+    optionValue: combo.join(", "),
+  }));
+}
 
 const MAX_VARIANT_OPTION_LENGTH = 100;
 const MAX_VARIANT_SKU_LENGTH = 50;
@@ -185,7 +254,32 @@ export function parseProductVariantInput(
     return "จำนวนสต็อกไม่ถูกต้อง";
   }
 
-  return { optionLabel, optionValue, sku, price, stock };
+  const promoPrice =
+    body.promoPrice === null || body.promoPrice === undefined
+      ? null
+      : typeof body.promoPrice === "number"
+        ? body.promoPrice
+        : Number(body.promoPrice);
+
+  if (
+    promoPrice !== null &&
+    (!Number.isFinite(promoPrice) ||
+      promoPrice < 0 ||
+      promoPrice > MAX_VARIANT_PRICE)
+  ) {
+    return "ราคาโปรโมชั่นไม่ถูกต้อง";
+  }
+
+  const barcode =
+    typeof body.barcode === "string" && body.barcode.trim().length > 0
+      ? body.barcode.trim()
+      : null;
+
+  if (barcode && barcode.length > MAX_VARIANT_SKU_LENGTH) {
+    return "Barcode ยาวเกินไป";
+  }
+
+  return { optionLabel, optionValue, sku, price, promoPrice, stock, barcode };
 }
 
 // No POS/sales-channel integration exists -- there is no real "units sold"

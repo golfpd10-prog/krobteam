@@ -40,6 +40,7 @@ type ProductRow = {
   name: string;
   category: string;
   price: string;
+  promo_price: string | null;
   stock: number;
   status: ProductStatus;
   lifecycle_status: ProductLifecycleStatus;
@@ -50,6 +51,7 @@ type ProductRow = {
   images: string[];
   fda_registration_number: string | null;
   video_url: string | null;
+  barcode: string | null;
 };
 
 function mapRow(row: ProductRow): Product {
@@ -60,6 +62,7 @@ function mapRow(row: ProductRow): Product {
     name: row.name,
     category: row.category,
     price: Number(row.price),
+    promoPrice: row.promo_price === null ? null : Number(row.promo_price),
     stock: row.stock,
     status: row.status,
     lifecycleStatus: row.lifecycle_status,
@@ -70,13 +73,14 @@ function mapRow(row: ProductRow): Product {
     images: row.images,
     fdaRegistrationNumber: row.fda_registration_number,
     videoUrl: row.video_url,
+    barcode: row.barcode,
   };
 }
 
 const PRODUCT_COLUMNS = `
-  id, tenant_id, sku, name, category, price, stock, status,
+  id, tenant_id, sku, name, category, price, promo_price, stock, status,
   lifecycle_status, emoji, description, created_at, updated_at,
-  images, fda_registration_number, video_url
+  images, fda_registration_number, video_url, barcode
 `;
 
 export async function listProducts(
@@ -124,6 +128,7 @@ export type ProductInput = {
   name: string;
   category: string;
   price: number;
+  promoPrice: number | null;
   stock: number;
   status: ProductStatus;
   emoji: string;
@@ -131,6 +136,7 @@ export type ProductInput = {
   images: string[];
   fdaRegistrationNumber: string | null;
   videoUrl: string | null;
+  barcode: string | null;
 };
 
 export type CreateProductResult =
@@ -145,10 +151,11 @@ export async function createProduct(
     const result = await db.query<ProductRow>(
       `
         INSERT INTO products (
-          tenant_id, sku, name, category, price, stock, status,
-          emoji, description, images, fda_registration_number, video_url
+          tenant_id, sku, name, category, price, promo_price, stock,
+          status, emoji, description, images, fda_registration_number,
+          video_url, barcode
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         RETURNING ${PRODUCT_COLUMNS};
       `,
       [
@@ -157,6 +164,7 @@ export async function createProduct(
         input.name,
         input.category,
         input.price,
+        input.promoPrice,
         input.stock,
         input.status,
         input.emoji,
@@ -164,6 +172,7 @@ export async function createProduct(
         input.images,
         input.fdaRegistrationNumber,
         input.videoUrl,
+        input.barcode,
       ],
     );
 
@@ -199,13 +208,15 @@ export async function updateProduct(
           name = $4,
           category = $5,
           price = $6,
-          stock = $7,
-          status = $8,
-          emoji = $9,
-          description = $10,
-          images = $11,
-          fda_registration_number = $12,
-          video_url = $13,
+          promo_price = $7,
+          stock = $8,
+          status = $9,
+          emoji = $10,
+          description = $11,
+          images = $12,
+          fda_registration_number = $13,
+          video_url = $14,
+          barcode = $15,
           updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2
         RETURNING ${PRODUCT_COLUMNS};
@@ -217,6 +228,7 @@ export async function updateProduct(
         input.name,
         input.category,
         input.price,
+        input.promoPrice,
         input.stock,
         input.status,
         input.emoji,
@@ -224,6 +236,7 @@ export async function updateProduct(
         input.images,
         input.fdaRegistrationNumber,
         input.videoUrl,
+        input.barcode,
       ],
     );
 
@@ -370,6 +383,20 @@ export function parseProductInput(
     return "ราคาไม่ถูกต้อง";
   }
 
+  const promoPrice =
+    body.promoPrice === null || body.promoPrice === undefined
+      ? null
+      : typeof body.promoPrice === "number"
+        ? body.promoPrice
+        : Number(body.promoPrice);
+
+  if (
+    promoPrice !== null &&
+    (!Number.isFinite(promoPrice) || promoPrice < 0 || promoPrice > MAX_PRICE)
+  ) {
+    return "ราคาโปรโมชั่นไม่ถูกต้อง";
+  }
+
   const stock =
     typeof body.stock === "number" ? body.stock : Number(body.stock);
 
@@ -386,11 +413,21 @@ export function parseProductInput(
     return "สถานะไม่ถูกต้อง";
   }
 
+  const barcode =
+    typeof body.barcode === "string" && body.barcode.trim().length > 0
+      ? body.barcode.trim()
+      : null;
+
+  if (barcode && barcode.length > MAX_SKU_LENGTH) {
+    return "Barcode ยาวเกินไป";
+  }
+
   return {
     sku,
     name,
     category,
     price,
+    promoPrice,
     stock,
     status: body.status,
     emoji,
@@ -398,6 +435,7 @@ export function parseProductInput(
     images,
     fdaRegistrationNumber,
     videoUrl,
+    barcode,
   };
 }
 
@@ -429,7 +467,9 @@ type ProductVariantRow = {
   option_value: string;
   sku: string;
   price: string;
+  promo_price: string | null;
   stock: number;
+  barcode: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -443,7 +483,9 @@ function mapVariantRow(row: ProductVariantRow): ProductVariant {
     optionValue: row.option_value,
     sku: row.sku,
     price: Number(row.price),
+    promoPrice: row.promo_price === null ? null : Number(row.promo_price),
     stock: row.stock,
+    barcode: row.barcode,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -451,7 +493,7 @@ function mapVariantRow(row: ProductVariantRow): ProductVariant {
 
 const PRODUCT_VARIANT_COLUMNS = `
   id, tenant_id, product_id, option_label, option_value, sku, price,
-  stock, created_at, updated_at
+  promo_price, stock, barcode, created_at, updated_at
 `;
 
 export async function listProductVariants(
@@ -491,9 +533,9 @@ export async function createProductVariant(
       `
         INSERT INTO product_variants (
           tenant_id, product_id, option_label, option_value, sku,
-          price, stock
+          price, promo_price, stock, barcode
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING ${PRODUCT_VARIANT_COLUMNS};
       `,
       [
@@ -503,7 +545,9 @@ export async function createProductVariant(
         input.optionValue,
         input.sku,
         input.price,
+        input.promoPrice,
         input.stock,
+        input.barcode,
       ],
     );
 
@@ -540,7 +584,9 @@ export async function updateProductVariant(
           option_value = $5,
           sku = $6,
           price = $7,
-          stock = $8,
+          promo_price = $8,
+          stock = $9,
+          barcode = $10,
           updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2 AND product_id = $3
         RETURNING ${PRODUCT_VARIANT_COLUMNS};
@@ -553,7 +599,9 @@ export async function updateProductVariant(
         input.optionValue,
         input.sku,
         input.price,
+        input.promoPrice,
         input.stock,
+        input.barcode,
       ],
     );
 

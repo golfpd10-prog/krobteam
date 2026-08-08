@@ -49,6 +49,24 @@ async function getTenantPlanForDashboard(tenantId: number): Promise<string> {
   return result.rows[0]?.plan ?? "starter";
 }
 
+// Same table /api/app/studio/credits already reads (tenant_credits.balance)
+// -- one more one-line query alongside getTenantPlanForDashboard rather
+// than a shared export, same precedent as that function's own comment.
+async function getTenantCreditBalance(tenantId: number): Promise<number> {
+  const result = await db.query<{ balance: number }>(
+    `SELECT balance FROM tenant_credits WHERE tenant_id = $1;`,
+    [tenantId],
+  );
+
+  return result.rows[0]?.balance ?? 0;
+}
+
+const PLAN_LABEL: Record<string, string> = {
+  starter: "Starter",
+  growth: "Growth",
+  business: "Business",
+};
+
 export default async function OwnerDashboardPage() {
   const user = await requireOwnerUser();
 
@@ -59,6 +77,7 @@ export default async function OwnerDashboardPage() {
   const [
     tenantName,
     plan,
+    creditBalance,
     monthlyReport,
     activity,
     products,
@@ -66,6 +85,7 @@ export default async function OwnerDashboardPage() {
   ] = await Promise.all([
     getTenantName(user.tenantId),
     getTenantPlanForDashboard(user.tenantId),
+    getTenantCreditBalance(user.tenantId),
     getOwnerMonthlyReport(user.tenantId),
     getOwnerActivity(user.tenantId),
     listProducts(user.tenantId),
@@ -112,6 +132,57 @@ export default async function OwnerDashboardPage() {
           {formatGreetingDate()}
         </p>
       </div>
+
+      {/* Credit/package summary -- same gradient hero-card pattern as
+          Billing's own "เครดิตของคุณ" card (src/components/billing/
+          BillingView.tsx), reused verbatim rather than inventing new
+          copy/styling, plus the current plan tier since this card covers
+          both credit balance and package per the Owner's ask. Links to
+          Billing for the full breakdown/upgrade flow. */}
+      <Link
+        href="/app/billing"
+        className="relative mb-5 flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[18px] px-6 py-6 lg:mb-8"
+        style={{
+          background:
+            "radial-gradient(circle at 85% 15%, #6557e8 0%, transparent 34%), linear-gradient(120deg, #071c67 0%, #075bdc 58%, #3f3bcf 100%)",
+        }}
+      >
+        <div>
+          <div
+            className="mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em]"
+            style={{ color: "#b9d9d2" }}
+          >
+            เครดิตของคุณ
+          </div>
+          <div
+            className="text-[32px] leading-none text-white"
+            style={{ fontFamily: "monospace", fontWeight: 700 }}
+          >
+            {creditBalance.toLocaleString("th-TH")}{" "}
+            <span
+              className="text-[14px] font-normal"
+              style={{ color: "#d9e7e4" }}
+            >
+              เครดิต
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span
+            className="rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold text-white"
+            style={{ background: "rgba(255,255,255,0.14)" }}
+          >
+            แพ็กเกจปัจจุบัน: {PLAN_LABEL[plan] ?? plan}
+          </span>
+          <span
+            className="inline-flex items-center gap-1 rounded-[10px] bg-white px-4 py-2.5 text-[13px] font-semibold"
+            style={{ color: "#173a9f" }}
+          >
+            เติมเครดิต / ดูแพ็กเกจ <span aria-hidden>→</span>
+          </span>
+        </div>
+      </Link>
 
       {/* 0. แผนกในทีมของคุณ (การ์ดระดับแผนก -- ไม่มีชื่อบุคคล/persona ในหน้านี้
           เลย, มะลิ/ขนมหวาน/แต้ม ฯลฯ โผล่เฉพาะตอนเข้าไปแชทจริงในแต่ละแผนก)

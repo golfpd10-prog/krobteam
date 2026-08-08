@@ -6,6 +6,9 @@ import CompanyInfoForm from "@/components/company/CompanyInfoForm";
 import KnowledgeBaseManager, {
   type KnowledgeDocumentSummary,
 } from "@/components/knowledge-base/KnowledgeBaseManager";
+import ConnectionsManager, {
+  type SocialAccountSummary,
+} from "@/components/publishing/ConnectionsManager";
 import type { CompanyInfo } from "@/lib/owner-tenant";
 
 // Round 6 (Owner confirmed): the KB tab is now a full embedded
@@ -18,22 +21,27 @@ type KnowledgeBaseDetail = {
   documents: KnowledgeDocumentSummary[];
 };
 
-type CompanyTab = "profile" | "knowledge";
+type CompanyTab = "profile" | "knowledge" | "connections";
 
 export default function CompanyTabs({
   companyInfo,
   knowledgeBase,
+  socialAccounts,
   initialTab = "profile",
 }: {
   companyInfo: CompanyInfo;
   knowledgeBase: KnowledgeBaseDetail | null;
+  socialAccounts: SocialAccountSummary[];
   initialTab?: CompanyTab;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const tabParam = searchParams.get("tab");
   const tab: CompanyTab =
-    searchParams.get("tab") === "knowledge" ? "knowledge" : initialTab;
+    tabParam === "knowledge" || tabParam === "connections"
+      ? tabParam
+      : initialTab;
 
   function setTab(next: CompanyTab) {
     const params = new URLSearchParams(searchParams.toString());
@@ -50,11 +58,11 @@ export default function CompanyTabs({
 
   return (
     <div>
-      {/* color is inline on both buttons -- globals.css's unlayered
+      {/* color is inline on every button -- globals.css's unlayered
           `button { color: inherit }` beats any Tailwind text-* class on a
           <button>, same convention as the rest of the app (see
           StudioEntityModal.tsx's palette note). */}
-      <div className="mb-5 inline-flex rounded-full bg-owner-plane p-1">
+      <div className="mb-5 inline-flex flex-wrap rounded-full bg-owner-plane p-1">
         <button
           type="button"
           onClick={() => setTab("profile")}
@@ -78,10 +86,27 @@ export default function CompanyTabs({
         >
           ▤ คลังความรู้
         </button>
+
+        {/* Duplicated UI/data with /app/publishing on purpose -- standing
+            rule, kept dual until the Owner says the Facebook App Review
+            period is over. */}
+        <button
+          type="button"
+          onClick={() => setTab("connections")}
+          className={[
+            "rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
+            tab === "connections" ? "bg-owner-brand" : "",
+          ].join(" ")}
+          style={{ color: tab === "connections" ? "#ffffff" : "#687292" }}
+        >
+          ◫ การเชื่อมต่อ
+        </button>
       </div>
 
       {tab === "profile" ? (
         <CompanyInfoForm initial={companyInfo} />
+      ) : tab === "connections" ? (
+        <ConnectionsManager initialAccounts={socialAccounts} />
       ) : knowledgeBase ? (
         <KnowledgeBaseManager
           knowledgeBaseId={knowledgeBase.id}

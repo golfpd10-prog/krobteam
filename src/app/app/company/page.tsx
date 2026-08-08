@@ -4,6 +4,7 @@ import CompanyTabs from "@/components/company/CompanyTabs";
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
+import { getPageEngagementStats } from "@/lib/publishing-engagement";
 import { getCompanyInfo } from "@/lib/owner-tenant";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,15 @@ type DocumentRow = {
   created_at: string;
   updated_at: string;
   chunk_count: number;
+};
+
+type SocialAccountRow = {
+  id: string;
+  page_id: string;
+  page_name: string;
+  connected_at: string;
+  expires_at: string | null;
+  status: "active" | "expiring_soon" | "inactive";
 };
 
 export default async function OwnerCompanyPage({
@@ -37,7 +47,13 @@ export default async function OwnerCompanyPage({
   // src/app/app/knowledge-bases/page.tsx used to run on its own route --
   // that route is now just a redirect here (see Round 6: KB tab is a full
   // embedded manager, not a summary + link-out anymore).
-  const [companyInfo, kbResult] = await Promise.all([
+  //
+  // Same social_accounts + engagement-stats query as
+  // src/app/app/publishing/page.tsx -- deliberately duplicated, not
+  // shared, per the standing rule that the Facebook connection UI stays
+  // dual (Publishing + Company) until the Owner says the App Review
+  // period is over.
+  const [companyInfo, kbResult, accountsResult] = await Promise.all([
     getCompanyInfo(user.tenantId),
     db.query<{
       id: string;
@@ -49,7 +65,32 @@ export default async function OwnerCompanyPage({
        ORDER BY created_at ASC LIMIT 1;`,
       [user.tenantId],
     ),
+    db.query<SocialAccountRow>(
+      `
+        SELECT id, page_id, page_name, connected_at, expires_at, status
+        FROM social_accounts
+        WHERE tenant_id = $1 AND platform = 'facebook'
+        ORDER BY connected_at DESC;
+      `,
+      [user.tenantId],
+    ),
   ]);
+
+  const socialAccounts = await Promise.all(
+    accountsResult.rows.map(async (row) => {
+      const stats = await getPageEngagementStats(Number(row.id));
+
+      return {
+        id: Number(row.id),
+        pageId: row.page_id,
+        pageName: row.page_name,
+        connectedAt: row.connected_at,
+        expiresAt: row.expires_at,
+        status: row.status,
+        followerCount: stats?.followersCount ?? stats?.fanCount ?? null,
+      };
+    }),
+  );
 
   if (!companyInfo) {
     return (
@@ -96,7 +137,14 @@ export default async function OwnerCompanyPage({
 
         <CompanyTabs
           companyInfo={companyInfo}
-          initialTab={tab === "knowledge" ? "knowledge" : "profile"}
+          initialTab={
+            tab === "knowledge"
+              ? "knowledge"
+              : tab === "connections"
+                ? "connections"
+                : "profile"
+          }
+          socialAccounts={socialAccounts}
           knowledgeBase={
             knowledgeBase
               ? {

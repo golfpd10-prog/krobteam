@@ -21,6 +21,51 @@ export function isProductStatus(
   );
 }
 
+// Independent of ProductStatus above (that's stock-health -- good/neutral/
+// warning/critical -- relied on by the Dashboard and ProductStatusBadge).
+// This is the Products list's own lifecycle axis (Round 6, Owner
+// confirmed): a product can be e.g. "published" with "critical" (out of
+// stock) stock-health at the same time -- two different questions.
+export type ProductLifecycleStatus =
+  | "published"
+  | "reviewing"
+  | "needs_attention"
+  | "closed"
+  | "draft"
+  | "deleted";
+
+export const PRODUCT_LIFECYCLE_STATUS_VALUES: ProductLifecycleStatus[] = [
+  "published",
+  "reviewing",
+  "needs_attention",
+  "closed",
+  "draft",
+  "deleted",
+];
+
+export const PRODUCT_LIFECYCLE_STATUS_LABEL: Record<
+  ProductLifecycleStatus,
+  string
+> = {
+  published: "วางขาย",
+  reviewing: "ตรวจสอบ",
+  needs_attention: "ต้องสนใจ",
+  closed: "ปิด",
+  draft: "ร่าง",
+  deleted: "ลบ",
+};
+
+export function isProductLifecycleStatus(
+  value: unknown,
+): value is ProductLifecycleStatus {
+  return (
+    typeof value === "string" &&
+    PRODUCT_LIFECYCLE_STATUS_VALUES.includes(
+      value as ProductLifecycleStatus,
+    )
+  );
+}
+
 export type Product = {
   id: number;
   tenantId: number;
@@ -30,6 +75,7 @@ export type Product = {
   price: number;
   stock: number;
   status: ProductStatus;
+  lifecycleStatus: ProductLifecycleStatus;
   emoji: string;
   description: string | null;
   createdAt: string;

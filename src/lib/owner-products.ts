@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import {
   isProductStatus,
   type Product,
+  type ProductLifecycleStatus,
   type ProductStatus,
   type ProductVariant,
   type ProductVariantInput,
@@ -13,10 +14,14 @@ import {
 // file's comment for why).
 export {
   PRODUCT_STATUS_VALUES,
+  PRODUCT_LIFECYCLE_STATUS_VALUES,
+  PRODUCT_LIFECYCLE_STATUS_LABEL,
   isProductStatus,
+  isProductLifecycleStatus,
   parseProductVariantInput,
   productThumbColor,
   type Product,
+  type ProductLifecycleStatus,
   type ProductStatus,
   type ProductVariant,
   type ProductVariantInput,
@@ -31,6 +36,7 @@ type ProductRow = {
   price: string;
   stock: number;
   status: ProductStatus;
+  lifecycle_status: ProductLifecycleStatus;
   emoji: string;
   description: string | null;
   created_at: string;
@@ -47,6 +53,7 @@ function mapRow(row: ProductRow): Product {
     price: Number(row.price),
     stock: row.stock,
     status: row.status,
+    lifecycleStatus: row.lifecycle_status,
     emoji: row.emoji,
     description: row.description,
     createdAt: row.created_at,
@@ -55,8 +62,8 @@ function mapRow(row: ProductRow): Product {
 }
 
 const PRODUCT_COLUMNS = `
-  id, tenant_id, sku, name, category, price, stock, status, emoji,
-  description, created_at, updated_at
+  id, tenant_id, sku, name, category, price, stock, status,
+  lifecycle_status, emoji, description, created_at, updated_at
 `;
 
 export async function listProducts(
@@ -213,6 +220,29 @@ export async function updateProduct(
 
     throw error;
   }
+}
+
+// Separate from updateProduct/ProductInput on purpose -- changing which
+// lifecycle tab a product sits under (Round 6 Products status tabs) is a
+// one-field action from the list page, not a full form re-submission.
+export async function updateProductLifecycleStatus(
+  tenantId: number,
+  productId: number,
+  lifecycleStatus: ProductLifecycleStatus,
+): Promise<Product | null> {
+  const result = await db.query<ProductRow>(
+    `
+      UPDATE products
+      SET lifecycle_status = $3, updated_at = NOW()
+      WHERE id = $1 AND tenant_id = $2
+      RETURNING ${PRODUCT_COLUMNS};
+    `,
+    [productId, tenantId, lifecycleStatus],
+  );
+
+  const row = result.rows[0];
+
+  return row ? mapRow(row) : null;
 }
 
 const MAX_SKU_LENGTH = 50;

@@ -6,11 +6,23 @@ import { useState } from "react";
 import ProductStatusBadge from "@/components/products/ProductStatusBadge";
 import {
   productThumbColor,
+  PRODUCT_LIFECYCLE_STATUS_LABEL,
+  PRODUCT_LIFECYCLE_STATUS_VALUES,
   type Product,
+  type ProductLifecycleStatus,
   type ProductStatus,
 } from "@/lib/product-types";
 
 type StatusFilter = ProductStatus | "all";
+type LifecycleFilter = ProductLifecycleStatus | "all";
+
+const LIFECYCLE_TABS: { key: LifecycleFilter; label: string }[] = [
+  { key: "all", label: "ทั้งหมด" },
+  ...PRODUCT_LIFECYCLE_STATUS_VALUES.map((status) => ({
+    key: status,
+    label: PRODUCT_LIFECYCLE_STATUS_LABEL[status],
+  })),
+];
 
 const STATUS_CARDS: {
   key: StatusFilter;
@@ -85,15 +97,71 @@ export default function ProductListView({
     out: number;
   };
 }) {
+  const [allProducts, setAllProducts] = useState(products);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [lifecycleFilter, setLifecycleFilter] =
+    useState<LifecycleFilter>("all");
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
 
-  const filteredProducts = products.filter(
+  const filteredProducts = allProducts.filter(
     (product) =>
-      statusFilter === "all" || product.status === statusFilter,
+      (statusFilter === "all" || product.status === statusFilter) &&
+      (lifecycleFilter === "all" ||
+        product.lifecycleStatus === lifecycleFilter),
   );
+
+  async function handleLifecycleChange(
+    productId: number,
+    lifecycleStatus: ProductLifecycleStatus,
+  ) {
+    setUpdatingId(productId);
+
+    try {
+      const response = await fetch(
+        `/api/app/products/${productId}/lifecycle-status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lifecycleStatus }),
+        },
+      );
+
+      if (!response.ok) {
+        return;
+      }
+
+      setAllProducts((prev) =>
+        prev.map((product) =>
+          product.id === productId
+            ? { ...product, lifecycleStatus }
+            : product,
+        ),
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
 
   return (
     <div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {LIFECYCLE_TABS.map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            onClick={() => setLifecycleFilter(option.key)}
+            className={[
+              "rounded-full border px-3.5 py-1.5 text-[12.5px] font-semibold",
+              lifecycleFilter === option.key
+                ? "border-owner-brand bg-owner-brand text-white"
+                : "border-owner-border text-owner-ink-2",
+            ].join(" ")}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {STATUS_CARDS.map((card) => (
           <button
@@ -165,7 +233,7 @@ export default function ProductListView({
           </Link>
         </div>
 
-        {products.length === 0 ? (
+        {allProducts.length === 0 ? (
           <p className="py-8 text-center text-sm text-owner-muted">
             ยังไม่มีสินค้า — เริ่มเพิ่มสินค้าแรกของร้านได้เลยค่ะ
           </p>
@@ -183,7 +251,8 @@ export default function ProductListView({
                   <th className="py-2 font-semibold">SKU</th>
                   <th className="py-2 font-semibold">หมวดหมู่</th>
                   <th className="py-2 font-semibold">ราคา</th>
-                  <th className="py-2 font-semibold">สถานะ</th>
+                  <th className="py-2 font-semibold">สต็อก</th>
+                  <th className="py-2 font-semibold">สถานะสินค้า</th>
                 </tr>
               </thead>
               <tbody>
@@ -226,6 +295,25 @@ export default function ProductListView({
                     </td>
                     <td className="py-2.5">
                       <ProductStatusBadge status={product.status} />
+                    </td>
+                    <td className="py-2.5">
+                      <select
+                        value={product.lifecycleStatus}
+                        disabled={updatingId === product.id}
+                        onChange={(event) =>
+                          void handleLifecycleChange(
+                            product.id,
+                            event.target.value as ProductLifecycleStatus,
+                          )
+                        }
+                        className="rounded-full border border-owner-border bg-white px-2.5 py-1 text-xs text-owner-ink disabled:opacity-50"
+                      >
+                        {PRODUCT_LIFECYCLE_STATUS_VALUES.map((value) => (
+                          <option key={value} value={value}>
+                            {PRODUCT_LIFECYCLE_STATUS_LABEL[value]}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                   </tr>
                 ))}

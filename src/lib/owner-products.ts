@@ -1,8 +1,10 @@
 import { db } from "@/lib/db";
 import {
+  isPackageWeightUnit,
   isProductCategory,
   isProductStatus,
   MAX_PRODUCT_IMAGES,
+  type PackageWeightUnit,
   type Product,
   type ProductLifecycleStatus,
   type ProductStatus,
@@ -19,12 +21,15 @@ export {
   PRODUCT_LIFECYCLE_STATUS_VALUES,
   PRODUCT_LIFECYCLE_STATUS_LABEL,
   PRODUCT_CATEGORY_VALUES,
+  PACKAGE_WEIGHT_UNIT_LABEL,
   MAX_PRODUCT_IMAGES,
   isProductStatus,
   isProductLifecycleStatus,
   isProductCategory,
+  isPackageWeightUnit,
   parseProductVariantInput,
   productThumbColor,
+  type PackageWeightUnit,
   type Product,
   type ProductCategory,
   type ProductLifecycleStatus,
@@ -52,6 +57,9 @@ type ProductRow = {
   fda_registration_number: string | null;
   video_url: string | null;
   barcode: string | null;
+  package_weight: string | null;
+  package_weight_unit: PackageWeightUnit;
+  cod_enabled: boolean;
 };
 
 function mapRow(row: ProductRow): Product {
@@ -74,13 +82,18 @@ function mapRow(row: ProductRow): Product {
     fdaRegistrationNumber: row.fda_registration_number,
     videoUrl: row.video_url,
     barcode: row.barcode,
+    packageWeight:
+      row.package_weight === null ? null : Number(row.package_weight),
+    packageWeightUnit: row.package_weight_unit,
+    codEnabled: row.cod_enabled,
   };
 }
 
 const PRODUCT_COLUMNS = `
   id, tenant_id, sku, name, category, price, promo_price, stock, status,
   lifecycle_status, emoji, description, created_at, updated_at,
-  images, fda_registration_number, video_url, barcode
+  images, fda_registration_number, video_url, barcode, package_weight,
+  package_weight_unit, cod_enabled
 `;
 
 export async function listProducts(
@@ -137,6 +150,9 @@ export type ProductInput = {
   fdaRegistrationNumber: string | null;
   videoUrl: string | null;
   barcode: string | null;
+  packageWeight: number | null;
+  packageWeightUnit: PackageWeightUnit;
+  codEnabled: boolean;
 };
 
 export type CreateProductResult =
@@ -153,9 +169,13 @@ export async function createProduct(
         INSERT INTO products (
           tenant_id, sku, name, category, price, promo_price, stock,
           status, emoji, description, images, fda_registration_number,
-          video_url, barcode
+          video_url, barcode, package_weight, package_weight_unit,
+          cod_enabled
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+          $15, $16, $17
+        )
         RETURNING ${PRODUCT_COLUMNS};
       `,
       [
@@ -173,6 +193,9 @@ export async function createProduct(
         input.fdaRegistrationNumber,
         input.videoUrl,
         input.barcode,
+        input.packageWeight,
+        input.packageWeightUnit,
+        input.codEnabled,
       ],
     );
 
@@ -217,6 +240,9 @@ export async function updateProduct(
           fda_registration_number = $13,
           video_url = $14,
           barcode = $15,
+          package_weight = $16,
+          package_weight_unit = $17,
+          cod_enabled = $18,
           updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2
         RETURNING ${PRODUCT_COLUMNS};
@@ -237,6 +263,9 @@ export async function updateProduct(
         input.fdaRegistrationNumber,
         input.videoUrl,
         input.barcode,
+        input.packageWeight,
+        input.packageWeightUnit,
+        input.codEnabled,
       ],
     );
 
@@ -291,6 +320,7 @@ const MAX_DESCRIPTION_LENGTH = 2000;
 const MAX_PRICE = 100_000_000;
 const MAX_STOCK = 1_000_000_000;
 const MAX_FDA_NUMBER_LENGTH = 100;
+const MAX_PACKAGE_WEIGHT = 1_000_000;
 
 function parseImagesInput(value: unknown): string[] | string {
   if (value === undefined) {
@@ -422,6 +452,28 @@ export function parseProductInput(
     return "Barcode ยาวเกินไป";
   }
 
+  const packageWeight =
+    body.packageWeight === null || body.packageWeight === undefined
+      ? null
+      : typeof body.packageWeight === "number"
+        ? body.packageWeight
+        : Number(body.packageWeight);
+
+  if (
+    packageWeight !== null &&
+    (!Number.isFinite(packageWeight) ||
+      packageWeight < 0 ||
+      packageWeight > MAX_PACKAGE_WEIGHT)
+  ) {
+    return "น้ำหนักพัสดุไม่ถูกต้อง";
+  }
+
+  const packageWeightUnit = isPackageWeightUnit(body.packageWeightUnit)
+    ? body.packageWeightUnit
+    : "gram";
+
+  const codEnabled = body.codEnabled === true;
+
   return {
     sku,
     name,
@@ -436,6 +488,9 @@ export function parseProductInput(
     fdaRegistrationNumber,
     videoUrl,
     barcode,
+    packageWeight,
+    packageWeightUnit,
+    codEnabled,
   };
 }
 

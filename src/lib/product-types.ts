@@ -90,7 +90,24 @@ export type Product = {
   // ProductVariant below).
   promoPrice: number | null;
   barcode: string | null;
+  // Round 6 form rebuild, section 3 (การจัดส่ง).
+  packageWeight: number | null;
+  packageWeightUnit: PackageWeightUnit;
+  codEnabled: boolean;
 };
+
+export type PackageWeightUnit = "gram" | "kilogram";
+
+export const PACKAGE_WEIGHT_UNIT_LABEL: Record<PackageWeightUnit, string> = {
+  gram: "กรัม",
+  kilogram: "กิโลกรัม",
+};
+
+export function isPackageWeightUnit(
+  value: unknown,
+): value is PackageWeightUnit {
+  return value === "gram" || value === "kilogram";
+}
 
 // No categories table exists (category was always free text) -- Owner's
 // spec asks for a dropdown, so this fixed list is the enum, enforced at

@@ -11,13 +11,17 @@ import {
   buildVariantCombinations,
   MAX_PRODUCT_IMAGES,
   MAX_VARIANT_AXES,
+  PACKAGE_WEIGHT_UNIT_LABEL,
   PRODUCT_CATEGORY_VALUES,
   PRODUCT_STATUS_VALUES,
+  type PackageWeightUnit,
   type Product,
   type ProductStatus,
   type ProductVariant,
   type VariantAxis,
 } from "@/lib/product-types";
+
+const PACKAGE_WEIGHT_UNIT_VALUES: PackageWeightUnit[] = ["gram", "kilogram"];
 
 type ProductFormProps =
   | { mode: "create"; product?: undefined; variants?: undefined }
@@ -116,6 +120,16 @@ export default function ProductForm(props: ProductFormProps) {
     existing ? String(existing.stock) : "",
   );
   const [barcode, setBarcode] = useState(existing?.barcode ?? "");
+  const [packageWeight, setPackageWeight] = useState(
+    existing?.packageWeight !== null && existing?.packageWeight !== undefined
+      ? String(existing.packageWeight)
+      : "",
+  );
+  const [packageWeightUnit, setPackageWeightUnit] =
+    useState<PackageWeightUnit>(existing?.packageWeightUnit ?? "gram");
+  const [codEnabled, setCodEnabled] = useState(
+    existing?.codEnabled ?? false,
+  );
   const [status, setStatus] = useState<ProductStatus>(
     existing?.status ?? "good",
   );
@@ -407,6 +421,9 @@ export default function ProductForm(props: ProductFormProps) {
       fdaRegistrationNumber: fdaRegistrationNumber.trim() || null,
       videoUrl: videoUrl.trim() || null,
       barcode: hasVariants ? null : barcode.trim() || null,
+      packageWeight: packageWeight.trim() ? Number(packageWeight) : null,
+      packageWeightUnit,
+      codEnabled,
     };
 
     try {
@@ -1039,6 +1056,67 @@ export default function ProductForm(props: ProductFormProps) {
           ) : null}
         </div>
       )}
+
+      <div className="mb-2 mt-8 border-t border-owner-grid pt-5 text-[13px] font-bold text-owner-ink">
+        การจัดส่ง
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="packageWeight" className={labelClass}>
+            น้ำหนักพัสดุ
+          </label>
+          <div className="mt-1.5 flex gap-2">
+            <input
+              id="packageWeight"
+              type="number"
+              min="0"
+              step="0.001"
+              value={packageWeight}
+              onChange={(event) => setPackageWeight(event.target.value)}
+              disabled={isSubmitting}
+              className="min-h-10 w-full rounded-[10px] border border-owner-border bg-white px-3.5 text-sm text-owner-ink outline-none focus:border-owner-brand focus:ring-4 focus:ring-owner-brand-soft disabled:bg-owner-plane"
+            />
+            <select
+              value={packageWeightUnit}
+              onChange={(event) =>
+                setPackageWeightUnit(event.target.value as PackageWeightUnit)
+              }
+              disabled={isSubmitting}
+              className="min-h-10 shrink-0 rounded-[10px] border border-owner-border bg-white px-3 text-sm text-owner-ink outline-none focus:border-owner-brand focus:ring-4 focus:ring-owner-brand-soft disabled:bg-owner-plane"
+            >
+              {PACKAGE_WEIGHT_UNIT_VALUES.map((unit) => (
+                <option key={unit} value={unit}>
+                  {PACKAGE_WEIGHT_UNIT_LABEL[unit]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className={labelClass}>การเก็บเงินปลายทาง (COD)</label>
+          <div className="mt-1.5 flex items-center gap-2.5 rounded-[10px] border border-owner-border bg-white px-3.5 py-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={codEnabled}
+              onClick={() => setCodEnabled((prev) => !prev)}
+              disabled={isSubmitting}
+              className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
+              style={{ background: codEnabled ? "#146BFF" : "#DFE5F3" }}
+            >
+              <span
+                className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all"
+                style={{ left: codEnabled ? 22 : 2 }}
+              />
+            </button>
+            <span className="text-[13px] text-owner-ink">
+              {codEnabled ? "เปิดใช้งาน" : "ปิดใช้งาน"}
+            </span>
+          </div>
+        </div>
+      </div>
 
       {error ? (
         <p className="mt-4 text-[12.5px] font-semibold text-owner-critical">

@@ -243,7 +243,21 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         หรืออัปโหลดไฟล์ใหม่
       </p>
 
+      {/* Native <input type="file"> has no "placeholder" -- an empty one
+          shows the browser's own localized default text ("ไม่ได้เลือกไฟล์ใด"
+          in Thai Chrome), which reads as inert status text rather than a
+          clickable control. Hiding the native input and driving it via a
+          styled <label> (standard pattern for a custom file-picker look)
+          shows "เลือกไฟล์" instead, and the chosen filename once picked. */}
+      <label
+        htmlFor="studio-post-file-upload"
+        className="mb-4 inline-flex w-fit cursor-pointer items-center gap-2 rounded-[10px] border border-[#DFE5F3] px-3 py-2 text-[12.5px] font-semibold text-[#146BFF] hover:bg-[#F3F6FF]"
+      >
+        {uploadedFile ? uploadedFile.name : "เลือกไฟล์"}
+      </label>
+
       <input
+        id="studio-post-file-upload"
         type="file"
         accept="image/*,video/*"
         onChange={(event) => {
@@ -253,7 +267,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             setSelectedAssetId(null);
           }
         }}
-        className="mb-4 text-[12.5px] text-[#687292]"
+        className="hidden"
       />
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
@@ -314,7 +328,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         >
           {isSuggestingCaption
             ? "กำลังคิด..."
-            : "AI ช่วยคิดแคปชั่น (ฟรี)"}
+            : "AI ช่วยคิดแคปชั่น"}
         </button>
       </div>
 

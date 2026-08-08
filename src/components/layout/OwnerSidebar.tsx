@@ -22,7 +22,7 @@ const navigationItems = [
   { label: "Publishing", href: "/app/publishing", icon: "◫" },
   { label: "Marketing", href: "/app/marketing", icon: "✦" },
   { label: "Studio", href: "/app/studio", icon: "✣" },
-  { label: "เติมเครดิต/แพ็คเกจ", href: "/app/billing", icon: "◉" },
+  { label: "เติมเครดิต/แพ็กเกจ", href: "/app/billing", icon: "◉" },
 ];
 
 export default function OwnerSidebar({

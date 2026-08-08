@@ -215,7 +215,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: "Validation error",
-        message: `ไม่รู้จัก ${requestType === "credit" ? "bundle เครดิต" : "แพ็คเกจ"} นี้`,
+        message: `ไม่รู้จัก ${requestType === "credit" ? "bundle เครดิต" : "แพ็กเกจ"} นี้`,
       },
       { status: 400 },
     );
@@ -225,7 +225,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: "Validation error",
-        message: `ยอดที่ส่งมา (${amountBaht.toLocaleString("th-TH")} บาท) ไม่ตรงกับราคาจริงของ${requestType === "credit" ? "bundle" : "แพ็คเกจ"}นี้ (${expectedPrice.toLocaleString("th-TH")} บาท)`,
+        message: `ยอดที่ส่งมา (${amountBaht.toLocaleString("th-TH")} บาท) ไม่ตรงกับราคาจริงของ${requestType === "credit" ? "bundle" : "แพ็กเกจ"}นี้ (${expectedPrice.toLocaleString("th-TH")} บาท)`,
       },
       { status: 400 },
     );
@@ -406,7 +406,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: "สลิปซ้ำ",
-        message: "สลิปนี้เคยถูกใช้เติมเครดิต/แพ็คเกจไปแล้ว ไม่สามารถใช้ซ้ำได้",
+        message: "สลิปนี้เคยถูกใช้เติมเครดิต/แพ็กเกจไปแล้ว ไม่สามารถใช้ซ้ำได้",
       },
       { status: 409 },
     );
@@ -428,7 +428,7 @@ export async function POST(request: NextRequest) {
         {
           error: "สลิปซ้ำ",
           message:
-            "สลิปนี้เคยถูกใช้เติมเครดิต/แพ็คเกจไปแล้ว ไม่สามารถใช้ซ้ำได้",
+            "สลิปนี้เคยถูกใช้เติมเครดิต/แพ็กเกจไปแล้ว ไม่สามารถใช้ซ้ำได้",
         },
         { status: 409 },
       );

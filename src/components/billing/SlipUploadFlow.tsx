@@ -71,7 +71,7 @@ export default function SlipUploadFlow({
         setSuccessMessage(
           requestType === "credit"
             ? `เติมเครดิต ${body.creditsAdded?.toLocaleString("th-TH")} เข้าบัญชีแล้ว (คงเหลือ ${body.balance?.toLocaleString("th-TH")})`
-            : `อัพเกรดเป็นแพ็คเกจ ${body.plan} สำเร็จแล้ว`,
+            : `อัพเกรดเป็นแพ็กเกจ ${body.plan} สำเร็จแล้ว`,
         );
         setStep("success");
         onSuccess();

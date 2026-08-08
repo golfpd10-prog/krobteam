@@ -227,7 +227,8 @@
       "Bash(find / -xdev -not -path \"*/node_modules/*\" -not -path \"/proc/*\" -iname \"*round5*\")",
       "Bash(find / -xdev -not -path \"*/node_modules/*\" -not -path \"/proc/*\" -iname \"*krobmarketplace*\")",
       "Bash(awk 'NR>1{print $2}')",
-      "Bash(xargs -I{} sh -c 'echo \"== {} ==\"; cat {}')"
+      "Bash(xargs -I{} sh -c 'echo \"== {} ==\"; cat {}')",
+      "Bash(xargs sed -i 's/แพ็คเกจ/แพ็กเกจ/g')"
     ]
   }
 }

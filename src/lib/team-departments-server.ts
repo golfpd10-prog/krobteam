@@ -44,7 +44,7 @@ export async function getTeamDepartmentStatuses(
       lockedReason:
         unlocked || department.gatedDepartment === null
           ? null
-          : `ต้องมีแพ็คเกจ ${requiredPlanLabel(department.gatedDepartment)} ขึ้นไป (${DEPARTMENT_LABEL[department.gatedDepartment]})`,
+          : `ต้องมีแพ็กเกจ ${requiredPlanLabel(department.gatedDepartment)} ขึ้นไป (${DEPARTMENT_LABEL[department.gatedDepartment]})`,
     };
   });
 }

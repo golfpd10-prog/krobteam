@@ -49,11 +49,11 @@ export default function UpgradeRequiredModal() {
         </div>
 
         <h2 className="mb-1.5 text-[15px] font-bold text-owner-ink">
-          อัพเกรดแพ็คเกจเพื่อเข้าใช้งาน
+          อัพเกรดแพ็กเกจเพื่อเข้าใช้งาน
         </h2>
 
         <p className="mb-5 text-[13px] text-owner-ink-2">
-          แพ็คเกจปัจจุบันยังไม่ครอบคลุมทีม {departmentLabel} — อัพเกรดแพ็คเกจ
+          แพ็กเกจปัจจุบันยังไม่ครอบคลุมทีม {departmentLabel} — อัพเกรดแพ็กเกจ
           เพื่อปลดล็อกการใช้งานได้เลย
         </p>
 
@@ -70,7 +70,7 @@ export default function UpgradeRequiredModal() {
             href="/app/billing?tab=packages"
             className="rounded-lg bg-owner-brand px-4 py-2 text-[13px] font-semibold text-white"
           >
-            ดูแพ็คเกจ
+            ดูแพ็กเกจ
           </Link>
         </div>
       </div>

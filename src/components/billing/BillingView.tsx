@@ -155,7 +155,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
       <div className="flex flex-wrap items-center justify-between gap-y-2 border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
         <div>
           <div className="text-[17px] font-semibold text-[#101936]">
-            เติมเครดิต / แพ็คเกจ
+            เติมเครดิต / แพ็กเกจ
           </div>
           <div className="text-xs text-[#687292]">
             ตอนนี้คุณมี{" "}
@@ -165,7 +165,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
             >
               {balance === null ? "…" : balance.toLocaleString("th-TH")}
             </span>{" "}
-            เครดิต บนแพ็คเกจ{" "}
+            เครดิต บนแพ็กเกจ{" "}
             <span className="font-semibold text-[#101936]">
               {planLabel}
             </span>
@@ -197,7 +197,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
             ].join(" ")}
             style={{ color: mode === "packages" ? "#FFFFFF" : "#687292" }}
           >
-            ▦ แพ็คเกจ
+            ▦ แพ็กเกจ
           </button>
         </div>
       </div>
@@ -322,7 +322,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
         ) : (
           <div className="max-w-4xl">
             <div className="mb-4 text-xs text-[#687292]">
-              แพ็คเกจปลดล็อกทีมงาน AI ตามแผนก — ยกเลิก/เปลี่ยนแพ็คเกจได้ทุกเดือน
+              แพ็กเกจปลดล็อกทีมงาน AI ตามแผนก — ยกเลิก/เปลี่ยนแพ็กเกจได้ทุกเดือน
             </div>
 
             <div className="mb-5 grid grid-cols-3 gap-3">
@@ -394,7 +394,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                         color: isCurrent ? "#687292" : "#F3F6FF",
                       }}
                     >
-                      {isCurrent ? "แพ็คเกจปัจจุบัน" : "อัพเกรด →"}
+                      {isCurrent ? "แพ็กเกจปัจจุบัน" : "อัพเกรด →"}
                     </button>
                   </div>
                 );
@@ -407,7 +407,7 @@ export default function BillingView({ tenantId }: { tenantId: number }) {
                 requestType="package"
                 creditsOrPackageId={selectedPackage.id}
                 amountBaht={selectedPackage.price}
-                label={`แพ็คเกจ ${selectedPackage.name}`}
+                label={`แพ็กเกจ ${selectedPackage.name}`}
                 onClose={() => setSelectedPackage(null)}
                 onSuccess={() => void refreshBalanceAndPlan()}
               />

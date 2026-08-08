@@ -185,7 +185,7 @@ export default async function proxy(request: NextRequest) {
           return NextResponse.json(
             {
               error: "Forbidden",
-              message: "แพ็คเกจปัจจุบันไม่ครอบคลุมแผนกนี้",
+              message: "แพ็กเกจปัจจุบันไม่ครอบคลุมแผนกนี้",
               requiredDepartment,
             },
             { status: 403 },
@@ -194,7 +194,7 @@ export default async function proxy(request: NextRequest) {
 
         // Redirects to a page every plan can reach (never the blocked page
         // itself) with a query flag UpgradeRequiredModal (mounted in
-        // src/app/app/layout.tsx) picks up to show the "อัพเกรดแพ็คเกจ"
+        // src/app/app/layout.tsx) picks up to show the "อัพเกรดแพ็กเกจ"
         // popup -- closing it just clears the flag, leaving the Owner on
         // this already-accessible page, matching "ปิดป๊อปอัพแล้วเด้งกลับไป
         // หน้าที่มีสิทธิ์ใช้งานอยู่".

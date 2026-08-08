@@ -24,11 +24,13 @@ const TABS: { key: StudioTab; label: string }[] = [
   { key: "post", label: "โพสต์" },
 ];
 
-// Per Owner's mockup: the character/product cabinet only makes sense
-// alongside generation (แชท) and reviewing what's already been made
-// (คลังผลงาน) -- โพสต์ and ตัดต่ออัตโนมัติ don't reference characters/
-// products at all, so it'd just be dead chrome there.
-const TABS_WITH_SIDEBAR = new Set<StudioTab>(["chat", "library"]);
+// Round 6 (Owner confirmed): removed from the generation screen (แชท) --
+// the wizard's own Steps 1-2 already have their own character/product
+// picker (independent fetch, same API, see StudioCreateWizard.tsx's own
+// note), so the docked panel there was a pure visual duplicate, not a
+// second source of truth. Kept on คลังผลงาน, where it's the only way to
+// browse/add/delete characters and products outside of a generation run.
+const TABS_WITH_SIDEBAR = new Set<StudioTab>(["library"]);
 
 export default function StudioView({ tenantId }: { tenantId: number }) {
   const [activeTab, setActiveTab] = useState<StudioTab>("chat");

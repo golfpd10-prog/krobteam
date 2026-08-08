@@ -93,7 +93,7 @@ export default function MarketingStrategyTab({
   }, [tenantId, reloadKey]);
 
   return (
-    <div className="max-w-3xl space-y-3">
+    <div className="space-y-3">
       {loadError ? (
         <div className="rounded-2xl border border-[#DFE5F3] bg-white px-4 py-6 text-center text-xs text-[#687292]">
           <p>โหลดแคมเปญไม่สำเร็จ ลองใหม่อีกครั้ง</p>

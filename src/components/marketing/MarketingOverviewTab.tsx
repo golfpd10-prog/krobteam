@@ -73,7 +73,7 @@ export default function MarketingOverviewTab({
 
   if (loading) {
     return (
-      <div className="max-w-3xl space-y-4">
+      <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Skeleton className="h-[120px] w-full rounded-2xl" />
           <Skeleton className="h-[120px] w-full rounded-2xl" />
@@ -99,7 +99,7 @@ export default function MarketingOverviewTab({
   }
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-2xl border border-[#DFE5F3] bg-white p-4">
           <div className="mb-3 text-sm font-medium text-[#101936]">

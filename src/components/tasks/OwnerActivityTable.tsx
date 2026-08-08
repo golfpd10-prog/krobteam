@@ -1,9 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
-import { summarizeOwnerActivity, type OwnerActivityRow } from "@/lib/activity-types";
+import {
+  summarizeOwnerActivity,
+  WORKFLOW_STEP_STATUS_DOT_CLASSES,
+  WORKFLOW_STEP_STATUS_LABEL,
+  type OwnerActivityRow,
+} from "@/lib/activity-types";
 import { getOwnerPersona } from "@/lib/owner-personas";
 import {
   UNIFIED_STATUS_BADGE_CLASSES,
@@ -151,6 +156,9 @@ export default function OwnerActivityTable({
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<
     Set<number>
   >(new Set());
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Set<number>>(
+    new Set(),
+  );
   const [isBulkApproving, setIsBulkApproving] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -204,6 +212,20 @@ export default function OwnerActivityTable({
   const approvableRows = filteredRows.filter(
     (row) => row.approvalId !== null,
   );
+
+  function toggleExpanded(taskId: number) {
+    setExpandedTaskIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(taskId)) {
+        next.delete(taskId);
+      } else {
+        next.add(taskId);
+      }
+
+      return next;
+    });
+  }
 
   function toggleSelected(approvalId: number) {
     setSelectedApprovalIds((current) => {
@@ -459,6 +481,7 @@ export default function OwnerActivityTable({
               {BULK_APPROVE_UI_ENABLED ? (
                 <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
               ) : null}
+              <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
               <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
                 ชื่องาน
               </th>
@@ -478,16 +501,20 @@ export default function OwnerActivityTable({
             {filteredRows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={BULK_APPROVE_UI_ENABLED ? 5 : 4}
+                  colSpan={BULK_APPROVE_UI_ENABLED ? 6 : 5}
                   className="px-2.5 py-6 text-[12px] text-owner-muted"
                 >
                   ไม่มีงานในสถานะนี้
                 </td>
               </tr>
             ) : (
-              filteredRows.map((row) => (
+              filteredRows.map((row) => {
+                const hasSteps = row.steps.length > 1;
+                const isExpanded = hasSteps && expandedTaskIds.has(row.taskId);
+
+                return (
+                <Fragment key={row.taskId}>
                 <tr
-                  key={row.taskId}
                   onClick={() =>
                     router.push(`/app/tasks/${row.taskId}`)
                   }
@@ -513,8 +540,33 @@ export default function OwnerActivityTable({
                     ) : null}
                   </td>
                   ) : null}
+                  <td
+                    className="px-2.5 py-3"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {hasSteps ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(row.taskId)}
+                        aria-label={
+                          isExpanded
+                            ? `ย่อรายละเอียดขั้นตอนของ "${row.title}"`
+                            : `ดูรายละเอียดขั้นตอนของ "${row.title}"`
+                        }
+                        aria-expanded={isExpanded}
+                        className="flex h-6 w-6 items-center justify-center rounded-full text-owner-ink-2 hover:bg-owner-plane"
+                      >
+                        {isExpanded ? "▾" : "▸"}
+                      </button>
+                    ) : null}
+                  </td>
                   <td className="px-2.5 py-3 text-owner-ink">
                     {row.title}
+                    {row.totalSteps !== null && row.totalSteps > 1 ? (
+                      <span className="ml-2 text-[11px] font-normal text-owner-muted">
+                        {row.currentStep ?? 0}/{row.totalSteps} ขั้นตอน
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-2.5 py-3 text-owner-ink-2">
                     {getOwnerPersona(row.team).name}
@@ -539,7 +591,50 @@ export default function OwnerActivityTable({
                     {formatDate(row.createdAt)}
                   </td>
                 </tr>
-              ))
+
+                {isExpanded ? (
+                  <tr className="border-b border-owner-grid last:border-b-0">
+                    <td
+                      colSpan={BULK_APPROVE_UI_ENABLED ? 6 : 5}
+                      className="bg-owner-plane px-2.5 py-3"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <ol className="space-y-1.5 pl-2">
+                        {row.steps.map((step) => (
+                          <li
+                            key={step.stepOrder}
+                            className="flex items-center gap-2 text-[12.5px]"
+                          >
+                            <span
+                              className={[
+                                "h-[7px] w-[7px] shrink-0 rounded-full",
+                                WORKFLOW_STEP_STATUS_DOT_CLASSES[
+                                  step.status
+                                ] ?? "bg-owner-muted",
+                              ].join(" ")}
+                            />
+                            <span className="text-owner-muted">
+                              {step.stepOrder}.
+                            </span>
+                            <span className="text-owner-ink">
+                              {step.stepTitle}
+                            </span>
+                            <span className="text-owner-ink-2">
+                              — {step.employeeName}
+                            </span>
+                            <span className="ml-auto shrink-0 text-owner-ink-2">
+                              {WORKFLOW_STEP_STATUS_LABEL[step.status] ??
+                                step.status}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
+                );
+              })
             )}
           </tbody>
         </table>

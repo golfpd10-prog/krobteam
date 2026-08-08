@@ -12,6 +12,20 @@ import type { UnifiedTaskStatusKey } from "@/lib/task-status";
 // richer, single source-of-truth key set -- see task-status.ts.
 export type OwnerActivityStatusKey = UnifiedTaskStatusKey;
 
+export type WorkflowStepSummary = {
+  stepOrder: number;
+  stepTitle: string;
+  employeeName: string;
+  // marketing_workflow_steps.status -- deliberately not narrowed to a
+  // literal union here (unlike OwnerActivityStatusKey): this is raw DB
+  // text ('pending'/'running'/'waiting_approval'/'completed'/'blocked'/
+  // 'failed'/'cancelled'/'revision_requested'), rendered directly by
+  // WORKFLOW_STEP_STATUS_LABEL/CLASSES below rather than folded into the
+  // task-level unified status set, which means something different
+  // (per-task decision state, not per-step execution state).
+  status: string;
+};
+
 export type OwnerActivityRow = {
   taskId: number;
   title: string;
@@ -26,6 +40,37 @@ export type OwnerActivityRow = {
   // /api/approvals/{approvalId}/approve) instead of requiring one click
   // into each Task Detail page per approval.
   approvalId: number | null;
+  // Null whenever the task has no Marketing Workflow at all (e.g. a plain
+  // manual task) -- distinct from "0 steps", which can't happen since
+  // marketing_workflows.total_steps has a CHECK (total_steps > 0).
+  currentStep: number | null;
+  totalSteps: number | null;
+  // Every step of the task's latest workflow, in step_order -- empty
+  // array (not null) when there's no workflow, so callers can always
+  // safely check `steps.length` without a null guard.
+  steps: WorkflowStepSummary[];
+};
+
+export const WORKFLOW_STEP_STATUS_LABEL: Record<string, string> = {
+  pending: "รอคิว",
+  running: "กำลังทำ",
+  waiting_approval: "รอตรวจสอบ",
+  completed: "เสร็จแล้ว",
+  blocked: "ติดขัด",
+  failed: "ล้มเหลว",
+  cancelled: "ยกเลิกแล้ว",
+  revision_requested: "ขอแก้ไข",
+};
+
+export const WORKFLOW_STEP_STATUS_DOT_CLASSES: Record<string, string> = {
+  pending: "bg-owner-muted",
+  running: "bg-owner-brand",
+  waiting_approval: "bg-owner-warning",
+  completed: "bg-owner-good",
+  blocked: "bg-owner-warning",
+  failed: "bg-owner-critical",
+  cancelled: "bg-owner-muted",
+  revision_requested: "bg-owner-warning",
 };
 
 export type OwnerActivityStats = {

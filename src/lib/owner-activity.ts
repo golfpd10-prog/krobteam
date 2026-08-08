@@ -21,6 +21,13 @@ export {
   type OwnerActivityStatusKey,
 } from "@/lib/activity-types";
 
+type WorkflowStepDatabaseRow = {
+  stepOrder: number;
+  stepTitle: string;
+  employeeName: string;
+  status: string;
+};
+
 type ActivityDatabaseRow = {
   id: string;
   title: string;
@@ -31,6 +38,9 @@ type ActivityDatabaseRow = {
   latest_step_status: string | null;
   pending_approval_id: string | null;
   pending_approval_type: string | null;
+  current_step: number | null;
+  total_steps: number | null;
+  steps: WorkflowStepDatabaseRow[] | null;
 };
 
 /**
@@ -54,10 +64,13 @@ export async function getOwnerActivity(
         latest_step.employee_key AS latest_employee_key,
         latest_step.status AS latest_step_status,
         pending_approval.id AS pending_approval_id,
-        pending_approval.approval_type AS pending_approval_type
+        pending_approval.approval_type AS pending_approval_type,
+        latest_workflow.current_step,
+        latest_workflow.total_steps,
+        all_steps.steps
       FROM tasks
       LEFT JOIN LATERAL (
-        SELECT id, status
+        SELECT id, status, current_step, total_steps
         FROM marketing_workflows mw
         WHERE mw.task_id = tasks.id
         ORDER BY mw.created_at DESC
@@ -79,6 +92,24 @@ export async function getOwnerActivity(
         ORDER BY wa.requested_at DESC
         LIMIT 1
       ) pending_approval ON true
+      -- Every step of the task's latest workflow, in order -- powers the
+      -- Activity list's expand/collapse + progress view (see
+      -- OwnerActivityTable.tsx). Distinct from latest_step above, which is
+      -- only the single most-recently-touched non-pending step used for
+      -- the flat status narration.
+      LEFT JOIN LATERAL (
+        SELECT json_agg(
+          json_build_object(
+            'stepOrder', mws2.step_order,
+            'stepTitle', mws2.step_title,
+            'employeeName', mws2.employee_name,
+            'status', mws2.status
+          )
+          ORDER BY mws2.step_order
+        ) AS steps
+        FROM marketing_workflow_steps mws2
+        WHERE mws2.workflow_id = latest_workflow.id
+      ) all_steps ON true
       WHERE tasks.tenant_id = $1
       ORDER BY tasks.created_at DESC;
     `,
@@ -110,6 +141,14 @@ export async function getOwnerActivity(
       approvalId: row.pending_approval_id
         ? Number(row.pending_approval_id)
         : null,
+      currentStep: row.current_step,
+      totalSteps: row.total_steps,
+      steps: (row.steps ?? []).map((step) => ({
+        stepOrder: step.stepOrder,
+        stepTitle: step.stepTitle,
+        employeeName: step.employeeName,
+        status: step.status,
+      })),
     };
   });
 }

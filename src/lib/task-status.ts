@@ -1,9 +1,5 @@
 import type { TaskStatus } from "@/components/tasks/TaskStatusBadge";
-import {
-  GATE_REVIEW_LABELS,
-  isQaGateEmployeeKey,
-  QA_ESCALATION_APPROVAL_TYPE,
-} from "@/lib/qa-pipeline";
+import { GATE_REVIEW_LABELS, isQaGateEmployeeKey } from "@/lib/qa-pipeline";
 
 /**
  * Single source of truth for "what should the Owner read this task's
@@ -79,14 +75,17 @@ export function getUnifiedTaskStatus(
     return { key: "done", label: STATIC_LABELS.done };
   }
 
+  // Round 6 (Owner confirmed, 2026-08-08): a QA-escalation approval is a
+  // real pending workflow_approvals row, same actionable shape as any other
+  // approval -- it used to get its own "ต้องให้คุณตรวจเองค่ะ" label/status,
+  // but the Owner's own framing is that this still just means "needs your
+  // sign-off," same bucket as everything else already in "รออนุมัติ." Folded
+  // in here. Deliberately NOT applied to the workflowStatus === "failed"
+  // branch below (crashed pipeline, no pending approval row at all -- see
+  // that branch's own comment for why conflating the two would be
+  // misleading: the Task Detail page's approve/reject UI only renders when
+  // a real pendingApproval exists).
   if (input.pendingApprovalType !== null) {
-    if (input.pendingApprovalType === QA_ESCALATION_APPROVAL_TYPE) {
-      return {
-        key: "needsOwnerReview",
-        label: STATIC_LABELS.needsOwnerReview,
-      };
-    }
-
     return {
       key: "awaitingApproval",
       label: STATIC_LABELS.awaitingApproval,

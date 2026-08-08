@@ -137,10 +137,15 @@ export function summarizeOwnerActivity(
 export function describeOwnerActivity(
   row: OwnerActivityRow,
 ): { icon: string; text: string } {
+  // Round 6: needsOwnerReview no longer covers QA-escalation approvals
+  // (merged into awaitingApproval below, same reasoning as
+  // task-status.ts's getUnifiedTaskStatus) -- this branch now fires only
+  // for a crashed workflow pipeline, so the copy describes that instead of
+  // the old "team went back and forth" QA-escalation framing.
   if (row.statusKey === "needsOwnerReview") {
     return {
       icon: "⚠️",
-      text: `งาน "${row.title}" ต้องให้คุณตรวจเอง หลังทีมตีกลับกันไปมาหลายรอบ`,
+      text: `งาน "${row.title}" เกิดปัญหาระหว่างดำเนินการ ต้องการให้คุณตรวจสอบ`,
     };
   }
 

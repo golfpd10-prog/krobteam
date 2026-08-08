@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import {
+  isProductCategory,
   isProductStatus,
+  MAX_PRODUCT_IMAGES,
   type Product,
   type ProductLifecycleStatus,
   type ProductStatus,
@@ -16,11 +18,15 @@ export {
   PRODUCT_STATUS_VALUES,
   PRODUCT_LIFECYCLE_STATUS_VALUES,
   PRODUCT_LIFECYCLE_STATUS_LABEL,
+  PRODUCT_CATEGORY_VALUES,
+  MAX_PRODUCT_IMAGES,
   isProductStatus,
   isProductLifecycleStatus,
+  isProductCategory,
   parseProductVariantInput,
   productThumbColor,
   type Product,
+  type ProductCategory,
   type ProductLifecycleStatus,
   type ProductStatus,
   type ProductVariant,
@@ -41,6 +47,9 @@ type ProductRow = {
   description: string | null;
   created_at: string;
   updated_at: string;
+  images: string[];
+  fda_registration_number: string | null;
+  video_url: string | null;
 };
 
 function mapRow(row: ProductRow): Product {
@@ -58,12 +67,16 @@ function mapRow(row: ProductRow): Product {
     description: row.description,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    images: row.images,
+    fdaRegistrationNumber: row.fda_registration_number,
+    videoUrl: row.video_url,
   };
 }
 
 const PRODUCT_COLUMNS = `
   id, tenant_id, sku, name, category, price, stock, status,
-  lifecycle_status, emoji, description, created_at, updated_at
+  lifecycle_status, emoji, description, created_at, updated_at,
+  images, fda_registration_number, video_url
 `;
 
 export async function listProducts(
@@ -115,6 +128,9 @@ export type ProductInput = {
   status: ProductStatus;
   emoji: string;
   description: string | null;
+  images: string[];
+  fdaRegistrationNumber: string | null;
+  videoUrl: string | null;
 };
 
 export type CreateProductResult =
@@ -130,9 +146,9 @@ export async function createProduct(
       `
         INSERT INTO products (
           tenant_id, sku, name, category, price, stock, status,
-          emoji, description
+          emoji, description, images, fda_registration_number, video_url
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         RETURNING ${PRODUCT_COLUMNS};
       `,
       [
@@ -145,6 +161,9 @@ export async function createProduct(
         input.status,
         input.emoji,
         input.description,
+        input.images,
+        input.fdaRegistrationNumber,
+        input.videoUrl,
       ],
     );
 
@@ -184,6 +203,9 @@ export async function updateProduct(
           status = $8,
           emoji = $9,
           description = $10,
+          images = $11,
+          fda_registration_number = $12,
+          video_url = $13,
           updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2
         RETURNING ${PRODUCT_COLUMNS};
@@ -199,6 +221,9 @@ export async function updateProduct(
         input.status,
         input.emoji,
         input.description,
+        input.images,
+        input.fdaRegistrationNumber,
+        input.videoUrl,
       ],
     );
 
@@ -246,12 +271,32 @@ export async function updateProductLifecycleStatus(
 }
 
 const MAX_SKU_LENGTH = 50;
-const MAX_NAME_LENGTH = 200;
-const MAX_CATEGORY_LENGTH = 100;
+// Round 6: was 200, cut to 25 per the Owner's exact rebuild spec.
+const MAX_NAME_LENGTH = 25;
 const MAX_EMOJI_LENGTH = 8;
 const MAX_DESCRIPTION_LENGTH = 2000;
 const MAX_PRICE = 100_000_000;
 const MAX_STOCK = 1_000_000_000;
+const MAX_FDA_NUMBER_LENGTH = 100;
+
+function parseImagesInput(value: unknown): string[] | string {
+  if (value === undefined) {
+    return [];
+  }
+
+  if (
+    !Array.isArray(value) ||
+    !value.every((entry) => typeof entry === "string")
+  ) {
+    return "รูปภาพสินค้าไม่ถูกต้อง";
+  }
+
+  if (value.length > MAX_PRODUCT_IMAGES) {
+    return `เพิ่มรูปภาพได้สูงสุด ${MAX_PRODUCT_IMAGES} รูป`;
+  }
+
+  return value;
+}
 
 export function parseProductInput(
   body: Record<string, unknown>,
@@ -271,17 +316,26 @@ export function parseProductInput(
     body.description.trim().length > 0
       ? body.description.trim()
       : null;
+  const fdaRegistrationNumber =
+    typeof body.fdaRegistrationNumber === "string" &&
+    body.fdaRegistrationNumber.trim().length > 0
+      ? body.fdaRegistrationNumber.trim()
+      : null;
+  const videoUrl =
+    typeof body.videoUrl === "string" && body.videoUrl.trim().length > 0
+      ? body.videoUrl.trim()
+      : null;
 
   if (!sku || sku.length > MAX_SKU_LENGTH) {
     return "กรุณาระบุ SKU (ไม่เกิน 50 ตัวอักษร)";
   }
 
   if (!name || name.length > MAX_NAME_LENGTH) {
-    return "กรุณาระบุชื่อสินค้า (ไม่เกิน 200 ตัวอักษร)";
+    return `กรุณาระบุชื่อสินค้า (ไม่เกิน ${MAX_NAME_LENGTH} ตัวอักษร)`;
   }
 
-  if (!category || category.length > MAX_CATEGORY_LENGTH) {
-    return "กรุณาระบุหมวดหมู่ (ไม่เกิน 100 ตัวอักษร)";
+  if (!isProductCategory(category)) {
+    return "กรุณาเลือกหมวดหมู่สินค้า";
   }
 
   if (emoji.length > MAX_EMOJI_LENGTH) {
@@ -290,6 +344,19 @@ export function parseProductInput(
 
   if (description && description.length > MAX_DESCRIPTION_LENGTH) {
     return "รายละเอียดสินค้ายาวเกินไป (ไม่เกิน 2000 ตัวอักษร)";
+  }
+
+  if (
+    fdaRegistrationNumber &&
+    fdaRegistrationNumber.length > MAX_FDA_NUMBER_LENGTH
+  ) {
+    return "เลขจดแจ้ง อ.ย. ยาวเกินไป";
+  }
+
+  const images = parseImagesInput(body.images);
+
+  if (typeof images === "string") {
+    return images;
   }
 
   const price =
@@ -328,6 +395,9 @@ export function parseProductInput(
     status: body.status,
     emoji,
     description,
+    images,
+    fdaRegistrationNumber,
+    videoUrl,
   };
 }
 

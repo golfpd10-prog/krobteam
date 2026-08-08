@@ -80,7 +80,40 @@ export type Product = {
   description: string | null;
   createdAt: string;
   updatedAt: string;
+  // Round 6 form rebuild, section 1 (ข้อมูลพื้นฐาน) -- all new, none of
+  // this existed before (the old form only had a single emoji field).
+  images: string[];
+  fdaRegistrationNumber: string | null;
+  videoUrl: string | null;
 };
+
+// No categories table exists (category was always free text) -- Owner's
+// spec asks for a dropdown, so this fixed list is the enum, enforced at
+// the API layer (parseProductInput), not a DB CHECK constraint (keeps the
+// column itself flexible if the list needs to grow without a migration).
+export const PRODUCT_CATEGORY_VALUES = [
+  "อาหารและเครื่องดื่ม",
+  "ความงามและสุขภาพ",
+  "แฟชั่นและเครื่องแต่งกาย",
+  "ของใช้ในบ้าน",
+  "แม่และเด็ก",
+  "อิเล็กทรอนิกส์",
+  "งานฝีมือและของตกแต่ง",
+  "อื่นๆ",
+] as const;
+
+export type ProductCategory = (typeof PRODUCT_CATEGORY_VALUES)[number];
+
+export function isProductCategory(
+  value: unknown,
+): value is ProductCategory {
+  return (
+    typeof value === "string" &&
+    (PRODUCT_CATEGORY_VALUES as readonly string[]).includes(value)
+  );
+}
+
+export const MAX_PRODUCT_IMAGES = 5;
 
 // Free-form named options (Owner picked this over a fixed size/color enum)
 // -- e.g. optionLabel "ไซส์", optionValue "M". Each variant has its own

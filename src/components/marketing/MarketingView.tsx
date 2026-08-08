@@ -10,7 +10,7 @@ import { planIncludesDepartment } from "@/lib/plan-access";
 
 // Palette re-pointed 2026-08-07 to the new mockup's blue/cyan/purple
 // theme (see globals.css's --color-owner-* token comment and
-// MarketplaceView.tsx's reskin commit for the role mapping this
+// CommerceView.tsx's reskin commit for the role mapping this
 // followed). No icon library is pulled in (the mockup uses lucide-react,
 // not a dependency of this project -- see StudioView.tsx's note);
 // text/glyph substitutes stand in instead.

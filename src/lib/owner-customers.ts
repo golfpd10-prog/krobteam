@@ -33,8 +33,8 @@ type CustomerRow = {
 
 // Statuses that represent real, collected revenue -- see Customer.totalSpend's
 // comment in customer-types.ts. Kept as its own list (not imported from
-// marketplace-types.ts's OrderStatus) since this file must stay independent
-// of the Marketplace department -- a tenant on a plan without Marketplace
+// commerce-types.ts's OrderStatus) since this file must stay independent
+// of the Commerce department -- a tenant on a plan without Commerce
 // still has this customers page, and orders.status values are plain TEXT,
 // not an enum this file needs to import to filter on.
 const SPEND_QUALIFYING_STATUSES = [

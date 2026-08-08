@@ -4,8 +4,8 @@ import { db } from "@/lib/db";
 import {
   listProductShopListings,
   upsertProductShopListing,
-} from "@/lib/marketplace";
-import { isListingStatus } from "@/lib/marketplace-types";
+} from "@/lib/commerce";
+import { isListingStatus } from "@/lib/commerce-types";
 import {
   assertTenantAccessible,
   TenantScopeError,

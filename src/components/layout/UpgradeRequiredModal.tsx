@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DEPARTMENT_LABEL, type GatedDepartment } from "@/lib/plan-access";
 
 function isGatedDepartment(value: string | null): value is GatedDepartment {
-  return value === "marketing" || value === "marketplace";
+  return value === "marketing" || value === "commerce";
 }
 
 // Mounted once in src/app/app/layout.tsx (shared shell for every /app/*

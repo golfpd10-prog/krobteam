@@ -126,7 +126,7 @@ export default function CustomerList({
   });
 
   // Selection/pagination both reset whenever the visible set changes --
-  // same reasoning as MarketplaceOrdersTab.tsx's selection-clear effect: a
+  // same reasoning as CommerceOrdersTab.tsx's selection-clear effect: a
   // selection or page made under one filter view shouldn't silently carry
   // over to a different, now-hidden set of rows.
   useEffect(() => {

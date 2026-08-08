@@ -17,7 +17,7 @@ import { useState } from "react";
 //   INK (main text) #101936 / MUTED (secondary text) #687292
 //   ACCENT (was ROSE) #146BFF / accent-soft bg = owner-brand-soft token
 //   GOOD (was TEAL, success) #0CA30C / WARNING (was GOLD) #C98500
-//   CRITICAL (errors, was also ROSE in some spots -- see MarketplaceView.tsx's
+//   CRITICAL (errors, was also ROSE in some spots -- see CommerceView.tsx's
 //   reskin commit on why "brand" and "success"/"critical" needed splitting
 //   once brand stopped being teal) #D03B3B
 // The mockup's SIDEBAR (navy gradient) is its own outer app-nav icon rail
@@ -25,7 +25,7 @@ import { useState } from "react";
 // the mockup, same as every other card here.
 //
 // SAFETY NOTE (added 2026-08-05 after a real ink-on-ink invisible-text bug
-// hit Marketplace/Studio/Marketing/Billing simultaneously -- all copied
+// hit Commerce/Studio/Marketing/Billing simultaneously -- all copied
 // from the same commit, a02f9d9): on <button> elements specifically,
 // globals.css's unlayered `button { color: inherit; }` (~line 87) beats
 // ANY Tailwind text-* utility class on a button, regardless of
@@ -39,7 +39,7 @@ import { useState } from "react";
 // elements (div/span/a are unaffected by this rule).
 // Convention for active-tab buttons app-wide: bg-[#146BFF] (ACCENT) + white
 // (#FFFFFF) inline text color when active, #687292 (MUTED) inline text
-// color when inactive -- see MarketplaceView.tsx, StudioView.tsx,
+// color when inactive -- see CommerceView.tsx, StudioView.tsx,
 // MarketingView.tsx, BillingView.tsx for the pattern. This is a tab-only
 // convention; other action buttons (e.g. StudioChatTab.tsx's send button)
 // keep their own bg/text colors, just via the same inline-style technique.

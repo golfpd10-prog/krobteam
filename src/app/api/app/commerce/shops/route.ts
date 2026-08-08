@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   createConnectedShop,
   listConnectedShops,
-} from "@/lib/marketplace";
+} from "@/lib/commerce";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,

@@ -7,17 +7,17 @@
 
 export type TenantPlan = "starter" | "growth" | "business";
 
-export type GatedDepartment = "marketing" | "marketplace";
+export type GatedDepartment = "marketing" | "commerce";
 
 const PLAN_DEPARTMENTS: Record<TenantPlan, GatedDepartment[]> = {
   starter: [],
   growth: ["marketing"],
-  business: ["marketing", "marketplace"],
+  business: ["marketing", "commerce"],
 };
 
 export const DEPARTMENT_LABEL: Record<GatedDepartment, string> = {
   marketing: "Marketing",
-  marketplace: "Marketplace",
+  commerce: "Commerce",
 };
 
 function normalizePlan(plan: string): TenantPlan {
@@ -62,10 +62,10 @@ export function gatedDepartmentForPath(
   }
 
   if (
-    pathname.startsWith("/app/marketplace") ||
-    pathname.startsWith("/api/app/marketplace")
+    pathname.startsWith("/app/commerce") ||
+    pathname.startsWith("/api/app/commerce")
   ) {
-    return "marketplace";
+    return "commerce";
   }
 
   return null;

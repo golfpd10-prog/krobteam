@@ -170,7 +170,7 @@ export default async function proxy(request: NextRequest) {
     }
 
     // Department gating by tenants.plan (Starter=Studio only, Growth=
-    // +Marketing, Business=+Marketplace -- see src/lib/plan-access.ts).
+    // +Marketing, Business=+Commerce -- see src/lib/plan-access.ts).
     // Admin preview mode (tenantId === null) bypasses this the same way it
     // bypasses onboarding above -- nothing to gate against without a real
     // tenant. KrobStudio itself is never gated (gatedDepartmentForPath

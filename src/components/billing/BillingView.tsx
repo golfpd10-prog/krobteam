@@ -64,17 +64,17 @@ const PACKAGES: PackagePlan[] = [
     name: "Business",
     price: 3990,
     priceLabel: "3,990/เดือน",
-    depts: ["studio", "marketing", "marketplace"],
-    desc: "ครบทุกทีม รวม Marketplace เชื่อมออเดอร์/สต็อก + Flow เต็มรูปแบบ",
+    depts: ["studio", "marketing", "commerce"],
+    desc: "ครบทุกทีม รวม Commerce เชื่อมออเดอร์/สต็อก + Flow เต็มรูปแบบ",
   },
 ];
 
 const DEPT_LABEL: Record<string, string> = {
   studio: "Studio",
   marketing: "Marketing",
-  marketplace: "Marketplace",
+  commerce: "Commerce",
 };
-const ALL_DEPTS = ["studio", "marketing", "marketplace"];
+const ALL_DEPTS = ["studio", "marketing", "commerce"];
 
 export default function BillingView({ tenantId }: { tenantId: number }) {
   const searchParams = useSearchParams();

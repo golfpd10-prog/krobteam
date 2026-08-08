@@ -461,7 +461,7 @@ export async function POST(request: NextRequest) {
   }
 
   // 'package' request_type: updates tenants.plan directly -- there is no
-  // enforcement anywhere yet that actually restricts Marketing/Marketplace
+  // enforcement anywhere yet that actually restricts Marketing/Commerce
   // access based on this column (see the migration's own comment), so this
   // is the billing/tracking half only. Wiring real department gating to
   // this value is a separate, larger change than a billing route should

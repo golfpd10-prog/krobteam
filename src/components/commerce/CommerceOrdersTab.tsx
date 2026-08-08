@@ -14,11 +14,11 @@ import {
   type OrderSlaSummary,
   type OrderStatus,
   type ShopPlatform,
-} from "@/lib/marketplace-types";
+} from "@/lib/commerce-types";
 
 // Palette/fetch conventions match MarketingOverviewTab.tsx/StudioLibraryTab.tsx
 // (isCancelled-guarded useEffect fetch, #F3F6FF/#DFE5F3/#687292/#101936/
-// #0CA30C/#C98500/#146BFF arbitrary-value classes) -- see MarketplaceView.tsx's
+// #0CA30C/#C98500/#146BFF arbitrary-value classes) -- see CommerceView.tsx's
 // palette note.
 
 const ORDER_STATUS_STYLE: Record<
@@ -135,9 +135,9 @@ const DOC_TYPE_ABBR: Record<DocType, string> = {
 
 // UI stub -- orders.docs_issued (20260805 migration) exists so this has
 // real state to render against, but nothing writes to it yet (no document
-// generation exists, see MarketplaceShippingTab.tsx's note). Clicking a
+// generation exists, see CommerceShippingTab.tsx's note). Clicking a
 // badge opens the panel; "issue"/"download"/"reprint" inside it are all
-// disabled stubs, same convention as MarketplaceShippingTab.tsx's disabled
+// disabled stubs, same convention as CommerceShippingTab.tsx's disabled
 // buttons -- never claim a capability that isn't built.
 //
 // Reuses LogoBadge (background-color, not text color) rather than a
@@ -227,7 +227,7 @@ function formatDate(iso: string): string {
 }
 
 // Statuses still awaiting a shipping action -- same set getOrderSlaSummary
-// (marketplace.ts) treats as "unshipped" for its due24h/overdue cards. The
+// (commerce.ts) treats as "unshipped" for its due24h/overdue cards. The
 // due-date filter below reuses that exact definition so its buckets agree
 // with the SLA cards above the table instead of inventing a second notion
 // of "due".
@@ -243,7 +243,7 @@ const DUE_BUCKET_LABEL: Record<DueBucket, string> = {
 };
 
 // No due-date/SLA-deadline column exists (see OrderSlaSummary's comment in
-// marketplace-types.ts) -- "due" here is derived the same honest way the
+// commerce-types.ts) -- "due" here is derived the same honest way the
 // SLA cards are: only unshipped orders can be "due" at all. "today" is
 // calendar-day (createdAt falls on today's date), "24h" is a rolling
 // window from now, "overdue" mirrors getOrderSlaSummary's overdue bucket
@@ -276,11 +276,11 @@ function matchesDueBucket(order: Order, bucket: DueBucket): boolean {
 
 // No payment-method/payment-status column exists separately from
 // orders.status -- "unpaid" is already one of the 10 status values (see
-// OrderStatus in marketplace-types.ts). This filter is a shortcut onto
+// OrderStatus in commerce-types.ts). This filter is a shortcut onto
 // that same field, not a second source of truth.
 type PaymentFilter = "all" | "unpaid";
 
-export default function MarketplaceOrdersTab({
+export default function CommerceOrdersTab({
   tenantId,
 }: {
   tenantId: number;
@@ -342,7 +342,7 @@ export default function MarketplaceOrdersTab({
 
     async function loadShops() {
       const response = await fetch(
-        `/api/app/marketplace/shops?tenantId=${tenantId}`,
+        `/api/app/commerce/shops?tenantId=${tenantId}`,
         { cache: "no-store" },
       );
 
@@ -377,10 +377,10 @@ export default function MarketplaceOrdersTab({
 
         const [ordersResponse, slaResponse] = await Promise.all([
           fetch(
-            `/api/app/marketplace/orders?tenantId=${tenantId}${statusParam}${shopParam}`,
+            `/api/app/commerce/orders?tenantId=${tenantId}${statusParam}${shopParam}`,
             { cache: "no-store" },
           ),
-          fetch(`/api/app/marketplace/orders/sla-summary?tenantId=${tenantId}`, {
+          fetch(`/api/app/commerce/orders/sla-summary?tenantId=${tenantId}`, {
             cache: "no-store",
           }),
         ]);
@@ -432,7 +432,7 @@ export default function MarketplaceOrdersTab({
     ),
   ).sort((a, b) => a.localeCompare(b));
 
-  // Backend has no search param (see 375d7c8's marketplace.ts) -- filtering
+  // Backend has no search param (see 375d7c8's commerce.ts) -- filtering
   // by order number/customer name, plus the advanced-filter-panel fields
   // below, is all client-side over the already status/shop-filtered page,
   // same as the mockup's ORDERS.filter().
@@ -474,7 +474,7 @@ export default function MarketplaceOrdersTab({
     setUpdatingOrderId(orderId);
 
     try {
-      const response = await fetch(`/api/app/marketplace/orders/${orderId}`, {
+      const response = await fetch(`/api/app/commerce/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
@@ -500,7 +500,7 @@ export default function MarketplaceOrdersTab({
   // to "shipped" -- reuses the same single-order PATCH endpoint as the
   // per-row status <select>, just looped over the selection. Bulk print
   // label / create pack aren't wired to anything real yet (see
-  // DocumentIcons above and MarketplaceShippingTab.tsx: no document
+  // DocumentIcons above and CommerceShippingTab.tsx: no document
   // generation code exists), so those two stay disabled stubs.
   async function handleBulkMarkShipped() {
     setIsBulkActionRunning(true);
@@ -509,7 +509,7 @@ export default function MarketplaceOrdersTab({
       const results = await Promise.all(
         selectedOrderIds.map(async (orderId) => {
           const response = await fetch(
-            `/api/app/marketplace/orders/${orderId}`,
+            `/api/app/commerce/orders/${orderId}`,
             {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
@@ -890,7 +890,7 @@ export default function MarketplaceOrdersTab({
                               `button { color: inherit }` beats any
                               Tailwind text-* class on a <button>.
                               Disabled/honestly labeled -- same convention
-                              as MarketplaceShippingTab.tsx: no document
+                              as CommerceShippingTab.tsx: no document
                               generation exists yet, so this never claims
                               to do something it can't. */}
                           <button

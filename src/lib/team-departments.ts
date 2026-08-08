@@ -6,15 +6,15 @@ import { type GatedDepartment } from "@/lib/plan-access";
 // ขนมหวาน/แต้ม etc. only ever surface once the Owner is actually inside a
 // department's own page/chat. Brand names dropped the "Krob" prefix
 // (2026-08-07 decision, superseding the earlier full-name convention):
-// Studio/Marketing/Marketplace, not KrobStudio/KrobMarketing/
-// KrobMarketplace.
+// Studio/Marketing/Commerce, not KrobStudio/KrobMarketing/
+// KrobCommerce.
 //
 // Client-safe only -- no `db`/getOwnerEmployeeStatuses import here. The DB
 // round trip lives in team-departments-server.ts instead; this file is
 // imported directly by DepartmentTeamList.tsx ("use client"), and pulling
 // pg (via db.ts) into that bundle breaks the Next.js client build entirely
 // (pg's util/types import has no browser equivalent).
-export type TeamDepartmentId = "studio" | "marketing" | "marketplace";
+export type TeamDepartmentId = "studio" | "marketing" | "commerce";
 
 export type TeamCapability = {
   label: string;
@@ -66,9 +66,10 @@ export type TeamDepartmentDefinition = {
 //     has a follower-count snapshot + publishing_jobs counts -- no Graph
 //     API /insights integration exists, so this stays false rather than
 //     claiming the analytics tab is fully real.
-//   - KrobMarketplace: no page, no route, no backing table at all yet
-//     (confirmed: src/app/app/marketplace doesn't exist on disk). All
-//     three capabilities false.
+//   - KrobCommerce: page/API/UI shell exists (src/app/app/commerce,
+//     src/components/commerce/*), but no real order-automation backend
+//     behind รับ-ส่งออเดอร์/จัดการสต็อก/เชื่อมขนส่ง yet -- all three stay false
+//     rather than claiming automation that isn't there.
 export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
   {
     id: "studio",
@@ -99,15 +100,10 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
     ],
   },
   {
-    id: "marketplace",
-    brandName: "Marketplace",
-    // NOTE: no page exists at this path yet (src/app/app/marketplace is
-    // empty) -- a business-plan tenant would currently 404 clicking an
-    // "unlocked" KrobMarketplace row. Flagged for the Owner; not silently
-    // worked around here (e.g. by disabling the row) since that's a layout/
-    // UX decision, not groundwork.
-    href: "/app/marketplace",
-    gatedDepartment: "marketplace",
+    id: "commerce",
+    brandName: "Commerce",
+    href: "/app/commerce",
+    gatedDepartment: "commerce",
     color: "#C7828E",
     glyph: "📦",
     capabilities: [
@@ -123,7 +119,7 @@ export type TeamDepartmentStatus = TeamDepartmentDefinition & {
   // Real signal only for KrobMarketing (aggregated from
   // getOwnerEmployeeStatuses -- true if ANY of the 8 legacy personas has a
   // running marketing_workflow_steps row for this tenant). KrobStudio has
-  // no job-queue/session signal wired up yet and KrobMarketplace has no
+  // no job-queue/session signal wired up yet and KrobCommerce has no
   // backing system at all -- both always false, never fabricated.
   busy: boolean;
   // Only set when locked. Names the plan tier required (derived from the

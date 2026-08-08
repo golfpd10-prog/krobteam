@@ -4,17 +4,17 @@ import type {
   ConnectedShop,
   DocType,
   ListingStatus,
-  MarketplaceProductSummary,
+  CommerceProductSummary,
   Order,
   OrderItem,
   OrderSlaSummary,
   OrderStatus,
   ProductShopListing,
   ShopPlatform,
-} from "@/lib/marketplace-types";
+} from "@/lib/commerce-types";
 
 // Server-only (imports db.ts/pg) -- never import this from a "use client"
-// component. UI reaches this exclusively through /api/app/marketplace/*
+// component. UI reaches this exclusively through /api/app/commerce/*
 // routes, same convention as owner-products.ts/owner-dashboard.ts.
 
 type ConnectedShopRow = {
@@ -232,10 +232,10 @@ export type CreateOrderInput = {
  * Auto-match-or-create a customer for an incoming order (Owner's task 3
  * intent: "auto-add ลูกค้าจากออเดอร์"). Match key is (tenant_id, channel,
  * external_customer_id) -- see customers_external_lookup_idx
- * (20260804_alter_customers_marketplace_fields.sql). channel is derived
+ * (20260804_alter_customers_commerce_fields.sql). channel is derived
  * from the shop's platform (shopee/lazada/manual), never guessed at --
  * requires customers.channel to allow 'lazada'/'manual', which
- * 20260804_alter_customers_channel_add_marketplace_values.sql adds.
+ * 20260804_alter_customers_channel_add_commerce_values.sql adds.
  * order_count is incremented here on every call (match or create) --
  * this is the only writer of that column (no DB trigger, see its column
  * comment).
@@ -492,7 +492,7 @@ export async function upsertProductShopListing(
 }
 
 // Applies to every existing listing of a product at once -- backs
-// MarketplaceProductsTab's per-row on/off toggle (mockup's `active`
+// CommerceProductsTab's per-row on/off toggle (mockup's `active`
 // state), which the mockup shows as one switch per product row rather
 // than per shop. Only touches listings that already exist (a product with
 // zero listings has nothing to flip); doesn't create new ones.
@@ -513,7 +513,7 @@ export async function setAllProductListingsStatus(
 
 /**
  * Mockup's 4 SLA cards, computed from real order data only -- see
- * OrderSlaSummary's comment in marketplace-types.ts for why "due within
+ * OrderSlaSummary's comment in commerce-types.ts for why "due within
  * 24h" is reinterpreted as "unshipped, created within the last 24h"
  * rather than a true deadline (no due-date column exists anywhere).
  * shipIssue counts status='failed'; "returns" counts status='returned' --
@@ -587,9 +587,9 @@ function aggregateListingStatus(
   return "draft";
 }
 
-export async function listMarketplaceProducts(
+export async function listCommerceProducts(
   tenantId: number,
-): Promise<MarketplaceProductSummary[]> {
+): Promise<CommerceProductSummary[]> {
   const [productsResult, variantsResult, listingsResult] = await Promise.all([
     db.query<{
       id: string;
@@ -639,7 +639,7 @@ export async function listMarketplaceProducts(
 
   const variantsByProduct = new Map<
     number,
-    MarketplaceProductSummary["variants"]
+    CommerceProductSummary["variants"]
   >();
 
   for (const v of variantsResult.rows) {
@@ -660,7 +660,7 @@ export async function listMarketplaceProducts(
 
   const listingsByProduct = new Map<
     number,
-    MarketplaceProductSummary["listings"]
+    CommerceProductSummary["listings"]
   >();
 
   for (const l of listingsResult.rows) {

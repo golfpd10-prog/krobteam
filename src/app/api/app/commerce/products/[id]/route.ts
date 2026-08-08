@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
-import { setAllProductListingsStatus } from "@/lib/marketplace";
+import { setAllProductListingsStatus } from "@/lib/commerce";
 import {
   assertTenantAccessible,
   TenantScopeError,
@@ -40,7 +40,7 @@ type ToggleBody = {
   active?: unknown;
 };
 
-// Backs MarketplaceProductsTab's on/off toggle -- flips every existing
+// Backs CommerceProductsTab's on/off toggle -- flips every existing
 // listing of this product to 'active' or 'disabled' at once (see
 // setAllProductListingsStatus's comment on why this is all-or-nothing
 // rather than per-shop, matching the mockup's single switch per row).

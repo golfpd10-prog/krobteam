@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
-import { getOrder, updateOrderStatus } from "@/lib/marketplace";
-import { isOrderStatus } from "@/lib/marketplace-types";
+import { getOrder, updateOrderStatus } from "@/lib/commerce";
+import { isOrderStatus } from "@/lib/commerce-types";
 import {
   assertTenantAccessible,
   TenantScopeError,

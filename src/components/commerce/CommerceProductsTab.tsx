@@ -6,8 +6,8 @@ import {
   LISTING_STATUS_LABEL,
   SHOP_PLATFORM_LABEL,
   type ListingStatus,
-  type MarketplaceProductSummary,
-} from "@/lib/marketplace-types";
+  type CommerceProductSummary,
+} from "@/lib/commerce-types";
 
 const LISTING_STATUS_STYLE: Record<
   ListingStatus,
@@ -44,12 +44,12 @@ function formatBaht(amount: number): string {
   return `${amount.toLocaleString("th-TH")} บาท`;
 }
 
-export default function MarketplaceProductsTab({
+export default function CommerceProductsTab({
   tenantId,
 }: {
   tenantId: number;
 }) {
-  const [products, setProducts] = useState<MarketplaceProductSummary[]>([]);
+  const [products, setProducts] = useState<CommerceProductSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [updatingProductId, setUpdatingProductId] = useState<number | null>(
     null,
@@ -63,7 +63,7 @@ export default function MarketplaceProductsTab({
 
       try {
         const response = await fetch(
-          `/api/app/marketplace/products?tenantId=${tenantId}`,
+          `/api/app/commerce/products?tenantId=${tenantId}`,
           { cache: "no-store" },
         );
 
@@ -72,7 +72,7 @@ export default function MarketplaceProductsTab({
         }
 
         const body = (await response.json()) as {
-          products: MarketplaceProductSummary[];
+          products: CommerceProductSummary[];
         };
 
         if (!isCancelled) {
@@ -97,7 +97,7 @@ export default function MarketplaceProductsTab({
 
     try {
       const response = await fetch(
-        `/api/app/marketplace/products/${productId}`,
+        `/api/app/commerce/products/${productId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },

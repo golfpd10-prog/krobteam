@@ -14,11 +14,12 @@ const navigationItems = [
   { label: "ข้อมูลบริษัท", href: "/app/company", icon: "▣" },
   { label: "สินค้า", href: "/app/products", icon: "◇" },
   { label: "คลังความรู้", href: "/app/knowledge-bases", icon: "▤" },
-  // "Commerce", not "Marketplace" -- Owner's explicit naming choice to
-  // avoid confusion with "Marketing" in the same list. Same /app/marketplace
-  // route as the Dashboard's KrobMarketplace department card; both entry
-  // points to the same page is intentional, matches the mockup.
-  { label: "Commerce", href: "/app/marketplace", icon: "▦" },
+  // "Commerce" -- Owner's explicit naming choice (2026-08-08, dropped
+  // "Marketplace" repo-wide) to avoid confusion with "Marketing" in the
+  // same list. Same /app/commerce route as the Dashboard's Commerce
+  // department card; both entry points to the same page is intentional,
+  // matches the mockup.
+  { label: "Commerce", href: "/app/commerce", icon: "▦" },
   { label: "Publishing", href: "/app/publishing", icon: "◫" },
   { label: "Marketing", href: "/app/marketing", icon: "✦" },
   { label: "Studio", href: "/app/studio", icon: "✣" },

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getOrderSlaSummary } from "@/lib/marketplace";
+import { getOrderSlaSummary } from "@/lib/commerce";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,

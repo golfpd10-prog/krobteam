@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 
-import MarketplaceOrdersTab from "@/components/marketplace/MarketplaceOrdersTab";
-import MarketplaceProductsTab from "@/components/marketplace/MarketplaceProductsTab";
-import MarketplaceShippingTab from "@/components/marketplace/MarketplaceShippingTab";
+import CommerceOrdersTab from "@/components/commerce/CommerceOrdersTab";
+import CommerceProductsTab from "@/components/commerce/CommerceProductsTab";
+import CommerceShippingTab from "@/components/commerce/CommerceShippingTab";
 
 // Palette re-pointed 2026-08-07 to the new mockup's blue/cyan/purple
 // theme -- same arbitrary-hex-class approach as before (this module isn't
@@ -14,23 +14,23 @@ import MarketplaceShippingTab from "@/components/marketplace/MarketplaceShipping
 // the mockup's lucide-react icons are substituted with text/emoji
 // glyphs, same convention as DepartmentTeamList.tsx.
 
-type MarketplaceTab = "orders" | "products" | "shipping";
+type CommerceTab = "orders" | "products" | "shipping";
 
-const TABS: { key: MarketplaceTab; label: string; glyph: string }[] = [
+const TABS: { key: CommerceTab; label: string; glyph: string }[] = [
   { key: "orders", label: "ออเดอร์", glyph: "🛍️" },
   { key: "products", label: "รายการสินค้า", glyph: "📦" },
   { key: "shipping", label: "ขนส่ง/เอกสาร", glyph: "🚚" },
 ];
 
-export default function MarketplaceView({ tenantId }: { tenantId: number }) {
-  const [tab, setTab] = useState<MarketplaceTab>("orders");
+export default function CommerceView({ tenantId }: { tenantId: number }) {
+  const [tab, setTab] = useState<CommerceTab>("orders");
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#F3F6FF] md:min-h-[calc(100vh-74px)]">
       <div className="flex flex-wrap items-center justify-between gap-y-2 border-b border-[#DFE5F3] bg-white px-4 py-4 md:px-[clamp(20px,4vw,54px)]">
         <div>
           <div className="text-[17px] font-semibold text-[#101936]">
-            Marketplace
+            Commerce
           </div>
           <div className="text-xs text-[#687292]">
             รับ-ส่งออเดอร์จากทุกช่องทางในที่เดียว
@@ -48,7 +48,7 @@ export default function MarketplaceView({ tenantId }: { tenantId: number }) {
               // @layer-utilities class regardless of specificity, so a
               // Tailwind text-color class here silently loses to the
               // inherited text-owner-ink from layout.tsx's wrapper div (see
-              // MarketplaceView's palette note). Inline style always wins.
+              // CommerceView's palette note). Inline style always wins.
               className={[
                 "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
                 tab === t.key ? "bg-[#146BFF]" : "",
@@ -63,9 +63,9 @@ export default function MarketplaceView({ tenantId }: { tenantId: number }) {
       </div>
 
       <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
-        {tab === "orders" && <MarketplaceOrdersTab tenantId={tenantId} />}
-        {tab === "products" && <MarketplaceProductsTab tenantId={tenantId} />}
-        {tab === "shipping" && <MarketplaceShippingTab tenantId={tenantId} />}
+        {tab === "orders" && <CommerceOrdersTab tenantId={tenantId} />}
+        {tab === "products" && <CommerceProductsTab tenantId={tenantId} />}
+        {tab === "shipping" && <CommerceShippingTab tenantId={tenantId} />}
       </div>
     </div>
   );

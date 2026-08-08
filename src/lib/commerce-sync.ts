@@ -10,25 +10,25 @@
 // fetched from the platform: upsert into orders (matching on
 // (shop_id, external_order_id) -- see orders_shop_external_id_unique,
 // 20260804_create_orders.sql) and call the same
-// createOrder()/findOrCreateCustomerForOrder() path in marketplace.ts that
+// createOrder()/findOrCreateCustomerForOrder() path in commerce.ts that
 // manual order entry already uses, so both paths stay behaviorally
 // identical (one auto-match/order_count implementation, not two).
 
-export class MarketplaceSyncNotImplementedError extends Error {
+export class CommerceSyncNotImplementedError extends Error {
   constructor(platform: "shopee" | "lazada") {
     super(
       `${platform} sync not implemented -- waiting for API credentials`,
     );
-    this.name = "MarketplaceSyncNotImplementedError";
+    this.name = "CommerceSyncNotImplementedError";
   }
 }
 
 export async function syncShopeeOrders(shopId: number): Promise<never> {
   void shopId;
-  throw new MarketplaceSyncNotImplementedError("shopee");
+  throw new CommerceSyncNotImplementedError("shopee");
 }
 
 export async function syncLazadaOrders(shopId: number): Promise<never> {
   void shopId;
-  throw new MarketplaceSyncNotImplementedError("lazada");
+  throw new CommerceSyncNotImplementedError("lazada");
 }

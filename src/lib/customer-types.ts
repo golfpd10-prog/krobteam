@@ -33,9 +33,9 @@ export type Customer = {
   phone: string | null;
   note: string | null;
   // Real, maintained column (see 20260804_alter_customers_marketplace_fields.sql
-  // -- incremented in marketplace.ts on every order match/create, not
+  // -- incremented in commerce.ts on every order match/create, not
   // computed here). orderCount === 1 is already this codebase's established
-  // "new customer" signal (marketplace.ts's isNewCustomer) -- deriveCustomerSegment
+  // "new customer" signal (commerce.ts's isNewCustomer) -- deriveCustomerSegment
   // below reuses that exact threshold rather than inventing a second one.
   orderCount: number;
   // Sum of orders.total_amount for statuses that represent real, collected
@@ -51,7 +51,7 @@ export type Customer = {
 
 // No VIP tier exists anywhere in this codebase (no tag/flag column, no
 // spend-based tier logic) -- deliberately not invented here. "new" mirrors
-// marketplace.ts's isNewCustomer (orderCount === 1) exactly, so a customer
+// commerce.ts's isNewCustomer (orderCount === 1) exactly, so a customer
 // reads as "new" the same way in both places rather than two slightly
 // different definitions drifting apart.
 export type CustomerSegment = "none" | "new" | "returning";

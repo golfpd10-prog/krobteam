@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { createOrder, DuplicateOrderError, listOrders } from "@/lib/marketplace";
-import { isOrderStatus } from "@/lib/marketplace-types";
+import { createOrder, DuplicateOrderError, listOrders } from "@/lib/commerce";
+import { isOrderStatus } from "@/lib/commerce-types";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,

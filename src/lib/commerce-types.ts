@@ -1,4 +1,4 @@
-// Client-safe types/constants for KrobMarketplace -- no `db`/pg import
+// Client-safe types/constants for KrobCommerce -- no `db`/pg import
 // here (same reason as team-departments.ts's split: this must be safe to
 // import from Client Components without dragging the Postgres driver into
 // the browser bundle).
@@ -79,7 +79,7 @@ export type OrderItem = {
 
 // Per orders.docs_issued's CHECK constraint
 // (20260805_alter_orders_add_docs_issued.sql). No issuance logic exists
-// yet -- see MarketplaceShippingTab.tsx's note on @react-pdf/renderer/
+// yet -- see CommerceShippingTab.tsx's note on @react-pdf/renderer/
 // bwip-js/qrcode being installed but unused -- so this is always [] until
 // real document generation ships. UI renders against it as a stub.
 export type DocType = "label" | "picking" | "delivery" | "receipt";
@@ -127,7 +127,7 @@ export type Order = {
 // there is no due-date/SLA-deadline column anywhere in the schema, so
 // "due within 24h" is computed as "unshipped and created within the last
 // 24h" (not "will breach a deadline in the next 24h", which nothing here
-// could ever compute honestly). See getOrderSlaSummary in marketplace.ts.
+// could ever compute honestly). See getOrderSlaSummary in commerce.ts.
 export type OrderSlaSummary = {
   due24h: number;
   overdue: number;
@@ -135,14 +135,14 @@ export type OrderSlaSummary = {
   returns: number;
 };
 
-export type MarketplaceProductListingSummary = {
+export type CommerceProductListingSummary = {
   shopId: number;
   shopName: string;
   shopPlatform: ShopPlatform;
   status: ListingStatus;
 };
 
-export type MarketplaceProductVariantSummary = {
+export type CommerceProductVariantSummary = {
   id: number;
   optionLabel: string;
   optionValue: string;
@@ -151,14 +151,14 @@ export type MarketplaceProductVariantSummary = {
   stock: number;
 };
 
-export type MarketplaceProductSummary = {
+export type CommerceProductSummary = {
   id: number;
   name: string;
   sku: string;
   price: number;
   stock: number;
-  variants: MarketplaceProductVariantSummary[];
-  listings: MarketplaceProductListingSummary[];
+  variants: CommerceProductVariantSummary[];
+  listings: CommerceProductListingSummary[];
   // Precedence when a product's real per-shop listings disagree:
   // needs_edit (something's broken, most urgent) > draft (not set up yet)
   // > disabled (intentionally off) > active (all good, least urgent to

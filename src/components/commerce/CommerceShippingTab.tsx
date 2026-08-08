@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { SHOP_PLATFORM_LABEL, type Order } from "@/lib/marketplace-types";
+import { SHOP_PLATFORM_LABEL, type Order } from "@/lib/commerce-types";
 
 // UI-only stub (2026-08-05): shows the real orders that need a shipping
 // label, but "พิมพ์ใบจัดส่ง"/QR/barcode generation itself isn't built --
@@ -13,7 +13,7 @@ import { SHOP_PLATFORM_LABEL, type Order } from "@/lib/marketplace-types";
 // upgrade-required convention -- don't overclaim what's actually built).
 const NEEDS_ACTION_STATUSES: Order["status"][] = ["to_print", "awaiting_pickup"];
 
-export default function MarketplaceShippingTab({
+export default function CommerceShippingTab({
   tenantId,
 }: {
   tenantId: number;
@@ -29,7 +29,7 @@ export default function MarketplaceShippingTab({
 
       try {
         const response = await fetch(
-          `/api/app/marketplace/orders?tenantId=${tenantId}`,
+          `/api/app/commerce/orders?tenantId=${tenantId}`,
           { cache: "no-store" },
         );
 
@@ -99,7 +99,7 @@ export default function MarketplaceShippingTab({
                 {order.courier ?? "ยังไม่ระบุขนส่ง"}
               </div>
 
-              {/* color is inline -- see MarketplaceView.tsx's tab-button
+              {/* color is inline -- see CommerceView.tsx's tab-button
                   comment: globals.css's unlayered `button { color: inherit }`
                   reset beats any Tailwind text-* class on a <button>. */}
               <button

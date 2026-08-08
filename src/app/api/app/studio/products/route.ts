@@ -140,9 +140,10 @@ export async function POST(request: NextRequest) {
       ? body.referenceImageUrl.trim()
       : null;
 
-  // Manual-only from this form -- linking an existing Marketplace product
-  // (source = 'marketplace', source_ref_id = products.id) is not wired up
-  // yet, see studio_products' COMMENT ON TABLE in the migration.
+  // Manual-only from this form -- linking an existing Commerce product
+  // (source = 'marketplace', source_ref_id = products.id -- DB value kept
+  // as-is, not renamed, see commerce-types.ts) is not wired up yet, see
+  // studio_products' COMMENT ON TABLE in the migration.
   const inserted = await db.query<StudioProductRow>(
     `
       INSERT INTO studio_products (

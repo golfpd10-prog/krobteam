@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { listMarketplaceProducts } from "@/lib/marketplace";
+import { listCommerceProducts } from "@/lib/commerce";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
     throw scopeError;
   }
 
-  const products = await listMarketplaceProducts(tenantId);
+  const products = await listCommerceProducts(tenantId);
 
   return NextResponse.json({ products });
 }

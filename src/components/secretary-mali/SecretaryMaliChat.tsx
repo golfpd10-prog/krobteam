@@ -664,8 +664,14 @@ export default function SecretaryMaliChat({
         </h2>
 
         <p className="mt-2 text-sm text-amber-800">
-          กรุณาสร้าง Knowledge Base
-          และเพิ่มเอกสารของบริษัทก่อน
+          กรุณาสร้าง Knowledge Base และเพิ่มเอกสารของบริษัทก่อน{" "}
+          <Link
+            href="/app/knowledge-bases"
+            prefetch={false}
+            className="font-semibold underline"
+          >
+            ไปที่หน้าคลังความรู้
+          </Link>
         </p>
       </section>
     );

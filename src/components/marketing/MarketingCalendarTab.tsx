@@ -25,13 +25,36 @@ type CalendarData = {
   posts: CalendarPost[];
 };
 
+// Facebook is the only platform social_accounts.platform actually allows
+// today (see its CHECK constraint) -- the other 5 are here purely for the
+// Owner-requested legend row, which shows the full channel set regardless
+// of what's connected yet (not data-driven off platformsPresent below).
 const PLATFORM_COLOR: Record<string, string> = {
   facebook: "#4A6FA5",
+  instagram: "#E1306C",
+  line: "#06C755",
+  tiktok: "#000000",
+  shopee: "#F97316",
+  lazada: "#7C3AED",
 };
 
 const PLATFORM_LABEL: Record<string, string> = {
   facebook: "Facebook",
+  instagram: "Instagram",
+  line: "LINE",
+  tiktok: "TikTok",
+  shopee: "Shopee",
+  lazada: "Lazada",
 };
+
+const LEGEND_PLATFORMS = [
+  "facebook",
+  "instagram",
+  "line",
+  "tiktok",
+  "shopee",
+  "lazada",
+];
 
 const STATUS_LABEL: Record<string, string> = {
   pending: "รอผล",
@@ -133,14 +156,6 @@ export default function MarketingCalendarTab({
     return map;
   }, [data]);
 
-  const platformsPresent = useMemo(() => {
-    const set = new Set<string>();
-    for (const account of data?.accounts ?? []) {
-      set.add(account.platform);
-    }
-    return Array.from(set);
-  }, [data]);
-
   const grid = buildMonthGrid(cursor.year, cursor.month);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString(
     "th-TH",
@@ -150,9 +165,9 @@ export default function MarketingCalendarTab({
   const selectedPosts = selectedDay ? postsByDay.get(selectedDay) ?? [] : [];
 
   return (
-    <div className="flex gap-4">
-      <div className="flex-1 rounded-2xl border border-[#DFE5F3] bg-white p-4">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-y-2">
+    <div className="flex flex-wrap gap-4">
+      <div className="w-full max-w-[420px] rounded-2xl border border-[#DFE5F3] bg-white p-3.5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-y-2">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -255,19 +270,17 @@ export default function MarketingCalendarTab({
           })}
         </div>
 
-        {platformsPresent.length > 0 && (
-          <div className="mt-4 flex items-center gap-3 border-t border-[#DFE5F3] pt-3 text-[11px] text-[#687292]">
-            {platformsPresent.map((platform) => (
-              <div key={platform} className="flex items-center gap-1.5">
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ background: PLATFORM_COLOR[platform] ?? "#687292" }}
-                />
-                {PLATFORM_LABEL[platform] ?? platform}
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-[#DFE5F3] pt-3 text-[11px] text-[#687292]">
+          {LEGEND_PLATFORMS.map((platform) => (
+            <div key={platform} className="flex items-center gap-1.5">
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: PLATFORM_COLOR[platform] }}
+              />
+              {PLATFORM_LABEL[platform]}
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="w-[260px] shrink-0 rounded-2xl border border-[#DFE5F3] bg-white p-4">

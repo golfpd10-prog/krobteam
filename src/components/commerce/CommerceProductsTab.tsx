@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
 import {
   LISTING_STATUS_LABEL,
   SHOP_PLATFORM_LABEL,
@@ -51,6 +52,8 @@ export default function CommerceProductsTab({
 }) {
   const [products, setProducts] = useState<CommerceProductSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [updatingProductId, setUpdatingProductId] = useState<number | null>(
     null,
   );
@@ -60,6 +63,7 @@ export default function CommerceProductsTab({
 
     async function load() {
       setIsLoading(true);
+      setLoadError(false);
 
       try {
         const response = await fetch(
@@ -67,7 +71,12 @@ export default function CommerceProductsTab({
           { cache: "no-store" },
         );
 
-        if (!response.ok || isCancelled) {
+        if (isCancelled) {
+          return;
+        }
+
+        if (!response.ok) {
+          setLoadError(true);
           return;
         }
 
@@ -77,6 +86,10 @@ export default function CommerceProductsTab({
 
         if (!isCancelled) {
           setProducts(body.products);
+        }
+      } catch {
+        if (!isCancelled) {
+          setLoadError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -90,7 +103,7 @@ export default function CommerceProductsTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId]);
+  }, [tenantId, reloadKey]);
 
   async function handleToggle(productId: number, active: boolean) {
     setUpdatingProductId(productId);
@@ -135,13 +148,33 @@ export default function CommerceProductsTab({
 
   return (
     <div className="rounded-2xl border border-[#DFE5F3] bg-white">
-      {isLoading && <p className="p-4 text-xs text-[#687292]">กำลังโหลด…</p>}
+      {isLoading && (
+        <div className="space-y-2 p-4">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-14 w-full" />
+          ))}
+        </div>
+      )}
 
-      {!isLoading && products.length === 0 && (
+      {!isLoading && loadError && (
+        <div className="flex flex-col items-center gap-2 p-4 text-center text-xs text-[#687292]">
+          <p>โหลดสินค้าไม่สำเร็จ ลองใหม่อีกครั้ง</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="rounded-lg border border-[#DFE5F3] px-3 py-1.5 font-semibold text-[#146BFF]"
+          >
+            ลองอีกครั้ง
+          </button>
+        </div>
+      )}
+
+      {!isLoading && !loadError && products.length === 0 && (
         <p className="p-4 text-xs text-[#687292]">ยังไม่มีสินค้า</p>
       )}
 
       {!isLoading &&
+        !loadError &&
         products.map((product) => {
           const hasListings = product.listings.length > 0;
           const isActive = product.aggregateStatus === "active";

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
 import ManagerPicker, { type Manager } from "./ManagerPicker";
 
 type TaskDraftPanelProps = {
@@ -186,9 +187,7 @@ export default function TaskDraftPanel({
 
         <div className="mt-1">
           {isLoadingManagers ? (
-            <p className="text-xs text-slate-500">
-              กำลังโหลดรายชื่อผู้จัดการ...
-            </p>
+            <Skeleton className="h-10 w-full rounded-lg" />
           ) : (
             <ManagerPicker
               tenantId={tenantId}

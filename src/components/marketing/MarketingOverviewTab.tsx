@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
+
 type AccountStats = {
   id: number;
   pageName: string;
@@ -32,11 +34,14 @@ export default function MarketingOverviewTab({
 }) {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isCancelled = false;
 
     async function load() {
+      setLoading(true);
+
       try {
         const response = await fetch(
           `/api/app/marketing/overview?tenantId=${tenantId}`,
@@ -64,15 +69,32 @@ export default function MarketingOverviewTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId]);
+  }, [tenantId, reloadKey]);
 
   if (loading) {
-    return <div className="text-xs text-[#687292]">กำลังโหลด…</div>;
+    return (
+      <div className="max-w-3xl space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Skeleton className="h-[120px] w-full rounded-2xl" />
+          <Skeleton className="h-[120px] w-full rounded-2xl" />
+        </div>
+        <Skeleton className="h-[100px] w-full rounded-2xl" />
+      </div>
+    );
   }
 
   if (!data) {
     return (
-      <div className="text-xs text-[#687292]">โหลดข้อมูลไม่สำเร็จ</div>
+      <div className="text-xs text-[#687292]">
+        <p>โหลดข้อมูลไม่สำเร็จ</p>
+        <button
+          type="button"
+          onClick={() => setReloadKey((key) => key + 1)}
+          className="mt-2 rounded-lg border border-[#DFE5F3] px-3 py-1.5 font-semibold text-[#146BFF]"
+        >
+          ลองอีกครั้ง
+        </button>
+      </div>
     );
   }
 

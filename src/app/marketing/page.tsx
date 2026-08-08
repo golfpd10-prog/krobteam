@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import MainLayout from "@/components/layout/MainLayout";
 import PageHeader from "@/components/ui/PageHeader";
+import Skeleton from "@/components/ui/Skeleton";
 import StatCard from "@/components/ui/StatCard";
 import StatusBadge from "@/components/ui/StatusBadge";
 
@@ -225,12 +226,16 @@ export default function MarketingDashboardPage() {
               </p>
             </div>
 
-            {workflows.length === 0 ? (
+            {isLoading && workflows.length === 0 ? (
+              <div className="space-y-3 px-6 py-6">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <Skeleton key={i} className="h-12 w-full" />
+                ))}
+              </div>
+            ) : workflows.length === 0 ? (
               <div className="px-6 py-16 text-center">
                 <p className="text-sm font-medium text-slate-600">
-                  {isLoading
-                    ? "กำลังโหลดข้อมูล..."
-                    : "No marketing workflows found"}
+                  No marketing workflows found
                 </p>
               </div>
             ) : (

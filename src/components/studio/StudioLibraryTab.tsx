@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
+
 type StudioAsset = {
   id: number;
   type: "image" | "video";
@@ -29,12 +31,15 @@ export default function StudioLibraryTab({
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [assets, setAssets] = useState<StudioAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isCancelled = false;
 
     async function load() {
       setIsLoading(true);
+      setLoadError(false);
 
       try {
         const typeParam = filter === "all" ? "" : `&type=${filter}`;
@@ -44,7 +49,12 @@ export default function StudioLibraryTab({
           { cache: "no-store" },
         );
 
-        if (!response.ok || isCancelled) {
+        if (isCancelled) {
+          return;
+        }
+
+        if (!response.ok) {
+          setLoadError(true);
           return;
         }
 
@@ -52,6 +62,10 @@ export default function StudioLibraryTab({
 
         if (!isCancelled) {
           setAssets(body.assets);
+        }
+      } catch {
+        if (!isCancelled) {
+          setLoadError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -65,7 +79,7 @@ export default function StudioLibraryTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId, filter, refreshKey]);
+  }, [tenantId, filter, refreshKey, reloadKey]);
 
   return (
     <div className="rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
@@ -88,16 +102,33 @@ export default function StudioLibraryTab({
       </div>
 
       {isLoading && (
-        <p className="text-[13px] text-[#687292]">กำลังโหลด...</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="aspect-square w-full rounded-[16px]" />
+          ))}
+        </div>
       )}
 
-      {!isLoading && assets.length === 0 && (
+      {!isLoading && loadError && (
+        <div className="flex flex-col items-center gap-2 py-6 text-center text-[13px] text-[#687292]">
+          <p>โหลดผลงานไม่สำเร็จ ลองใหม่อีกครั้ง</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="rounded-lg border border-[#DFE5F3] px-3 py-1.5 font-semibold text-[#146BFF]"
+          >
+            ลองอีกครั้ง
+          </button>
+        </div>
+      )}
+
+      {!isLoading && !loadError && assets.length === 0 && (
         <p className="text-[13px] text-[#687292]">
           ยังไม่มีผลงานประเภทนี้ในคลัง
         </p>
       )}
 
-      {!isLoading && assets.length > 0 && (
+      {!isLoading && !loadError && assets.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {assets.map((asset) => (
             <div

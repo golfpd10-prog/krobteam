@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
 import {
   DOC_TYPE_LABEL,
   DOC_TYPE_VALUES,
@@ -294,6 +295,8 @@ export default function CommerceOrdersTab({
   const [shopFilter, setShopFilter] = useState<number | "all">("all");
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [docPanelForOrderId, setDocPanelForOrderId] = useState<number | null>(
     null,
@@ -341,19 +344,25 @@ export default function CommerceOrdersTab({
     let isCancelled = false;
 
     async function loadShops() {
-      const response = await fetch(
-        `/api/app/commerce/shops?tenantId=${tenantId}`,
-        { cache: "no-store" },
-      );
+      try {
+        const response = await fetch(
+          `/api/app/commerce/shops?tenantId=${tenantId}`,
+          { cache: "no-store" },
+        );
 
-      if (!response.ok || isCancelled) {
-        return;
-      }
+        if (!response.ok || isCancelled) {
+          return;
+        }
 
-      const body = (await response.json()) as { shops: ConnectedShop[] };
+        const body = (await response.json()) as { shops: ConnectedShop[] };
 
-      if (!isCancelled) {
-        setShops(body.shops);
+        if (!isCancelled) {
+          setShops(body.shops);
+        }
+      } catch {
+        // Shop filter list is secondary to the order list below -- a
+        // failure here just leaves the filter empty, not worth its own
+        // error UI (the order list's own load() surfaces the real error).
       }
     }
 
@@ -369,6 +378,7 @@ export default function CommerceOrdersTab({
 
     async function load() {
       setIsLoading(true);
+      setLoadError(false);
 
       try {
         const statusParam =
@@ -389,22 +399,29 @@ export default function CommerceOrdersTab({
           return;
         }
 
-        if (ordersResponse.ok) {
-          const body = (await ordersResponse.json()) as { orders: Order[] };
+        if (!ordersResponse.ok) {
+          setLoadError(true);
+          return;
+        }
 
-          if (!isCancelled) {
-            setOrders(body.orders);
-          }
+        const body = (await ordersResponse.json()) as { orders: Order[] };
+
+        if (!isCancelled) {
+          setOrders(body.orders);
         }
 
         if (slaResponse.ok) {
-          const body = (await slaResponse.json()) as {
+          const slaBody = (await slaResponse.json()) as {
             summary: OrderSlaSummary;
           };
 
           if (!isCancelled) {
-            setSlaSummary(body.summary);
+            setSlaSummary(slaBody.summary);
           }
+        }
+      } catch {
+        if (!isCancelled) {
+          setLoadError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -418,7 +435,7 @@ export default function CommerceOrdersTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId, statusFilter, shopFilter]);
+  }, [tenantId, statusFilter, shopFilter, reloadKey]);
 
   // courier is freetext (see getCourierLogo above), not an enum -- options
   // are whatever couriers actually appear on this tenant's orders, built
@@ -736,20 +753,41 @@ export default function CommerceOrdersTab({
 
       <div className="rounded-2xl border border-[#DFE5F3] bg-white">
         {isLoading && (
-          <p className="p-4 text-xs text-[#687292]">กำลังโหลด…</p>
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 4 }, (_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
         )}
 
-        {!isLoading && orders.length === 0 && (
+        {!isLoading && loadError && (
+          <div className="flex flex-col items-center gap-2 p-4 text-center text-xs text-[#687292]">
+            <p>โหลดออเดอร์ไม่สำเร็จ ลองใหม่อีกครั้ง</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="rounded-lg border border-[#DFE5F3] px-3 py-1.5 font-semibold text-[#146BFF]"
+            >
+              ลองอีกครั้ง
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !loadError && orders.length === 0 && (
           <p className="p-4 text-xs text-[#687292]">ยังไม่มีออเดอร์</p>
         )}
 
-        {!isLoading && orders.length > 0 && visibleOrders.length === 0 && (
-          <p className="p-4 text-xs text-[#687292]">
-            ไม่พบออเดอร์ตามเงื่อนไขที่เลือก
-          </p>
-        )}
+        {!isLoading &&
+          !loadError &&
+          orders.length > 0 &&
+          visibleOrders.length === 0 && (
+            <p className="p-4 text-xs text-[#687292]">
+              ไม่พบออเดอร์ตามเงื่อนไขที่เลือก
+            </p>
+          )}
 
         {!isLoading &&
+          !loadError &&
           visibleOrders.map((order) => (
             <Fragment key={order.id}>
               <div className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
 import { SHOP_PLATFORM_LABEL, type Order } from "@/lib/commerce-types";
 
 // UI-only stub (2026-08-05): shows the real orders that need a shipping
@@ -20,12 +21,15 @@ export default function CommerceShippingTab({
 }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isCancelled = false;
 
     async function load() {
       setIsLoading(true);
+      setLoadError(false);
 
       try {
         const response = await fetch(
@@ -33,7 +37,12 @@ export default function CommerceShippingTab({
           { cache: "no-store" },
         );
 
-        if (!response.ok || isCancelled) {
+        if (isCancelled) {
+          return;
+        }
+
+        if (!response.ok) {
+          setLoadError(true);
           return;
         }
 
@@ -45,6 +54,10 @@ export default function CommerceShippingTab({
               NEEDS_ACTION_STATUSES.includes(order.status),
             ),
           );
+        }
+      } catch {
+        if (!isCancelled) {
+          setLoadError(true);
         }
       } finally {
         if (!isCancelled) {
@@ -58,7 +71,7 @@ export default function CommerceShippingTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId]);
+  }, [tenantId, reloadKey]);
 
   return (
     <div className="space-y-4">
@@ -70,16 +83,34 @@ export default function CommerceShippingTab({
 
       <div className="rounded-2xl border border-[#DFE5F3] bg-white">
         {isLoading && (
-          <p className="p-4 text-xs text-[#687292]">กำลังโหลด…</p>
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 3 }, (_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
         )}
 
-        {!isLoading && orders.length === 0 && (
+        {!isLoading && loadError && (
+          <div className="flex flex-col items-center gap-2 p-4 text-center text-xs text-[#687292]">
+            <p>โหลดออเดอร์ไม่สำเร็จ ลองใหม่อีกครั้ง</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="rounded-lg border border-[#DFE5F3] px-3 py-1.5 font-semibold text-[#146BFF]"
+            >
+              ลองอีกครั้ง
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !loadError && orders.length === 0 && (
           <p className="p-4 text-xs text-[#687292]">
             ไม่มีออเดอร์ที่รอจัดส่ง
           </p>
         )}
 
         {!isLoading &&
+          !loadError &&
           orders.map((order) => (
             <div
               key={order.id}

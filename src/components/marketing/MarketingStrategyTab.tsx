@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import Skeleton from "@/components/ui/Skeleton";
+
 type Campaign = {
   id: number;
   requestText: string;
@@ -46,25 +48,40 @@ export default function MarketingStrategyTab({
   tenantId: number;
 }) {
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [expanded, setExpanded] = useState<number | null>(null);
 
   useEffect(() => {
     let isCancelled = false;
 
     async function load() {
-      const response = await fetch(
-        `/api/app/marketing/campaigns?tenantId=${tenantId}`,
-        { cache: "no-store" },
-      );
+      setLoadError(false);
 
-      if (!response.ok || isCancelled) {
-        return;
-      }
+      try {
+        const response = await fetch(
+          `/api/app/marketing/campaigns?tenantId=${tenantId}`,
+          { cache: "no-store" },
+        );
 
-      const body = (await response.json()) as { campaigns: Campaign[] };
+        if (isCancelled) {
+          return;
+        }
 
-      if (!isCancelled) {
-        setCampaigns(body.campaigns);
+        if (!response.ok) {
+          setLoadError(true);
+          return;
+        }
+
+        const body = (await response.json()) as { campaigns: Campaign[] };
+
+        if (!isCancelled) {
+          setCampaigns(body.campaigns);
+        }
+      } catch {
+        if (!isCancelled) {
+          setLoadError(true);
+        }
       }
     }
 
@@ -73,12 +90,27 @@ export default function MarketingStrategyTab({
     return () => {
       isCancelled = true;
     };
-  }, [tenantId]);
+  }, [tenantId, reloadKey]);
 
   return (
     <div className="max-w-3xl space-y-3">
-      {campaigns === null ? (
-        <div className="text-xs text-[#687292]">กำลังโหลด…</div>
+      {loadError ? (
+        <div className="rounded-2xl border border-[#DFE5F3] bg-white px-4 py-6 text-center text-xs text-[#687292]">
+          <p>โหลดแคมเปญไม่สำเร็จ ลองใหม่อีกครั้ง</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="mt-2 rounded-lg border border-[#DFE5F3] px-3 py-1.5 font-semibold text-[#146BFF]"
+          >
+            ลองอีกครั้ง
+          </button>
+        </div>
+      ) : campaigns === null ? (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-[68px] w-full rounded-2xl" />
+          ))}
+        </div>
       ) : campaigns.length === 0 ? (
         <div className="rounded-2xl border border-[#DFE5F3] bg-white px-4 py-6 text-center text-xs text-[#687292]">
           ยังไม่มีแคมเปญ — เริ่มได้จากการสั่งงาน Marketing Workflow

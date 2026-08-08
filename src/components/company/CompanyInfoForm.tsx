@@ -307,26 +307,6 @@ export default function CompanyInfoForm({
         />
       </div>
 
-      <div className="mt-5 border-t border-owner-grid pt-5">
-        <p className="text-[12.5px] font-bold text-owner-ink-2">
-          ลายเซ็นและตราประทับ
-        </p>
-        <p className="mt-0.5 text-xs text-owner-muted">
-          สำหรับใช้ในเอกสารของร้านในอนาคต
-        </p>
-
-        <div className="mt-1 grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <CompanyAssetUpload
-            kind="signature"
-            initialUrl={initial.signatureUrl}
-          />
-          <CompanyAssetUpload
-            kind="stamp"
-            initialUrl={initial.stampUrl}
-          />
-        </div>
-      </div>
-
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label
@@ -413,6 +393,26 @@ export default function CompanyInfoForm({
             onChange={(event) => setAddress(event.target.value)}
             disabled={isSubmitting}
             className="mt-1.5 min-h-10 w-full rounded-[10px] border border-owner-border bg-white px-3.5 text-sm text-owner-ink outline-none focus:border-owner-brand focus:ring-4 focus:ring-owner-brand-soft disabled:bg-owner-plane"
+          />
+        </div>
+      </div>
+
+      <div className="mt-5 border-t border-owner-grid pt-5">
+        <p className="text-[12.5px] font-bold text-owner-ink-2">
+          ลายเซ็นและตราประทับ
+        </p>
+        <p className="mt-0.5 text-xs text-owner-muted">
+          สำหรับใช้ในเอกสารของร้านในอนาคต
+        </p>
+
+        <div className="mt-1 grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <CompanyAssetUpload
+            kind="signature"
+            initialUrl={initial.signatureUrl}
+          />
+          <CompanyAssetUpload
+            kind="stamp"
+            initialUrl={initial.stampUrl}
           />
         </div>
       </div>

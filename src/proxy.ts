@@ -235,6 +235,6 @@ export default async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|media|krobteam-company-assets|favicon.ico).*)",
+    "/((?!_next/static|_next/image|media|krobteam-company-assets|krobteam-logo-circle.png|favicon.ico).*)",
   ],
 };

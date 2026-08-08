@@ -451,17 +451,16 @@ export default async function OwnerDashboardPage() {
             </div>
 
             {products.length === 0 ? (
-              <p className="py-4 text-[12.5px] leading-6 text-owner-muted">
-                ยังไม่มีสินค้าในระบบ — เพิ่มได้ที่หน้า
+              <div className="py-4 text-[12.5px] leading-6 text-owner-muted">
+                <p>ยังไม่มีสินค้าในระบบ</p>
                 <Link
                   href="/app/products"
                   prefetch={false}
-                  className="font-semibold text-owner-brand-dark"
+                  className="mt-1.5 inline-flex items-center gap-1 font-semibold text-owner-brand-dark hover:underline"
                 >
-                  {" "}
-                  สินค้า
+                  + เพิ่มสินค้าแล้วเริ่มใช้ Studio →
                 </Link>
-              </p>
+              </div>
             ) : (
               // There is still no real "units sold" figure anywhere (no
               // POS/sales-channel integration) -- listing products here

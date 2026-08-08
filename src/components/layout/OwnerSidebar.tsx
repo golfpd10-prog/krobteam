@@ -13,7 +13,9 @@ const navigationItems = [
   { label: "ลูกค้า", href: "/app/customers", icon: "♙" },
   { label: "ข้อมูลบริษัท", href: "/app/company", icon: "▣" },
   { label: "สินค้า", href: "/app/products", icon: "◇" },
-  { label: "คลังความรู้", href: "/app/knowledge-bases", icon: "▤" },
+  // "คลังความรู้" removed as its own nav item (Round 6, Owner confirmed):
+  // Knowledge Base management moved into "ข้อมูลบริษัท"'s own tab
+  // (CompanyTabs.tsx), /app/knowledge-bases now just redirects there.
   // "Commerce" -- Owner's explicit naming choice (2026-08-08, dropped
   // "Marketplace" repo-wide) to avoid confusion with "Marketing" in the
   // same list. Same /app/commerce route as the Dashboard's Commerce

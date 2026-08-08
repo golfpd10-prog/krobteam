@@ -2,22 +2,53 @@ import Link from "next/link";
 
 import CompanyTabs from "@/components/company/CompanyTabs";
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
-import { getOwnKnowledgeBases } from "@/lib/owner-knowledge-bases";
+import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { getCompanyInfo } from "@/lib/owner-tenant";
 
 export const dynamic = "force-dynamic";
 
-export default async function OwnerCompanyPage() {
+type DocumentRow = {
+  id: string;
+  document_title: string;
+  document_source: string | null;
+  document_type: string;
+  status: string;
+  internal_only: boolean;
+  created_at: string;
+  updated_at: string;
+  chunk_count: number;
+};
+
+export default async function OwnerCompanyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const user = await requireOwnerUser();
 
   if (user.tenantId === null) {
     return <AdminPreviewNotice />;
   }
 
-  const [companyInfo, knowledgeBases] = await Promise.all([
+  const { tab } = await searchParams;
+
+  // Same KB row + documents-with-chunk-count query
+  // src/app/app/knowledge-bases/page.tsx used to run on its own route --
+  // that route is now just a redirect here (see Round 6: KB tab is a full
+  // embedded manager, not a summary + link-out anymore).
+  const [companyInfo, kbResult] = await Promise.all([
     getCompanyInfo(user.tenantId),
-    getOwnKnowledgeBases(user.tenantId),
+    db.query<{
+      id: string;
+      kb_name: string;
+      kb_description: string | null;
+    }>(
+      `SELECT id, kb_name, kb_description FROM knowledge_bases
+       WHERE tenant_id = $1 AND status = 'active'
+       ORDER BY created_at ASC LIMIT 1;`,
+      [user.tenantId],
+    ),
   ]);
 
   if (!companyInfo) {
@@ -33,6 +64,26 @@ export default async function OwnerCompanyPage() {
     );
   }
 
+  const knowledgeBase = kbResult.rows[0] ?? null;
+
+  const documentsResult = knowledgeBase
+    ? await db.query<DocumentRow>(
+        `
+          SELECT
+            d.id, d.document_title, d.document_source, d.document_type,
+            d.status, d.internal_only, d.created_at, d.updated_at,
+            COUNT(c.id)::int AS chunk_count
+          FROM knowledge_documents d
+          LEFT JOIN knowledge_chunks c ON c.document_id = d.id
+          WHERE d.knowledge_base_id = $1 AND d.tenant_id = $2 AND d.status = 'active'
+            AND d.internal_only = false
+          GROUP BY d.id
+          ORDER BY d.created_at DESC;
+        `,
+        [knowledgeBase.id, user.tenantId],
+      )
+    : null;
+
   return (
     <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
       <div className="rounded-[18px] border border-owner-border bg-owner-surface px-5 py-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)] sm:px-6 sm:py-6">
@@ -45,7 +96,25 @@ export default async function OwnerCompanyPage() {
 
         <CompanyTabs
           companyInfo={companyInfo}
-          knowledgeBase={knowledgeBases[0] ?? null}
+          initialTab={tab === "knowledge" ? "knowledge" : "profile"}
+          knowledgeBase={
+            knowledgeBase
+              ? {
+                  id: Number(knowledgeBase.id),
+                  name: knowledgeBase.kb_name,
+                  documents: (documentsResult?.rows ?? []).map((row) => ({
+                    id: Number(row.id),
+                    title: row.document_title,
+                    source: row.document_source,
+                    type: row.document_type,
+                    internalOnly: row.internal_only,
+                    createdAt: row.created_at,
+                    updatedAt: row.updated_at,
+                    chunkCount: row.chunk_count,
+                  })),
+                }
+              : null
+          }
         />
 
         <hr className="my-5 border-owner-grid" />

@@ -1,25 +1,21 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import CompanyInfoForm from "@/components/company/CompanyInfoForm";
+import KnowledgeBaseManager, {
+  type KnowledgeDocumentSummary,
+} from "@/components/knowledge-base/KnowledgeBaseManager";
 import type { CompanyInfo } from "@/lib/owner-tenant";
 
-// Owner's decision (2026-08-07): Knowledge Base shows as a tab here to
-// match the mockup's company-nav ("ข้อมูลพื้นฐาน"/"คลังความรู้"), but the
-// route/backend stay exactly as they are -- getOwnKnowledgeBases (already
-// used by layout.tsx/ChatWidgetProvider, 60s-cached) is reused here rather
-// than duplicating that query, and the tab only shows a summary + a link
-// out to the full manager at /app/knowledge-bases (KnowledgeBaseManager),
-// not an embedded copy of it -- that page's own upload/document/chunk
-// interactions are unrelated to this visual-only pass.
-type KnowledgeBaseSummary = {
+// Round 6 (Owner confirmed): the KB tab is now a full embedded
+// KnowledgeBaseManager, not a summary + link out to /app/knowledge-bases
+// -- that route is now just a redirect back here (see its page.tsx).
+// Supersedes the 2026-08-07 decision this comment used to describe.
+type KnowledgeBaseDetail = {
   id: number;
   name: string;
-  description: string | null;
-  documentCount: number;
-  chunkCount: number;
+  documents: KnowledgeDocumentSummary[];
 };
 
 type CompanyTab = "profile" | "knowledge";
@@ -27,11 +23,30 @@ type CompanyTab = "profile" | "knowledge";
 export default function CompanyTabs({
   companyInfo,
   knowledgeBase,
+  initialTab = "profile",
 }: {
   companyInfo: CompanyInfo;
-  knowledgeBase: KnowledgeBaseSummary | null;
+  knowledgeBase: KnowledgeBaseDetail | null;
+  initialTab?: CompanyTab;
 }) {
-  const [tab, setTab] = useState<CompanyTab>("profile");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const tab: CompanyTab =
+    searchParams.get("tab") === "knowledge" ? "knowledge" : initialTab;
+
+  function setTab(next: CompanyTab) {
+    const params = new URLSearchParams(searchParams.toString());
+
+    if (next === "profile") {
+      params.delete("tab");
+    } else {
+      params.set("tab", next);
+    }
+
+    const query = params.toString();
+    router.replace(query ? `/app/company?${query}` : "/app/company");
+  }
 
   return (
     <div>
@@ -67,59 +82,16 @@ export default function CompanyTabs({
 
       {tab === "profile" ? (
         <CompanyInfoForm initial={companyInfo} />
+      ) : knowledgeBase ? (
+        <KnowledgeBaseManager
+          knowledgeBaseId={knowledgeBase.id}
+          knowledgeBaseName={knowledgeBase.name}
+          initialDocuments={knowledgeBase.documents}
+        />
       ) : (
-        <div>
-          <div className="mb-4 text-[12.5px] text-owner-ink-2">
-            เอกสารและข้อมูลที่มะลิใช้อ้างอิงตอนทำงานให้ร้านของคุณ
-          </div>
-
-          {knowledgeBase ? (
-            <>
-              <div className="mb-4 grid grid-cols-2 divide-x divide-owner-border overflow-hidden rounded-[11px] border border-owner-border sm:grid-cols-2">
-                <div className="px-4 py-3.5 text-center">
-                  <div className="text-[11px] text-owner-muted">
-                    เอกสารทั้งหมด
-                  </div>
-                  <div className="mt-1 text-[18px] font-bold text-owner-ink">
-                    {knowledgeBase.documentCount}
-                  </div>
-                </div>
-
-                <div className="px-4 py-3.5 text-center">
-                  <div className="text-[11px] text-owner-muted">
-                    ส่วนข้อมูลที่พร้อมใช้
-                  </div>
-                  <div className="mt-1 text-[18px] font-bold text-owner-ink">
-                    {knowledgeBase.chunkCount}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-[11px] border border-owner-border bg-owner-plane px-4 py-3.5">
-                <div className="text-[13px] font-semibold text-owner-ink">
-                  {knowledgeBase.name}
-                </div>
-                {knowledgeBase.description ? (
-                  <div className="mt-1 text-[12px] text-owner-ink-2">
-                    {knowledgeBase.description}
-                  </div>
-                ) : null}
-              </div>
-            </>
-          ) : (
-            <p className="mb-4 text-[12.5px] leading-6 text-owner-muted">
-              ยังไม่มีคลังความรู้ในระบบ
-            </p>
-          )}
-
-          <Link
-            href="/app/knowledge-bases"
-            prefetch={false}
-            className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-[10px] bg-owner-brand px-4 text-[13px] font-semibold text-white hover:bg-owner-brand-dark"
-          >
-            จัดการคลังความรู้ทั้งหมด →
-          </Link>
-        </div>
+        <p className="text-[12.5px] leading-6 text-owner-muted">
+          ยังไม่มีคลังความรู้สำหรับร้านของคุณ กรุณาติดต่อทีมงานค่ะ
+        </p>
       )}
     </div>
   );

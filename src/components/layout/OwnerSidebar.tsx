@@ -25,6 +25,10 @@ const navigationItems = [
   { label: "Publishing", href: "/app/publishing", icon: "◫" },
   { label: "Marketing", href: "/app/marketing", icon: "✦" },
   { label: "Studio", href: "/app/studio", icon: "✣" },
+  // Round 6 P1-2 correction: new page, not gated by plan (same reasoning
+  // as Studio itself -- see plan-access.ts's gatedDepartmentForPath
+  // comment) since it just lists what Studio's "ตั้งเวลา" action saved.
+  { label: "Agenda CMO", href: "/app/agenda-cmo", icon: "▤" },
   { label: "เติมเครดิต/แพ็กเกจ", href: "/app/billing", icon: "◉" },
 ];
 

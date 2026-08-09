@@ -5,7 +5,7 @@ import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { getPageEngagementStats } from "@/lib/publishing-engagement";
-import { getCompanyInfo } from "@/lib/owner-tenant";
+import { getBrandIdentity, getCompanyInfo } from "@/lib/owner-tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -53,28 +53,30 @@ export default async function OwnerCompanyPage({
   // shared, per the standing rule that the Facebook connection UI stays
   // dual (Publishing + Company) until the Owner says the App Review
   // period is over.
-  const [companyInfo, kbResult, accountsResult] = await Promise.all([
-    getCompanyInfo(user.tenantId),
-    db.query<{
-      id: string;
-      kb_name: string;
-      kb_description: string | null;
-    }>(
-      `SELECT id, kb_name, kb_description FROM knowledge_bases
-       WHERE tenant_id = $1 AND status = 'active'
-       ORDER BY created_at ASC LIMIT 1;`,
-      [user.tenantId],
-    ),
-    db.query<SocialAccountRow>(
-      `
-        SELECT id, page_id, page_name, connected_at, expires_at, status
-        FROM social_accounts
-        WHERE tenant_id = $1 AND platform = 'facebook'
-        ORDER BY connected_at DESC;
-      `,
-      [user.tenantId],
-    ),
-  ]);
+  const [companyInfo, brandIdentity, kbResult, accountsResult] =
+    await Promise.all([
+      getCompanyInfo(user.tenantId),
+      getBrandIdentity(user.tenantId),
+      db.query<{
+        id: string;
+        kb_name: string;
+        kb_description: string | null;
+      }>(
+        `SELECT id, kb_name, kb_description FROM knowledge_bases
+         WHERE tenant_id = $1 AND status = 'active'
+         ORDER BY created_at ASC LIMIT 1;`,
+        [user.tenantId],
+      ),
+      db.query<SocialAccountRow>(
+        `
+          SELECT id, page_id, page_name, connected_at, expires_at, status
+          FROM social_accounts
+          WHERE tenant_id = $1 AND platform = 'facebook'
+          ORDER BY connected_at DESC;
+        `,
+        [user.tenantId],
+      ),
+    ]);
 
   const socialAccounts = await Promise.all(
     accountsResult.rows.map(async (row) => {
@@ -136,13 +138,23 @@ export default async function OwnerCompanyPage({
         </div>
 
         <CompanyTabs
+          tenantId={user.tenantId}
           companyInfo={companyInfo}
+          brandIdentity={
+            brandIdentity ?? {
+              toneOfVoice: null,
+              targetAudience: null,
+              brandKeywords: [],
+            }
+          }
           initialTab={
             tab === "knowledge"
               ? "knowledge"
               : tab === "connections"
                 ? "connections"
-                : "profile"
+                : tab === "brand"
+                  ? "brand"
+                  : "profile"
           }
           socialAccounts={socialAccounts}
           knowledgeBase={

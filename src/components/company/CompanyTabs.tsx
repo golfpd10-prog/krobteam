@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 
+import BrandIdentityTab from "@/components/company/BrandIdentityTab";
 import CompanyInfoForm from "@/components/company/CompanyInfoForm";
 import KnowledgeBaseManager, {
   type KnowledgeDocumentSummary,
@@ -9,6 +10,7 @@ import KnowledgeBaseManager, {
 import ConnectionsManager, {
   type SocialAccountSummary,
 } from "@/components/publishing/ConnectionsManager";
+import type { BrandIdentity } from "@/lib/brand-identity-types";
 import type { CompanyInfo } from "@/lib/owner-tenant";
 
 // Round 6 (Owner confirmed): the KB tab is now a full embedded
@@ -21,15 +23,19 @@ type KnowledgeBaseDetail = {
   documents: KnowledgeDocumentSummary[];
 };
 
-type CompanyTab = "profile" | "knowledge" | "connections";
+type CompanyTab = "profile" | "brand" | "knowledge" | "connections";
 
 export default function CompanyTabs({
+  tenantId,
   companyInfo,
+  brandIdentity,
   knowledgeBase,
   socialAccounts,
   initialTab = "profile",
 }: {
+  tenantId: number;
   companyInfo: CompanyInfo;
+  brandIdentity: BrandIdentity;
   knowledgeBase: KnowledgeBaseDetail | null;
   socialAccounts: SocialAccountSummary[];
   initialTab?: CompanyTab;
@@ -39,7 +45,9 @@ export default function CompanyTabs({
 
   const tabParam = searchParams.get("tab");
   const tab: CompanyTab =
-    tabParam === "knowledge" || tabParam === "connections"
+    tabParam === "knowledge" ||
+    tabParam === "connections" ||
+    tabParam === "brand"
       ? tabParam
       : initialTab;
 
@@ -77,6 +85,18 @@ export default function CompanyTabs({
 
         <button
           type="button"
+          onClick={() => setTab("brand")}
+          className={[
+            "rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
+            tab === "brand" ? "bg-owner-brand" : "",
+          ].join(" ")}
+          style={{ color: tab === "brand" ? "#ffffff" : "#687292" }}
+        >
+          ✦ ตัวตนแบรนด์
+        </button>
+
+        <button
+          type="button"
           onClick={() => setTab("knowledge")}
           className={[
             "rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
@@ -105,6 +125,8 @@ export default function CompanyTabs({
 
       {tab === "profile" ? (
         <CompanyInfoForm initial={companyInfo} />
+      ) : tab === "brand" ? (
+        <BrandIdentityTab tenantId={tenantId} initial={brandIdentity} />
       ) : tab === "connections" ? (
         <ConnectionsManager initialAccounts={socialAccounts} />
       ) : knowledgeBase ? (

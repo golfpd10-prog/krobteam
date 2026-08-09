@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import type { BrandIdentity, BrandTone } from "@/lib/brand-identity-types";
 import {
   DEFAULT_COMPANY_LOGO_KEY,
   type CompanyLogoKey,
@@ -151,5 +152,74 @@ export async function saveCompanyInfo(
       input.address,
       input.logoKey,
     ],
+  );
+}
+
+type BrandIdentityRow = {
+  tone_of_voice: string | null;
+  target_audience: string | null;
+  brand_keywords: string[];
+};
+
+export async function getBrandIdentity(
+  tenantId: number,
+): Promise<BrandIdentity | null> {
+  const result = await db.query<BrandIdentityRow>(
+    `SELECT tone_of_voice, target_audience, brand_keywords FROM tenants WHERE id = $1 LIMIT 1;`,
+    [tenantId],
+  );
+
+  const row = result.rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    toneOfVoice: row.tone_of_voice as BrandTone | null,
+    targetAudience: row.target_audience,
+    brandKeywords: row.brand_keywords,
+  };
+}
+
+/**
+ * Auto-save, one call per field change -- see BrandIdentityTab.tsx, which
+ * has no manual save button (per Owner's exact P1-5 spec). Each field is
+ * COALESCEd against its own "don't touch this column" sentinel (undefined
+ * passed through as null-equivalent isn't safe here since null is itself a
+ * valid value to persist -- e.g. clearing targetAudience), so the route
+ * only ever sends the one field that actually changed.
+ */
+export async function saveBrandIdentity(
+  tenantId: number,
+  input: Partial<BrandIdentity>,
+): Promise<void> {
+  const sets: string[] = [];
+  const params: unknown[] = [tenantId];
+
+  if ("toneOfVoice" in input) {
+    params.push(input.toneOfVoice);
+    sets.push(`tone_of_voice = $${params.length}`);
+  }
+
+  if ("targetAudience" in input) {
+    params.push(input.targetAudience);
+    sets.push(`target_audience = $${params.length}`);
+  }
+
+  if ("brandKeywords" in input) {
+    params.push(input.brandKeywords);
+    sets.push(`brand_keywords = $${params.length}`);
+  }
+
+  if (sets.length === 0) {
+    return;
+  }
+
+  sets.push("updated_at = NOW()");
+
+  await db.query(
+    `UPDATE tenants SET ${sets.join(", ")} WHERE id = $1;`,
+    params,
   );
 }

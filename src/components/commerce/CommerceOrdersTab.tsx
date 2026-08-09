@@ -22,24 +22,17 @@ import {
 // #0CA30C/#C98500/#146BFF arbitrary-value classes) -- see CommerceView.tsx's
 // palette note.
 
-const ORDER_STATUS_STYLE: Record<
-  OrderStatus,
-  { bg: string; text: string; dot: string }
-> = {
-  to_print: { bg: "bg-[#FFF4DD]", text: "text-[#C98500]", dot: "bg-[#C98500]" },
-  awaiting_pickup: {
-    bg: "bg-[#FFF4DD]",
-    text: "text-[#C98500]",
-    dot: "bg-[#C98500]",
-  },
-  in_transit: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
-  delivered: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
-  completed: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]", dot: "bg-[#0CA30C]" },
-  failed: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]", dot: "bg-[#D03B3B]" },
-  unpaid: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]", dot: "bg-[#D03B3B]" },
-  paused: { bg: "bg-[#E8EDFA]", text: "text-[#687292]", dot: "bg-[#687292]" },
-  cancelled: { bg: "bg-[#E8EDFA]", text: "text-[#687292]", dot: "bg-[#687292]" },
-  returned: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]", dot: "bg-[#D03B3B]" },
+const ORDER_STATUS_STYLE: Record<OrderStatus, { bg: string; text: string }> = {
+  to_print: { bg: "bg-[#FFF4DD]", text: "text-[#C98500]" },
+  awaiting_pickup: { bg: "bg-[#FFF4DD]", text: "text-[#C98500]" },
+  in_transit: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]" },
+  delivered: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]" },
+  completed: { bg: "bg-[#E7F7E6]", text: "text-[#0CA30C]" },
+  failed: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]" },
+  unpaid: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]" },
+  paused: { bg: "bg-[#E8EDFA]", text: "text-[#687292]" },
+  cancelled: { bg: "bg-[#E8EDFA]", text: "text-[#687292]" },
+  returned: { bg: "bg-[#FBE7E7]", text: "text-[#D03B3B]" },
 };
 
 // Matches the mockup's CHANNEL_LOGO/COURIER_LOGO -- real brand colors, per
@@ -185,23 +178,6 @@ function DocumentIcons({
   );
 }
 
-function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  const style = ORDER_STATUS_STYLE[status];
-
-  return (
-    <span
-      className={[
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold",
-        style.bg,
-        style.text,
-      ].join(" ")}
-    >
-      <span className={["h-1.5 w-1.5 rounded-full", style.dot].join(" ")} />
-      {ORDER_STATUS_LABEL[status]}
-    </span>
-  );
-}
-
 const SLA_CARDS: {
   key: keyof OrderSlaSummary;
   label: string;
@@ -321,12 +297,17 @@ export default function CommerceOrdersTab({
 
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [isBulkActionRunning, setIsBulkActionRunning] = useState(false);
+  const [page, setPage] = useState(1);
 
   // Clears whenever any tab/shop/search/advanced filter changes -- a
   // selection made under one set of filters shouldn't silently carry over
-  // and apply to a different, now-hidden set of orders.
+  // and apply to a different, now-hidden set of orders. Same reasoning as
+  // CustomerList.tsx's identical reset effect -- page resets alongside it
+  // for the same reason (a page number from one filtered view doesn't mean
+  // anything once the underlying row set changes).
   useEffect(() => {
     setSelectedOrderIds([]);
+    setPage(1);
   }, [
     statusFilter,
     shopFilter,
@@ -495,6 +476,38 @@ export default function CommerceOrdersTab({
     );
   });
 
+  // Same pagination pattern as CustomerList.tsx (Round 3's table) -- 500
+  // orders can load in one page from the API (listOrders' LIMIT 500), so
+  // rendering all of them at once instead of paging would make the table
+  // itself the slow part.
+  const PAGE_SIZE = 10;
+  const pageCount = Math.max(1, Math.ceil(visibleOrders.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pagedOrders = visibleOrders.slice(pageStart, pageStart + PAGE_SIZE);
+
+  const allVisibleSelected =
+    visibleOrders.length > 0 &&
+    visibleOrders.every((order) => selectedOrderIds.includes(order.id));
+
+  function toggleSelectAllVisible() {
+    setSelectedOrderIds((current) => {
+      if (allVisibleSelected) {
+        const visibleIds = new Set(visibleOrders.map((order) => order.id));
+
+        return current.filter((id) => !visibleIds.has(id));
+      }
+
+      const next = new Set(current);
+
+      for (const order of visibleOrders) {
+        next.add(order.id);
+      }
+
+      return Array.from(next);
+    });
+  }
+
   async function handleStatusChange(orderId: number, status: OrderStatus) {
     setUpdatingOrderId(orderId);
 
@@ -559,6 +572,25 @@ export default function CommerceOrdersTab({
     } finally {
       setIsSavingNote(false);
     }
+  }
+
+  // Reuses the same status PATCH as the status <select> -- "cancelled" is
+  // already one of the 10 real OrderStatus values, no separate endpoint
+  // needed. window.confirm matches this codebase's existing convention for
+  // a one-off destructive confirmation (see KnowledgeBaseManager.tsx's
+  // document delete, ConnectionsManager.tsx's disconnect).
+  async function handleCancelOrder(order: Order) {
+    setActionsMenuForOrderId(null);
+
+    const confirmed = window.confirm(
+      `ต้องการยกเลิกคำสั่งซื้อ${order.externalOrderId ? ` #${order.externalOrderId}` : ` #${order.id}`} ใช่หรือไม่?`,
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    await handleStatusChange(order.id, "cancelled");
   }
 
   // "in_transit" ("อยู่ระหว่างขนส่ง") is the closest real OrderStatus value
@@ -834,247 +866,404 @@ export default function CommerceOrdersTab({
             </p>
           )}
 
-        {!isLoading &&
-          !loadError &&
-          visibleOrders.map((order) => (
-            <Fragment key={order.id}>
-              <div className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0">
-                <input
-                  type="checkbox"
-                  aria-label={`เลือกออเดอร์ #${order.id}`}
-                  checked={selectedOrderIds.includes(order.id)}
-                  onChange={(event) =>
-                    setSelectedOrderIds((current) =>
-                      event.target.checked
-                        ? [...current, order.id]
-                        : current.filter((id) => id !== order.id),
-                    )
-                  }
-                  className="h-4 w-4 shrink-0 accent-[#146BFF]"
-                />
+        {!isLoading && !loadError && visibleOrders.length > 0 && (
+          <>
+            {/* Same table pattern as CustomerList.tsx (Round 3): owner-*
+                tokens, select-all checkbox column, uppercase-tracked
+                header, paginated body, "แสดง X–Y จาก Z รายการ" footer. */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] border-collapse text-[13px]">
+                <thead>
+                  <tr>
+                    <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        aria-label="เลือกออเดอร์ทั้งหมด"
+                        className="h-4 w-4 cursor-pointer accent-owner-brand"
+                      />
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      ชื่อลูกค้า
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      รหัสลูกค้า
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      สินค้าที่สั่งซื้อ
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      ยอดขาย
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      ขนส่ง
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      เลขพัสดุ
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      วันที่สร้าง
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      เอกสาร
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      สถานะคำสั่งซื้อ
+                    </th>
+                    <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
+                  </tr>
+                </thead>
 
-                <LogoBadge
-                  abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
-                  bg={PLATFORM_LOGO[order.shopPlatform].bg}
-                />
+                <tbody>
+                  {pagedOrders.map((order) => {
+                    const style = ORDER_STATUS_STYLE[order.status];
 
-                <div className="min-w-[160px] flex-1">
-                  <div className="flex items-center gap-1.5 text-sm font-medium text-[#101936]">
-                    {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
-                    {order.isNewCustomer && (
-                      <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
-                        ลูกค้าใหม่
-                      </span>
-                    )}
-                    {order.note && (
-                      <span
-                        title={order.note}
-                        aria-label={`มีหมายเหตุ: ${order.note}`}
-                        className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
+                    return (
+                      <Fragment key={order.id}>
+                        <tr className="border-b border-owner-grid last:border-b-0">
+                          <td className="px-2.5 py-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`เลือกออเดอร์ #${order.id}`}
+                              checked={selectedOrderIds.includes(order.id)}
+                              onChange={(event) =>
+                                setSelectedOrderIds((current) =>
+                                  event.target.checked
+                                    ? [...current, order.id]
+                                    : current.filter((id) => id !== order.id),
+                                )
+                              }
+                              className="h-4 w-4 cursor-pointer accent-owner-brand"
+                            />
+                          </td>
+
+                          <td className="px-2.5 py-3">
+                            <div className="flex items-center gap-1.5 font-semibold text-owner-ink">
+                              {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+                              {order.isNewCustomer && (
+                                <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
+                                  ใหม่
+                                </span>
+                              )}
+                              {order.note && (
+                                <span
+                                  title={order.note}
+                                  aria-label={`มีหมายเหตุ: ${order.note}`}
+                                  className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
+                                >
+                                  📝
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-owner-muted">
+                              <LogoBadge
+                                abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
+                                bg={PLATFORM_LOGO[order.shopPlatform].bg}
+                                size={16}
+                              />
+                              {SHOP_PLATFORM_LABEL[order.shopPlatform]}
+                              {order.externalOrderId &&
+                                ` · #${order.externalOrderId}`}
+                            </div>
+                          </td>
+
+                          <td className="px-2.5 py-3 text-owner-ink-2">
+                            {order.customerCode ?? "—"}
+                          </td>
+
+                          <td className="px-2.5 py-3 text-owner-ink-2">
+                            {order.items.map((item, index) => (
+                              <div key={index}>
+                                {item.name}
+                                {item.variantLabel &&
+                                  ` (${item.variantLabel})`}{" "}
+                                × {item.quantity}
+                              </div>
+                            ))}
+                          </td>
+
+                          <td
+                            className="px-2.5 py-3 text-right font-semibold text-owner-ink"
+                            style={{ fontFamily: "monospace" }}
+                          >
+                            {formatBaht(order.totalAmount)}
+                          </td>
+
+                          <td className="px-2.5 py-3 text-owner-ink-2">
+                            {order.courier ? (
+                              <div className="flex items-center gap-1.5">
+                                <LogoBadge
+                                  abbr={getCourierLogo(order.courier).abbr}
+                                  bg={getCourierLogo(order.courier).bg}
+                                  size={18}
+                                />
+                                {order.courier}
+                              </div>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+
+                          <td
+                            className="px-2.5 py-3 text-owner-ink-2"
+                            style={{ fontFamily: "monospace" }}
+                          >
+                            {order.trackingNumber ?? "—"}
+                          </td>
+
+                          <td className="px-2.5 py-3 text-owner-ink-2">
+                            {formatDate(order.createdAt)}
+                          </td>
+
+                          <td className="px-2.5 py-3">
+                            <DocumentIcons
+                              order={order}
+                              isPanelOpen={docPanelForOrderId === order.id}
+                              onToggle={() =>
+                                setDocPanelForOrderId((current) =>
+                                  current === order.id ? null : order.id,
+                                )
+                              }
+                            />
+                          </td>
+
+                          <td className="px-2.5 py-3">
+                            {/* Combines what used to be a separate
+                                read-only badge + plain <select> into one
+                                colored control -- same status info, one
+                                element instead of two, still editable
+                                inline like before. */}
+                            <select
+                              value={order.status}
+                              disabled={updatingOrderId === order.id}
+                              onChange={(event) =>
+                                handleStatusChange(
+                                  order.id,
+                                  event.target.value as OrderStatus,
+                                )
+                              }
+                              className={[
+                                "rounded-full border-0 px-2.5 py-1 text-[11px] font-bold outline-none disabled:opacity-50",
+                                style.bg,
+                                style.text,
+                              ].join(" ")}
+                            >
+                              {ORDER_STATUS_VALUES.map((status) => (
+                                <option key={status} value={status}>
+                                  {ORDER_STATUS_LABEL[status]}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+
+                          <td
+                            className="px-2.5 py-3"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <div className="relative">
+                              {/* color is inline -- see
+                                  StudioEntityModal.tsx's palette note. */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActionsMenuForOrderId((current) =>
+                                    current === order.id ? null : order.id,
+                                  )
+                                }
+                                aria-label={`การดำเนินการเพิ่มเติมสำหรับออเดอร์ #${order.id}`}
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold hover:bg-owner-plane"
+                                style={{ color: "#687292" }}
+                              >
+                                ⋯
+                              </button>
+
+                              {actionsMenuForOrderId === order.id && (
+                                <div className="absolute right-0 top-8 z-10 min-w-[160px] rounded-xl border border-owner-border bg-white p-1 shadow-lg">
+                                  <button
+                                    type="button"
+                                    onClick={() => openNotePanel(order)}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-owner-ink hover:bg-owner-plane"
+                                  >
+                                    📝 หมายเหตุ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCancelOrder(order)
+                                    }
+                                    disabled={order.status === "cancelled"}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#D03B3B] hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    ✕ ยกเลิกคำสั่งซื้อ
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+
+                        {notePanelForOrderId === order.id && (
+                          <tr className="border-b border-owner-grid last:border-b-0">
+                            <td colSpan={11} className="bg-owner-plane px-4 py-3">
+                              <div className="mb-2 text-xs font-medium text-owner-muted">
+                                หมายเหตุออเดอร์
+                              </div>
+
+                              <textarea
+                                value={noteDraft}
+                                onChange={(event) =>
+                                  setNoteDraft(event.target.value)
+                                }
+                                rows={3}
+                                placeholder="เพิ่มหมายเหตุสำหรับออเดอร์นี้..."
+                                className="w-full rounded-xl border border-owner-border bg-white px-3 py-2 text-xs text-owner-ink outline-none placeholder:text-[#9AA5C7]"
+                              />
+
+                              <div className="mt-2 flex justify-end gap-2">
+                                {/* color is inline -- see
+                                    StudioEntityModal.tsx's palette note. */}
+                                <button
+                                  type="button"
+                                  onClick={() => setNotePanelForOrderId(null)}
+                                  className="rounded-full border border-owner-border px-3 py-1.5 text-xs font-medium"
+                                  style={{ color: "#687292" }}
+                                >
+                                  ยกเลิก
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveNote(order.id)}
+                                  disabled={isSavingNote}
+                                  className="rounded-full bg-owner-brand px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                                >
+                                  {isSavingNote
+                                    ? "กำลังบันทึก..."
+                                    : "บันทึกหมายเหตุ"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+
+                        {docPanelForOrderId === order.id && (
+                          <tr className="border-b border-owner-grid last:border-b-0">
+                            <td colSpan={11} className="bg-owner-plane px-4 py-3">
+                              <div className="mb-2 text-xs font-medium text-owner-muted">
+                                เอกสารคำสั่งซื้อ
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                {DOC_TYPE_VALUES.map((docType) => {
+                                  const issued =
+                                    order.docsIssued.includes(docType);
+
+                                  return (
+                                    <div
+                                      key={docType}
+                                      className="flex items-center justify-between gap-2 rounded-xl border border-owner-border bg-white px-3 py-2"
+                                    >
+                                      <span className="flex items-center gap-2 text-xs text-owner-ink">
+                                        <LogoBadge
+                                          abbr={DOC_TYPE_ABBR[docType]}
+                                          bg={issued ? "#0CA30C" : "#CBD3E6"}
+                                          size={16}
+                                        />
+                                        {DOC_TYPE_LABEL[docType]}
+                                        <span className="text-[10px] text-owner-muted">
+                                          {issued
+                                            ? "(ออกแล้ว)"
+                                            : "(ยังไม่ออก)"}
+                                        </span>
+                                      </span>
+
+                                      {/* color is inline -- see
+                                          StudioEntityModal.tsx's palette
+                                          note: globals.css's unlayered
+                                          `button { color: inherit }` beats
+                                          any Tailwind text-* class on a
+                                          <button>. Disabled/honestly
+                                          labeled -- same convention as
+                                          CommerceShippingTab.tsx: no
+                                          document generation exists yet, so
+                                          this never claims to do something
+                                          it can't. */}
+                                      <button
+                                        type="button"
+                                        disabled
+                                        title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+                                        className="cursor-not-allowed rounded-full border border-owner-border px-2.5 py-1 text-[11px] font-medium opacity-60"
+                                        style={{ color: "#687292" }}
+                                      >
+                                        {issued
+                                          ? "ดาวน์โหลด (เร็วๆ นี้)"
+                                          : "ออกเอกสาร (เร็วๆ นี้)"}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-4 pb-4 text-[12.5px] text-owner-muted">
+              <span>
+                แสดง {pageStart + 1}–
+                {Math.min(pageStart + PAGE_SIZE, visibleOrders.length)} จาก{" "}
+                {visibleOrders.length} รายการ
+              </span>
+
+              {pageCount > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-owner-border text-owner-ink-2 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    ‹
+                  </button>
+
+                  {Array.from({ length: pageCount }, (_, i) => i + 1).map(
+                    (pageNumber) => (
+                      <button
+                        key={pageNumber}
+                        type="button"
+                        onClick={() => setPage(pageNumber)}
+                        className={[
+                          "flex h-7 w-7 items-center justify-center rounded-lg border text-[12px] font-semibold",
+                          pageNumber === currentPage
+                            ? "border-owner-brand bg-owner-brand text-white"
+                            : "border-owner-border text-owner-ink-2",
+                        ].join(" ")}
                       >
-                        📝 หมายเหตุ
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-[#687292]">
-                    {SHOP_PLATFORM_LABEL[order.shopPlatform]} ·{" "}
-                    {order.shopName}
-                    {order.externalOrderId && ` · #${order.externalOrderId}`}
-                  </div>
-                </div>
+                        {pageNumber}
+                      </button>
+                    ),
+                  )}
 
-                <div className="min-w-[140px] text-xs text-[#4C5771]">
-                  {order.items.map((item, index) => (
-                    <div key={index}>
-                      {item.name}
-                      {item.variantLabel && ` (${item.variantLabel})`} ×{" "}
-                      {item.quantity}
-                    </div>
-                  ))}
-                </div>
-
-                <div
-                  className="min-w-[80px] text-sm font-semibold text-[#101936]"
-                  style={{ fontFamily: "monospace" }}
-                >
-                  {formatBaht(order.totalAmount)}
-                </div>
-
-                <div className="flex min-w-[110px] items-center gap-1.5 text-xs text-[#687292]">
-                  {order.courier ? (
-                    <LogoBadge
-                      abbr={getCourierLogo(order.courier).abbr}
-                      bg={getCourierLogo(order.courier).bg}
-                      size={20}
-                    />
-                  ) : null}
-                  <div>
-                    {order.courier ?? "—"}
-                    {order.trackingNumber && (
-                      <div style={{ fontFamily: "monospace" }}>
-                        {order.trackingNumber}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="min-w-[90px] text-xs text-[#687292]">
-                  {formatDate(order.createdAt)}
-                </div>
-
-                <DocumentIcons
-                  order={order}
-                  isPanelOpen={docPanelForOrderId === order.id}
-                  onToggle={() =>
-                    setDocPanelForOrderId((current) =>
-                      current === order.id ? null : order.id,
-                    )
-                  }
-                />
-
-                <OrderStatusBadge status={order.status} />
-
-                <select
-                  value={order.status}
-                  disabled={updatingOrderId === order.id}
-                  onChange={(event) =>
-                    handleStatusChange(
-                      order.id,
-                      event.target.value as OrderStatus,
-                    )
-                  }
-                  className="rounded-full border border-[#DFE5F3] bg-white px-2 py-1 text-[11px] font-medium text-[#101936] outline-none disabled:opacity-50"
-                >
-                  {ORDER_STATUS_VALUES.map((status) => (
-                    <option key={status} value={status}>
-                      {ORDER_STATUS_LABEL[status]}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="relative">
-                  {/* color is inline -- see StudioEntityModal.tsx's
-                      palette note. */}
                   <button
                     type="button"
                     onClick={() =>
-                      setActionsMenuForOrderId((current) =>
-                        current === order.id ? null : order.id,
-                      )
+                      setPage((p) => Math.min(pageCount, p + 1))
                     }
-                    aria-label={`การดำเนินการเพิ่มเติมสำหรับออเดอร์ #${order.id}`}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold hover:bg-[#F3F6FF]"
-                    style={{ color: "#687292" }}
+                    disabled={currentPage === pageCount}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-owner-border text-owner-ink-2 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    ⋯
+                    ›
                   </button>
-
-                  {actionsMenuForOrderId === order.id && (
-                    <div className="absolute right-0 top-8 z-10 min-w-[140px] rounded-xl border border-[#DFE5F3] bg-white p-1 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => openNotePanel(order)}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#101936] hover:bg-[#F3F6FF]"
-                      >
-                        📝 หมายเหตุ
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {notePanelForOrderId === order.id && (
-                <div className="border-b border-[#DFE5F3] bg-[#F3F6FF] px-4 py-3 last:border-b-0">
-                  <div className="mb-2 text-xs font-medium text-[#687292]">
-                    หมายเหตุออเดอร์
-                  </div>
-
-                  <textarea
-                    value={noteDraft}
-                    onChange={(event) => setNoteDraft(event.target.value)}
-                    rows={3}
-                    placeholder="เพิ่มหมายเหตุสำหรับออเดอร์นี้..."
-                    className="w-full rounded-xl border border-[#DFE5F3] bg-white px-3 py-2 text-xs text-[#101936] outline-none placeholder:text-[#9AA5C7]"
-                  />
-
-                  <div className="mt-2 flex justify-end gap-2">
-                    {/* color is inline -- see StudioEntityModal.tsx's
-                        palette note. */}
-                    <button
-                      type="button"
-                      onClick={() => setNotePanelForOrderId(null)}
-                      className="rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium"
-                      style={{ color: "#687292" }}
-                    >
-                      ยกเลิก
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveNote(order.id)}
-                      disabled={isSavingNote}
-                      className="rounded-full bg-[#146BFF] px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
-                      style={{ color: "#FFFFFF" }}
-                    >
-                      {isSavingNote ? "กำลังบันทึก..." : "บันทึกหมายเหตุ"}
-                    </button>
-                  </div>
                 </div>
               )}
-
-              {docPanelForOrderId === order.id && (
-                <div className="border-b border-[#DFE5F3] bg-[#F3F6FF] px-4 py-3 last:border-b-0">
-                  <div className="mb-2 text-xs font-medium text-[#687292]">
-                    เอกสารคำสั่งซื้อ
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {DOC_TYPE_VALUES.map((docType) => {
-                      const issued = order.docsIssued.includes(docType);
-
-                      return (
-                        <div
-                          key={docType}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE5F3] bg-white px-3 py-2"
-                        >
-                          <span className="flex items-center gap-2 text-xs text-[#101936]">
-                            <LogoBadge
-                              abbr={DOC_TYPE_ABBR[docType]}
-                              bg={issued ? "#0CA30C" : "#CBD3E6"}
-                              size={16}
-                            />
-                            {DOC_TYPE_LABEL[docType]}
-                            <span className="text-[10px] text-[#687292]">
-                              {issued ? "(ออกแล้ว)" : "(ยังไม่ออก)"}
-                            </span>
-                          </span>
-
-                          {/* color is inline -- see StudioEntityModal.tsx's
-                              palette note: globals.css's unlayered
-                              `button { color: inherit }` beats any
-                              Tailwind text-* class on a <button>.
-                              Disabled/honestly labeled -- same convention
-                              as CommerceShippingTab.tsx: no document
-                              generation exists yet, so this never claims
-                              to do something it can't. */}
-                          <button
-                            type="button"
-                            disabled
-                            title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                            className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-2.5 py-1 text-[11px] font-medium opacity-60"
-                            style={{ color: "#687292" }}
-                          >
-                            {issued
-                              ? "ดาวน์โหลด (เร็วๆ นี้)"
-                              : "ออกเอกสาร (เร็วๆ นี้)"}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </Fragment>
-          ))}
+            </div>
+          </>
+        )}
       </div>
 
       {/* OwnerSidebar.tsx is a fixed w-[220px] flex sibling, not an

@@ -112,6 +112,10 @@ export type Order = {
   // was read. No per-order historical snapshot exists to make that exact
   // distinction, so this is the closest honest proxy available.
   isNewCustomer: boolean;
+  // Same CUS-0042 formula as owner-customers.ts's customerCode() -- derived
+  // from customerId, not a stored column. Null when the order has no
+  // matched customer at all.
+  customerCode: string | null;
   externalOrderId: string | null;
   items: OrderItem[];
   totalAmount: number;
@@ -119,6 +123,7 @@ export type Order = {
   courier: string | null;
   trackingNumber: string | null;
   docsIssued: DocType[];
+  note: string | null;
   createdAt: string;
   updatedAt: string;
 };

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { customerCode } from "@/lib/owner-customers";
 import { decryptToken, encryptToken } from "@/lib/token-encryption";
 import type {
   ConnectedShop,
@@ -130,6 +131,7 @@ type OrderRow = {
   courier: string | null;
   tracking_number: string | null;
   docs_issued: DocType[];
+  note: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -144,6 +146,8 @@ function mapOrder(row: OrderRow): Order {
     customerId: row.customer_id === null ? null : Number(row.customer_id),
     customerName: row.customer_name,
     isNewCustomer: row.customer_order_count === 1,
+    customerCode:
+      row.customer_id === null ? null : customerCode(Number(row.customer_id)),
     externalOrderId: row.external_order_id,
     items: row.items,
     totalAmount: Number(row.total_amount),
@@ -151,6 +155,7 @@ function mapOrder(row: OrderRow): Order {
     courier: row.courier,
     trackingNumber: row.tracking_number,
     docsIssued: row.docs_issued,
+    note: row.note,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -164,7 +169,7 @@ const ORDER_SELECT = `
     customers.order_count AS customer_order_count,
     orders.external_order_id, orders.items, orders.total_amount,
     orders.status, orders.courier, orders.tracking_number,
-    orders.docs_issued, orders.created_at, orders.updated_at
+    orders.docs_issued, orders.note, orders.created_at, orders.updated_at
   FROM orders
   JOIN connected_shops ON connected_shops.id = orders.shop_id
   LEFT JOIN customers ON customers.id = orders.customer_id
@@ -416,6 +421,61 @@ export async function updateOrderStatus(
   }
 
   return getOrder(tenantId, orderId);
+}
+
+// Separate from updateOrderStatus -- the Round 6 "การดำเนินการเพิ่มเติม"
+// dropdown's หมายเหตุ action is a one-field update, not a full status
+// change.
+export async function updateOrderNote(
+  tenantId: number,
+  orderId: number,
+  note: string | null,
+): Promise<Order | null> {
+  const result = await db.query<{ id: string }>(
+    `
+      UPDATE orders
+      SET note = $1, updated_at = NOW()
+      WHERE tenant_id = $2 AND id = $3
+      RETURNING id;
+    `,
+    [note, tenantId, orderId],
+  );
+
+  if (!result.rows[0]) {
+    return null;
+  }
+
+  return getOrder(tenantId, orderId);
+}
+
+// The manual-order CTA (Round 6, reaffirms Round 5 P1-3) needs a shopId to
+// attach the order to, but the Owner creating a manual order (from a
+// Facebook/LINE chat, not a connected marketplace) doesn't have one --
+// this finds or creates the tenant's one "manual" shop row on demand so
+// the manual-order form never has to expose shop/platform concepts to the
+// Owner at all.
+export async function getOrCreateManualShop(
+  tenantId: number,
+): Promise<ConnectedShop> {
+  const existing = await db.query<ConnectedShopRow>(
+    `
+      SELECT id, tenant_id, platform, shop_name, credentials_ciphertext,
+             connected_at, updated_at
+      FROM connected_shops
+      WHERE tenant_id = $1 AND platform = 'manual'
+      LIMIT 1;
+    `,
+    [tenantId],
+  );
+
+  if (existing.rows[0]) {
+    return mapConnectedShop(existing.rows[0]);
+  }
+
+  return createConnectedShop(tenantId, {
+    platform: "manual",
+    shopName: "ออเดอร์ทั่วไป (ไม่ผูกแพลตฟอร์ม)",
+  });
 }
 
 type ListingRow = {

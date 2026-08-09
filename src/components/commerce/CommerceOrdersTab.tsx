@@ -301,6 +301,14 @@ export default function CommerceOrdersTab({
   const [docPanelForOrderId, setDocPanelForOrderId] = useState<number | null>(
     null,
   );
+  const [actionsMenuForOrderId, setActionsMenuForOrderId] = useState<
+    number | null
+  >(null);
+  const [notePanelForOrderId, setNotePanelForOrderId] = useState<
+    number | null
+  >(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [isSavingNote, setIsSavingNote] = useState(false);
 
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState<ShopPlatform | "all">(
@@ -510,6 +518,46 @@ export default function CommerceOrdersTab({
       }
     } finally {
       setUpdatingOrderId(null);
+    }
+  }
+
+  function openNotePanel(order: Order) {
+    setActionsMenuForOrderId(null);
+    setNoteDraft(order.note ?? "");
+    setNotePanelForOrderId(order.id);
+  }
+
+  // Separate endpoint from handleStatusChange -- see commerce.ts's
+  // updateOrderNote comment: the หมายเหตุ action is a one-field update, not
+  // part of the status PATCH.
+  async function handleSaveNote(orderId: number) {
+    setIsSavingNote(true);
+
+    try {
+      const response = await fetch(
+        `/api/app/commerce/orders/${orderId}/note`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: noteDraft }),
+        },
+      );
+
+      if (!response.ok) {
+        return;
+      }
+
+      const body = (await response.json()) as { order: Order | null };
+
+      if (body.order) {
+        setOrders((prev) =>
+          prev.map((order) => (order.id === orderId ? body.order! : order)),
+        );
+      }
+
+      setNotePanelForOrderId(null);
+    } finally {
+      setIsSavingNote(false);
     }
   }
 
@@ -818,6 +866,15 @@ export default function CommerceOrdersTab({
                         ลูกค้าใหม่
                       </span>
                     )}
+                    {order.note && (
+                      <span
+                        title={order.note}
+                        aria-label={`มีหมายเหตุ: ${order.note}`}
+                        className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
+                      >
+                        📝 หมายเหตุ
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-[#687292]">
                     {SHOP_PLATFORM_LABEL[order.shopPlatform]} ·{" "}
@@ -894,7 +951,75 @@ export default function CommerceOrdersTab({
                     </option>
                   ))}
                 </select>
+
+                <div className="relative">
+                  {/* color is inline -- see StudioEntityModal.tsx's
+                      palette note. */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActionsMenuForOrderId((current) =>
+                        current === order.id ? null : order.id,
+                      )
+                    }
+                    aria-label={`การดำเนินการเพิ่มเติมสำหรับออเดอร์ #${order.id}`}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold hover:bg-[#F3F6FF]"
+                    style={{ color: "#687292" }}
+                  >
+                    ⋯
+                  </button>
+
+                  {actionsMenuForOrderId === order.id && (
+                    <div className="absolute right-0 top-8 z-10 min-w-[140px] rounded-xl border border-[#DFE5F3] bg-white p-1 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => openNotePanel(order)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#101936] hover:bg-[#F3F6FF]"
+                      >
+                        📝 หมายเหตุ
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
+
+              {notePanelForOrderId === order.id && (
+                <div className="border-b border-[#DFE5F3] bg-[#F3F6FF] px-4 py-3 last:border-b-0">
+                  <div className="mb-2 text-xs font-medium text-[#687292]">
+                    หมายเหตุออเดอร์
+                  </div>
+
+                  <textarea
+                    value={noteDraft}
+                    onChange={(event) => setNoteDraft(event.target.value)}
+                    rows={3}
+                    placeholder="เพิ่มหมายเหตุสำหรับออเดอร์นี้..."
+                    className="w-full rounded-xl border border-[#DFE5F3] bg-white px-3 py-2 text-xs text-[#101936] outline-none placeholder:text-[#9AA5C7]"
+                  />
+
+                  <div className="mt-2 flex justify-end gap-2">
+                    {/* color is inline -- see StudioEntityModal.tsx's
+                        palette note. */}
+                    <button
+                      type="button"
+                      onClick={() => setNotePanelForOrderId(null)}
+                      className="rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium"
+                      style={{ color: "#687292" }}
+                    >
+                      ยกเลิก
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveNote(order.id)}
+                      disabled={isSavingNote}
+                      className="rounded-full bg-[#146BFF] px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+                      style={{ color: "#FFFFFF" }}
+                    >
+                      {isSavingNote ? "กำลังบันทึก..." : "บันทึกหมายเหตุ"}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {docPanelForOrderId === order.id && (
                 <div className="border-b border-[#DFE5F3] bg-[#F3F6FF] px-4 py-3 last:border-b-0">

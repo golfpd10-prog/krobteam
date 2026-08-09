@@ -5,10 +5,12 @@ import { useEffect, useState } from "react";
 
 import StudioEntityModal from "@/components/studio/StudioEntityModal";
 
-// Full rebuild of the แชท tab into the mockup's 5-step wizard UX (Owner
-// decision, Round 4 C2, 2026-08-08) -- replaces StudioChatTab.tsx's
-// freeform chat-log interface. Reuses everything that was already real
-// rather than starting over:
+// Full rebuild of the แชท tab (Round 6: relabeled "สร้างรูป/วิดีโอ") into
+// the mockup's step-wizard UX (Owner decision, Round 4 C2, 2026-08-08;
+// expanded from 5 to 8 steps in Round 6 P1-4 -- see STEP_LABELS' comment
+// for the new step order) -- replaces StudioChatTab.tsx's freeform
+// chat-log interface. Reuses everything that was already real rather than
+// starting over:
 //   - Character/product pickers (Steps 1-2) pull the exact same
 //     /api/app/studio/characters|products data StudioSidebar.tsx already
 //     manages, and "+ เพิ่ม..." opens the same StudioEntityModal -- one
@@ -16,13 +18,16 @@ import StudioEntityModal from "@/components/studio/StudioEntityModal";
 //   - Generation itself calls the same /api/krobstudio/chat endpoint
 //     StudioChatTab.tsx used (generateAndReviewImageAsset, real credit
 //     ledger) -- the wizard's structured picks (character/product/
-//     composition/style/format) are composed into the "question" string
-//     that endpoint already expects, not a new generation path.
+//     composition/background/style/mood/format/extra details) are composed
+//     into the "question" string that endpoint already expects, not a new
+//     generation path. Image-only -- video has no generation call yet, see
+//     the honest stub in the bottom summary bar.
 //   - Credit-cost badge and the remainingCredit<0 -> "เติมเครดิต" button
 //     swap reuse the exact logic from the previous round's fix, unchanged.
-// Composition/style/format are fixed presets, not real entities -- there's
-// no "scene"/"style" management system to pull from (unlike characters/
-// products), matching the mockup's own preset-grid approach.
+// Composition/background/style/mood/format are fixed presets, not real
+// entities -- there's no "scene"/"style" management system to pull from
+// (unlike characters/products), matching the mockup's own preset-grid
+// approach.
 
 type StudioEntity = {
   id: number;
@@ -32,6 +37,24 @@ type StudioEntity = {
 };
 
 const IMAGE_CREDIT_COST = 15;
+
+// Round 6 P1-4 (confirmed via mockup): video generation itself still has
+// no backend (see the honest stub in the credit-summary bar below) --
+// these costs exist so the wizard's duration selector and credit display
+// are real/correct once a provider is wired up, not placeholders.
+type VideoDuration = "8" | "15" | "30";
+
+const VIDEO_DURATION_OPTIONS: { key: VideoDuration; label: string }[] = [
+  { key: "8", label: "8 วินาที" },
+  { key: "15", label: "15 วินาที" },
+  { key: "30", label: "30 วินาที" },
+];
+
+const VIDEO_CREDIT_COST: Record<VideoDuration, number> = {
+  "8": 35,
+  "15": 60,
+  "30": 105,
+};
 
 const COMPOSITION_OPTIONS: { key: string; label: string; hint: string }[] = [
   {
@@ -63,20 +86,72 @@ const STYLE_OPTIONS: { key: string; label: string }[] = [
   { key: "vintage", label: "วินเทจ อบอุ่น" },
 ];
 
+// Round 6 P1-4 (confirmed via mockup): no exact preset list was given
+// (unlike Brand Identity's P1-5, which named its 4 tones explicitly) --
+// these follow the same key/label/hint shape as COMPOSITION_OPTIONS above
+// and are picked to be a genuinely different axis from STYLE_OPTIONS
+// (visual look) rather than overlapping it: this step is about the
+// physical scene behind the subject.
+const BACKGROUND_OPTIONS: { key: string; label: string; hint: string }[] = [
+  {
+    key: "studio",
+    label: "สตูดิโอพื้นเรียบ",
+    hint: "พื้นหลังเรียบสีเดียว เน้นตัวสินค้าเป็นหลัก",
+  },
+  {
+    key: "cafe",
+    label: "คาเฟ่ / ร้านอาหาร",
+    hint: "บรรยากาศร้านกาแฟหรือร้านอาหาร",
+  },
+  {
+    key: "outdoor",
+    label: "กลางแจ้ง ธรรมชาติ",
+    hint: "ฉากกลางแจ้ง แสงธรรมชาติ",
+  },
+  {
+    key: "home",
+    label: "ในบ้าน บรรยากาศอบอุ่น",
+    hint: "มุมในบ้านหรือไลฟ์สไตล์ประจำวัน",
+  },
+];
+
+// Round 6 P1-4 (confirmed via mockup): this step is about the tone/feel a
+// character conveys (voice, expression, energy) -- a different axis again
+// from both STYLE_OPTIONS (visual look) and BACKGROUND_OPTIONS (scene).
+const MOOD_OPTIONS: { key: string; label: string }[] = [
+  { key: "cheerful", label: "สดใส ร่าเริง" },
+  { key: "warm", label: "อบอุ่น เป็นกันเอง" },
+  { key: "confident", label: "มั่นใจ หรูหรา" },
+  { key: "energetic", label: "กระตือรือร้น มีพลัง" },
+];
+
 const FORMAT_OPTIONS: { key: string; label: string }[] = [
   { key: "square", label: "สี่เหลี่ยมจัตุรัส (1:1)" },
   { key: "portrait", label: "แนวตั้ง (4:5)" },
   { key: "landscape", label: "แนวนอน (16:9)" },
 ];
 
-type WizardStepKey = 1 | 2 | 3 | 4 | 5;
+type WizardStepKey = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
+// Round 6 (Owner confirmed): "รูปแบบ" -> "ขนาด" (step 7, unchanged
+// position/meaning -- still the aspect-ratio picker, FORMAT_OPTIONS).
+// Steps 4 (พื้นหลัง) and 6 (การพูดและมูดอารมณ์) are new (P1-4) -- placed
+// next to the existing step each is closest in kind to (พื้นหลัง next to
+// องค์ประกอบภาพ, both about the physical scene; การพูดและมูดอารมณ์ next to
+// สไตล์ที่อยากได้, both about tone/feel) since no mockup-confirmed step
+// order was given for exactly where they slot in. Step 8
+// (รายละเอียดเพิ่มเติม, the Owner's "ช่องที่ 6" free-text field from an
+// earlier conversation) is last, a catch-all for anything the presets
+// above don't cover.
 const STEP_LABELS: Record<WizardStepKey, string> = {
   1: "เลือกมะลิ",
   2: "เลือกสินค้า",
   3: "องค์ประกอบภาพที่ต้องการ",
-  4: "สไตล์ที่อยากได้",
-  5: "รูปแบบเนื้อหาสุดท้าย",
+  4: "พื้นหลัง",
+  5: "สไตล์ที่อยากได้",
+  6: "การพูดและมูดอารมณ์",
+  7: "ขนาด",
+  8: "รายละเอียดเพิ่มเติม",
 };
 
 export default function StudioCreateWizard({
@@ -94,8 +169,12 @@ export default function StudioCreateWizard({
   const [characterId, setCharacterId] = useState<number | null>(null);
   const [productId, setProductId] = useState<number | null>(null);
   const [composition, setComposition] = useState(COMPOSITION_OPTIONS[0].key);
+  const [background, setBackground] = useState(BACKGROUND_OPTIONS[0].key);
   const [style, setStyle] = useState(STYLE_OPTIONS[0].key);
+  const [mood, setMood] = useState(MOOD_OPTIONS[0].key);
   const [format, setFormat] = useState<string | null>(null);
+  const [extraDetails, setExtraDetails] = useState("");
+  const [videoDuration, setVideoDuration] = useState<VideoDuration>("8");
   const [openStep, setOpenStep] = useState<WizardStepKey | null>(1);
   const [addEntityType, setAddEntityType] = useState<
     "character" | "product" | null
@@ -191,22 +270,30 @@ export default function StudioCreateWizard({
   const selectedComposition =
     COMPOSITION_OPTIONS.find((c) => c.key === composition) ??
     COMPOSITION_OPTIONS[0];
+  const selectedBackground =
+    BACKGROUND_OPTIONS.find((b) => b.key === background) ??
+    BACKGROUND_OPTIONS[0];
   const selectedStyle =
     STYLE_OPTIONS.find((s) => s.key === style) ?? STYLE_OPTIONS[0];
+  const selectedMood =
+    MOOD_OPTIONS.find((m) => m.key === mood) ?? MOOD_OPTIONS[0];
 
-  // null balance = still loading. IMAGE_CREDIT_COST is the only real cost
-  // this wizard ever charges (video isn't wired up, see the toggle below),
-  // so this is exact, not an estimate -- same logic as the previous
-  // chat-based UI.
-  const remainingCredit =
-    balance === null ? null : balance - IMAGE_CREDIT_COST;
+  // null balance = still loading. Video's cost is shown for real (Owner
+  // decided: build the full duration/credit UI now) even though
+  // generating a video isn't wired up yet -- see the honest stub in the
+  // credit-summary bar below, which is what actually prevents a video
+  // "generate" click from charging anything.
+  const creditCost =
+    contentType === "image" ? IMAGE_CREDIT_COST : VIDEO_CREDIT_COST[videoDuration];
+  const remainingCredit = balance === null ? null : balance - creditCost;
   const hasInsufficientCredit =
     remainingCredit !== null && remainingCredit < 0;
 
   // Structured wizard picks -> one natural-language prompt for the
   // existing /api/krobstudio/chat endpoint, which only ever accepted a
   // freeform "question" string -- this is the same generation path
-  // StudioChatTab.tsx used, not a new one.
+  // StudioChatTab.tsx used, not a new one. Image-only (video has no
+  // generation call to feed this into yet).
   function buildPrompt(): string {
     const parts: string[] = [];
 
@@ -223,7 +310,9 @@ export default function StudioCreateWizard({
     }
 
     parts.push(selectedComposition.hint);
+    parts.push(`ฉากหลัง ${selectedBackground.hint}`);
     parts.push(`สไตล์ภาพแบบ ${selectedStyle.label}`);
+    parts.push(`อารมณ์และท่าทาง ${selectedMood.label}`);
 
     if (format) {
       const formatLabel = FORMAT_OPTIONS.find((f) => f.key === format)?.label;
@@ -231,6 +320,10 @@ export default function StudioCreateWizard({
       if (formatLabel) {
         parts.push(`อัตราส่วนภาพ ${formatLabel}`);
       }
+    }
+
+    if (extraDetails.trim()) {
+      parts.push(extraDetails.trim());
     }
 
     return parts.join(" ");
@@ -300,50 +393,10 @@ export default function StudioCreateWizard({
     setOpenStep((current) => (current === step ? null : step));
   }
 
-  if (contentType === "video") {
-    return (
-      <div className="flex flex-col gap-5 lg:flex-row">
-        <section className="flex-1 rounded-[18px] border border-[#DFE5F3] bg-white p-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
-          <div className="mb-4 flex items-center gap-2">
-            {(["image", "video"] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setContentType(type)}
-                className="rounded-full px-4 py-1.5 text-[12.5px] font-semibold"
-                style={{
-                  background: type === contentType ? "#146BFF" : "#E8EDFA",
-                  color: type === contentType ? "#FFFFFF" : "#687292",
-                }}
-              >
-                {type === "image" ? "รูปภาพ" : "วิดีโอ"}
-              </button>
-            ))}
-          </div>
-
-          {/* Honest stub, same convention as StudioAutoEditTab.tsx -- no
-              video-generation API exists yet (see the earlier Kie.ai/
-              Runway/Veo/Luma/Pika research pass), so this never claims a
-              capability that isn't built. */}
-          <div className="flex min-h-[300px] flex-col items-center justify-center gap-3 rounded-[14px] border border-dashed border-[#CBD3E6] px-6 text-center">
-            <span className="text-[28px]">▶</span>
-            <p className="text-[13.5px] font-semibold text-[#101936]">
-              สร้างวิดีโอยังไม่เปิดใช้งาน
-            </p>
-            <p className="max-w-[320px] text-[12px] text-[#687292]">
-              ตอนนี้ Studio รองรับการสร้างรูปภาพเท่านั้น
-              ระบบสร้างวิดีโอกำลังอยู่ระหว่างพัฒนาค่ะ
-            </p>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col gap-5 lg:flex-row">
       <section className="min-w-0 flex-1 rounded-[18px] border border-[#DFE5F3] bg-white p-5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
-        <div className="mb-4 flex items-center gap-2">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           {(["image", "video"] as const).map((type) => (
             <button
               key={type}
@@ -358,6 +411,30 @@ export default function StudioCreateWizard({
               {type === "image" ? "รูปภาพ" : "วิดีโอ"}
             </button>
           ))}
+
+          {/* Round 6 (Owner confirmed): video is just a toggle, not a mode
+              switch that hides the steps below -- duration is the one
+              genuinely video-only addition, shown inline here rather than
+              as its own full accordion step. */}
+          {contentType === "video" && (
+            <div className="flex items-center gap-1.5 rounded-full bg-[#F3F6FF] p-0.5">
+              {VIDEO_DURATION_OPTIONS.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  onClick={() => setVideoDuration(option.key)}
+                  className="rounded-full px-3 py-1 text-[11.5px] font-semibold"
+                  style={{
+                    background:
+                      videoDuration === option.key ? "#101936" : "transparent",
+                    color: videoDuration === option.key ? "#FFFFFF" : "#687292",
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Step 1: เลือกมะลิ (character) */}
@@ -554,7 +631,7 @@ export default function StudioCreateWizard({
           </div>
         )}
 
-        {/* Step 4: สไตล์ที่อยากได้ */}
+        {/* Step 4: พื้นหลัง (new, Round 6 P1-4) */}
         <button
           type="button"
           onClick={() => toggleStep(4)}
@@ -572,7 +649,7 @@ export default function StudioCreateWizard({
               {STEP_LABELS[4]}
             </span>
             <span className="block truncate text-[13px] font-semibold text-[#101936]">
-              {selectedStyle.label}
+              {selectedBackground.label}
             </span>
           </span>
           <span aria-hidden className="text-[#5270c8]">
@@ -582,28 +659,34 @@ export default function StudioCreateWizard({
 
         {openStep === 4 && (
           <div className="mb-4 mt-2 grid grid-cols-2 gap-2">
-            {STYLE_OPTIONS.map((option) => (
+            {BACKGROUND_OPTIONS.map((option) => (
               <button
                 key={option.key}
                 type="button"
                 onClick={() => {
-                  setStyle(option.key);
+                  setBackground(option.key);
                   setOpenStep(5);
                 }}
-                className="rounded-[11px] border p-2.5 text-left text-[12px] font-semibold"
+                className="rounded-[11px] border p-2.5 text-left"
                 style={{
-                  borderColor: style === option.key ? "#146BFF" : "#DFE5F3",
-                  background: style === option.key ? "#F6F9FF" : "#FDFCF9",
-                  color: "#101936",
+                  borderColor:
+                    background === option.key ? "#146BFF" : "#DFE5F3",
+                  background:
+                    background === option.key ? "#F6F9FF" : "#FDFCF9",
                 }}
               >
-                {option.label}
+                <div className="text-[12px] font-semibold text-[#101936]">
+                  {option.label}
+                </div>
+                <div className="mt-0.5 text-[10.5px] text-[#687292]">
+                  {option.hint}
+                </div>
               </button>
             ))}
           </div>
         )}
 
-        {/* Step 5: รูปแบบเนื้อหาสุดท้าย */}
+        {/* Step 5: สไตล์ที่อยากได้ */}
         <button
           type="button"
           onClick={() => toggleStep(5)}
@@ -621,9 +704,7 @@ export default function StudioCreateWizard({
               {STEP_LABELS[5]}
             </span>
             <span className="block truncate text-[13px] font-semibold text-[#101936]">
-              {format
-                ? FORMAT_OPTIONS.find((f) => f.key === format)?.label
-                : "ยังไม่ได้ระบุ"}
+              {selectedStyle.label}
             </span>
           </span>
           <span aria-hidden className="text-[#5270c8]">
@@ -632,7 +713,107 @@ export default function StudioCreateWizard({
         </button>
 
         {openStep === 5 && (
-          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="mb-4 mt-2 grid grid-cols-2 gap-2">
+            {STYLE_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                onClick={() => {
+                  setStyle(option.key);
+                  setOpenStep(6);
+                }}
+                className="rounded-[11px] border p-2.5 text-left text-[12px] font-semibold"
+                style={{
+                  borderColor: style === option.key ? "#146BFF" : "#DFE5F3",
+                  background: style === option.key ? "#F6F9FF" : "#FDFCF9",
+                  color: "#101936",
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Step 6: การพูดและมูดอารมณ์ (new, Round 6 P1-4) */}
+        <button
+          type="button"
+          onClick={() => toggleStep(6)}
+          className="mt-2 flex w-full min-h-[56px] items-center gap-3 rounded-[11px] border px-3 py-2.5 text-left transition-colors"
+          style={{
+            borderColor: openStep === 6 ? "#9db3ed" : "#DFE5F3",
+            background: openStep === 6 ? "#F6F9FF" : "#FFFFFF",
+          }}
+        >
+          <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-[#E8EDFA] text-[12px] font-bold text-[#2855DA]">
+            6
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[10.5px] text-[#687292]">
+              {STEP_LABELS[6]}
+            </span>
+            <span className="block truncate text-[13px] font-semibold text-[#101936]">
+              {selectedMood.label}
+            </span>
+          </span>
+          <span aria-hidden className="text-[#5270c8]">
+            {openStep === 6 ? "⌃" : "⌄"}
+          </span>
+        </button>
+
+        {openStep === 6 && (
+          <div className="mb-4 mt-2 grid grid-cols-2 gap-2">
+            {MOOD_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                onClick={() => {
+                  setMood(option.key);
+                  setOpenStep(7);
+                }}
+                className="rounded-[11px] border p-2.5 text-left text-[12px] font-semibold"
+                style={{
+                  borderColor: mood === option.key ? "#146BFF" : "#DFE5F3",
+                  background: mood === option.key ? "#F6F9FF" : "#FDFCF9",
+                  color: "#101936",
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Step 7: ขนาด (was "รูปแบบเนื้อหาสุดท้าย" -- Owner confirmed rename) */}
+        <button
+          type="button"
+          onClick={() => toggleStep(7)}
+          className="mt-2 flex w-full min-h-[56px] items-center gap-3 rounded-[11px] border px-3 py-2.5 text-left transition-colors"
+          style={{
+            borderColor: openStep === 7 ? "#9db3ed" : "#DFE5F3",
+            background: openStep === 7 ? "#F6F9FF" : "#FFFFFF",
+          }}
+        >
+          <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-[#E8EDFA] text-[12px] font-bold text-[#2855DA]">
+            7
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[10.5px] text-[#687292]">
+              {STEP_LABELS[7]}
+            </span>
+            <span className="block truncate text-[13px] font-semibold text-[#101936]">
+              {format
+                ? FORMAT_OPTIONS.find((f) => f.key === format)?.label
+                : "ยังไม่ได้ระบุ"}
+            </span>
+          </span>
+          <span aria-hidden className="text-[#5270c8]">
+            {openStep === 7 ? "⌃" : "⌄"}
+          </span>
+        </button>
+
+        {openStep === 7 && (
+          <div className="mb-4 mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
             {FORMAT_OPTIONS.map((option) => (
               <button
                 key={option.key}
@@ -652,6 +833,45 @@ export default function StudioCreateWizard({
                 {option.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {/* Step 8: รายละเอียดเพิ่มเติม (new, the Owner's "ช่องที่ 6" free-text
+            field) */}
+        <button
+          type="button"
+          onClick={() => toggleStep(8)}
+          className="mt-2 flex w-full min-h-[56px] items-center gap-3 rounded-[11px] border px-3 py-2.5 text-left transition-colors"
+          style={{
+            borderColor: openStep === 8 ? "#9db3ed" : "#DFE5F3",
+            background: openStep === 8 ? "#F6F9FF" : "#FFFFFF",
+          }}
+        >
+          <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-[#E8EDFA] text-[12px] font-bold text-[#2855DA]">
+            8
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[10.5px] text-[#687292]">
+              {STEP_LABELS[8]}
+            </span>
+            <span className="block truncate text-[13px] font-semibold text-[#101936]">
+              {extraDetails.trim() || "ไม่มี (ไม่บังคับ)"}
+            </span>
+          </span>
+          <span aria-hidden className="text-[#5270c8]">
+            {openStep === 8 ? "⌃" : "⌄"}
+          </span>
+        </button>
+
+        {openStep === 8 && (
+          <div className="mb-4 mt-2">
+            <textarea
+              value={extraDetails}
+              onChange={(event) => setExtraDetails(event.target.value)}
+              rows={3}
+              placeholder="ระบุรายละเอียดเพิ่มเติมที่ต้องการ เช่น มุมกล้อง แสง หรือองค์ประกอบพิเศษ..."
+              className="w-full rounded-[11px] border border-[#DFE5F3] bg-[#FDFCF9] px-3 py-2.5 text-[12.5px] text-[#101936] outline-none placeholder:text-[#9AA5C7] focus:border-[#146BFF]"
+            />
           </div>
         )}
 
@@ -730,7 +950,13 @@ export default function StudioCreateWizard({
 
         {/* Bottom summary bar -- product thumbnail, credit cost,
             remainingCredit<0 -> "เติมเครดิต" swap. Reuses the exact
-            credit-gating logic from the previous chat-based UI, unchanged. */}
+            credit-gating logic from the previous chat-based UI, unchanged
+            for the image path. Video shows its real cost (Owner decided:
+            build the full duration/credit UI now) but the button itself is
+            an honest disabled stub -- same convention as
+            StudioAutoEditTab.tsx and the earlier full-panel stub this
+            replaced -- since no video-generation API exists yet (see the
+            earlier Kie.ai/Runway/Veo/Luma/Pika research pass). */}
         <div className="mt-3 rounded-[15px] border border-[#DFE5F3] bg-white p-3.5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
           <div className="mb-2.5 flex items-center gap-2.5">
             {selectedProduct?.referenceImageUrl ? (
@@ -750,12 +976,22 @@ export default function StudioCreateWizard({
               </div>
               <div className="text-[10.5px] text-[#687292]">
                 เครดิต {balance === null ? "…" : balance.toLocaleString("th-TH")} · ใช้{" "}
-                {IMAGE_CREDIT_COST}
+                {creditCost}
               </div>
             </div>
           </div>
 
-          {hasInsufficientCredit ? (
+          {contentType === "video" ? (
+            <button
+              type="button"
+              disabled
+              title="ระบบสร้างวิดีโอกำลังอยู่ระหว่างพัฒนา"
+              className="flex min-h-[42px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#DFE5F3] text-[13px] font-semibold opacity-60"
+              style={{ color: "#687292" }}
+            >
+              สร้างวิดีโอ (เร็วๆ นี้)
+            </button>
+          ) : hasInsufficientCredit ? (
             <Link
               href="/app/billing"
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#C98500] text-[13px] font-semibold"

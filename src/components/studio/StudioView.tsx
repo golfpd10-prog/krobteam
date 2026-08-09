@@ -18,13 +18,14 @@ import StudioSidebar from "@/components/studio/StudioSidebar";
 type StudioTab = "chat" | "auto-edit" | "library" | "post";
 
 const TABS: { key: StudioTab; label: string }[] = [
-  { key: "chat", label: "แชท" },
+  { key: "chat", label: "สร้างรูป/วิดีโอ" },
   { key: "auto-edit", label: "ตัดต่ออัตโนมัติ" },
   { key: "library", label: "คลังผลงาน" },
   { key: "post", label: "โพสต์" },
 ];
 
-// Round 6 (Owner confirmed): removed from the generation screen (แชท) --
+// Round 6 (Owner confirmed): removed from the generation screen
+// (สร้างรูป/วิดีโอ, key: "chat") --
 // the wizard's own Steps 1-2 already have their own character/product
 // picker (independent fetch, same API, see StudioCreateWizard.tsx's own
 // note), so the docked panel there was a pure visual duplicate, not a

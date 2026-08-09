@@ -5,6 +5,7 @@ import { useState } from "react";
 import CommerceOrdersTab from "@/components/commerce/CommerceOrdersTab";
 import CommerceProductsTab from "@/components/commerce/CommerceProductsTab";
 import CommerceShippingTab from "@/components/commerce/CommerceShippingTab";
+import type { CompanyInfo } from "@/lib/owner-tenant";
 
 // Palette re-pointed 2026-08-07 to the new mockup's blue/cyan/purple
 // theme -- same arbitrary-hex-class approach as before (this module isn't
@@ -22,7 +23,13 @@ const TABS: { key: CommerceTab; label: string; glyph: string }[] = [
   { key: "shipping", label: "ขนส่ง/เอกสาร", glyph: "🚚" },
 ];
 
-export default function CommerceView({ tenantId }: { tenantId: number }) {
+export default function CommerceView({
+  tenantId,
+  companyInfo,
+}: {
+  tenantId: number;
+  companyInfo: CompanyInfo | null;
+}) {
   const [tab, setTab] = useState<CommerceTab>("orders");
 
   return (
@@ -65,7 +72,9 @@ export default function CommerceView({ tenantId }: { tenantId: number }) {
       <div className="px-4 py-5 md:px-[clamp(20px,4vw,54px)] md:py-6">
         {tab === "orders" && <CommerceOrdersTab tenantId={tenantId} />}
         {tab === "products" && <CommerceProductsTab tenantId={tenantId} />}
-        {tab === "shipping" && <CommerceShippingTab tenantId={tenantId} />}
+        {tab === "shipping" && (
+          <CommerceShippingTab tenantId={tenantId} companyInfo={companyInfo} />
+        )}
       </div>
     </div>
   );

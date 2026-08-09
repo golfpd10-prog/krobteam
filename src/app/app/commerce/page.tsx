@@ -1,6 +1,7 @@
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import CommerceView from "@/components/commerce/CommerceView";
 import { requireOwnerUser } from "@/lib/owner-auth";
+import { getCompanyInfo } from "@/lib/owner-tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -15,5 +16,12 @@ export default async function CommercePage() {
     return <AdminPreviewNotice />;
   }
 
-  return <CommerceView tenantId={user.tenantId} />;
+  // Fetched server-side (same as /app/company's page.tsx) rather than
+  // adding a GET /api/app/company route just for this -- the Shipping
+  // tab's document-template preview (Round 6) needs real shop
+  // name/address/tax ID/logo to render against, same source of truth
+  // Company's own profile tab already reads and writes.
+  const companyInfo = await getCompanyInfo(user.tenantId);
+
+  return <CommerceView tenantId={user.tenantId} companyInfo={companyInfo} />;
 }

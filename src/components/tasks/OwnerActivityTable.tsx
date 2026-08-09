@@ -30,7 +30,7 @@ function formatDate(value: string): string {
 }
 
 type ActivityStatusFilter =
-  | "needsOwnerReview"
+  | "workflowFailed"
   | "awaitingApproval"
   | "inProgress"
   | "done"
@@ -49,9 +49,9 @@ const ACTIVITY_STATUS_FILTERS: {
   matches: (statusKey: UnifiedTaskStatusKey) => boolean;
 }[] = [
   {
-    key: "needsOwnerReview",
-    label: "ต้องให้คุณตรวจเองค่ะ",
-    matches: (statusKey) => statusKey === "needsOwnerReview",
+    key: "workflowFailed",
+    label: "เวิร์กโฟลว์ล้มเหลว",
+    matches: (statusKey) => statusKey === "workflowFailed",
   },
   {
     key: "awaitingApproval",
@@ -83,7 +83,7 @@ const ACTIVITY_STATUS_FILTERS: {
 
 // Two dashboard status cards don't map onto a single tab above:
 // - "รออนุมัติ" (formerly "รอคุณตัดสินใจ") is the dashboard's combined count
-//   of needsOwnerReview + awaitingApproval (see summarizeOwnerActivity) --
+//   of workflowFailed + awaitingApproval (see summarizeOwnerActivity) --
 //   two tabs here, one number there.
 // - "เสร็จแล้วเดือนนี้" additionally restricts "done" to the current
 //   month (same createdAt-based month check summarizeOwnerActivity uses).
@@ -190,7 +190,7 @@ export default function OwnerActivityTable({
 
     if (statusFilter === "awaitingDecision") {
       return (
-        row.statusKey === "needsOwnerReview" ||
+        row.statusKey === "workflowFailed" ||
         row.statusKey === "awaitingApproval"
       );
     }

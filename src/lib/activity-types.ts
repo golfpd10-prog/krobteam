@@ -95,7 +95,7 @@ export function summarizeOwnerActivity(
     (stats, row) => {
       if (
         row.statusKey === "awaitingApproval" ||
-        row.statusKey === "needsOwnerReview"
+        row.statusKey === "workflowFailed"
       ) {
         stats.awaitingDecision += 1;
       } else if (row.statusKey === "rejected") {
@@ -137,12 +137,13 @@ export function summarizeOwnerActivity(
 export function describeOwnerActivity(
   row: OwnerActivityRow,
 ): { icon: string; text: string } {
-  // Round 6: needsOwnerReview no longer covers QA-escalation approvals
-  // (merged into awaitingApproval below, same reasoning as
-  // task-status.ts's getUnifiedTaskStatus) -- this branch now fires only
-  // for a crashed workflow pipeline, so the copy describes that instead of
-  // the old "team went back and forth" QA-escalation framing.
-  if (row.statusKey === "needsOwnerReview") {
+  // Round 6: this key (renamed workflowFailed, was needsOwnerReview) no
+  // longer covers QA-escalation approvals (merged into awaitingApproval
+  // below, same reasoning as task-status.ts's getUnifiedTaskStatus) -- this
+  // branch now fires only for a crashed workflow pipeline, so the copy
+  // describes that instead of the old "team went back and forth"
+  // QA-escalation framing.
+  if (row.statusKey === "workflowFailed") {
     return {
       icon: "⚠️",
       text: `งาน "${row.title}" เกิดปัญหาระหว่างดำเนินการ ต้องการให้คุณตรวจสอบ`,

@@ -18,7 +18,7 @@ export type UnifiedTaskStatusKey =
   | "gateNua"
   | "gatePloy"
   | "gateMali"
-  | "needsOwnerReview"
+  | "workflowFailed"
   | "awaitingApproval"
   | "done"
   | "rejected"
@@ -53,7 +53,7 @@ const STATIC_LABELS: Record<
 > = {
   notStarted: "ยังไม่เริ่ม",
   inProgress: "กำลังดำเนินการ",
-  needsOwnerReview: "ต้องให้คุณตรวจเองค่ะ",
+  workflowFailed: "เวิร์กโฟลว์ล้มเหลว",
   awaitingApproval: "รออนุมัติ",
   done: "เสร็จแล้ว",
   rejected: "ถูกปฏิเสธ",
@@ -84,7 +84,10 @@ export function getUnifiedTaskStatus(
   // branch below (crashed pipeline, no pending approval row at all -- see
   // that branch's own comment for why conflating the two would be
   // misleading: the Task Detail page's approve/reject UI only renders when
-  // a real pendingApproval exists).
+  // a real pendingApproval exists). That branch was renamed workflowFailed
+  // (Owner confirmed, 2026-08-09) once it no longer meant anything but a
+  // crashed pipeline -- the old needsOwnerReview name/label were a leftover
+  // from when this key covered both cases.
   if (input.pendingApprovalType !== null) {
     return {
       key: "awaitingApproval",
@@ -117,8 +120,8 @@ export function getUnifiedTaskStatus(
   // already-approved content look like it had vanished.
   if (input.workflowStatus === "failed") {
     return {
-      key: "needsOwnerReview",
-      label: STATIC_LABELS.needsOwnerReview,
+      key: "workflowFailed",
+      label: STATIC_LABELS.workflowFailed,
     };
   }
 
@@ -149,7 +152,7 @@ export const UNIFIED_STATUS_DOT_CLASSES: Record<
   gateNua: "bg-owner-warning",
   gatePloy: "bg-owner-warning",
   gateMali: "bg-owner-warning",
-  needsOwnerReview: "bg-owner-critical",
+  workflowFailed: "bg-owner-critical",
   awaitingApproval: "bg-owner-warning",
   done: "bg-owner-good",
   rejected: "bg-owner-critical",
@@ -165,7 +168,7 @@ export const UNIFIED_STATUS_BADGE_CLASSES: Record<
   gateNua: "bg-owner-warning-bg text-[#8a6100]",
   gatePloy: "bg-owner-warning-bg text-[#8a6100]",
   gateMali: "bg-owner-warning-bg text-[#8a6100]",
-  needsOwnerReview: "bg-owner-critical-bg text-[#a02020]",
+  workflowFailed: "bg-owner-critical-bg text-[#a02020]",
   awaitingApproval: "bg-owner-warning-bg text-[#8a6100]",
   done: "bg-owner-good-bg text-[#0a7a0a]",
   rejected: "bg-owner-critical-bg text-[#a02020]",

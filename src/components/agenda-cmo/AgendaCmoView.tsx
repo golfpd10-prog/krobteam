@@ -4,6 +4,16 @@ import { useState } from "react";
 
 import type { ScheduledPost } from "@/lib/studio-schedule-types";
 
+// timeZone pinned explicitly -- without it this defaults to the running
+// environment's ambient timezone, which differs between the server (Node
+// process) and the browser. This page's initial state is server-rendered
+// real data (initialPosts, from page.tsx's server-side
+// listScheduledPosts()), not an empty-then-client-fetch placeholder, so
+// the mismatch showed up as a hydration error on every single load
+// instead of staying latent -- same root cause already fixed elsewhere
+// in this codebase (see commit 0817804's ConnectionsManager.tsx/
+// KnowledgeBaseManager.tsx fix), just missed here since this file didn't
+// exist yet at the time of that sweep.
 function formatScheduledAt(iso: string): string {
   return new Date(iso).toLocaleString("th-TH", {
     weekday: "short",
@@ -12,6 +22,7 @@ function formatScheduledAt(iso: string): string {
     year: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "Asia/Bangkok",
   });
 }
 

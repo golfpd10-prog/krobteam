@@ -194,6 +194,13 @@ function formatBaht(amount: number): string {
   return `${amount.toLocaleString("th-TH")} บาท`;
 }
 
+// timeZone pinned explicitly -- same hydration-mismatch class as
+// AgendaCmoView.tsx's formatScheduledAt (see its comment). Doesn't
+// currently trigger a hydration warning here since `orders` starts empty
+// and only ever populates via this component's own client-side fetch
+// (never server-provided), but the bug would resurface the moment this
+// data ever becomes SSR-provided -- fixing now rather than leaving a
+// latent copy of the same mistake.
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("th-TH", {
     day: "numeric",
@@ -201,6 +208,7 @@ function formatDate(iso: string): string {
     year: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "Asia/Bangkok",
   });
 }
 

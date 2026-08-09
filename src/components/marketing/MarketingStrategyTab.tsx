@@ -29,11 +29,18 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
   cancelled: { label: "ยกเลิกแล้ว", color: "#687292" },
 };
 
+// timeZone pinned explicitly -- same hydration-mismatch class as
+// AgendaCmoView.tsx's formatScheduledAt (see its comment). Doesn't
+// currently trigger a hydration warning here since `campaigns` starts
+// null and only ever populates via this component's own client-side
+// fetch, but the bug would resurface the moment this data ever becomes
+// SSR-provided -- fixing now rather than leaving a latent copy.
 function formatDate(value: string): string {
   return new Date(value).toLocaleDateString("th-TH", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Bangkok",
   });
 }
 

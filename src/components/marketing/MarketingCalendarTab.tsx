@@ -70,6 +70,31 @@ const STATUS_COLOR: Record<string, string> = {
 
 const WEEKDAY_LABELS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 
+// Same hydration-mismatch class as AgendaCmoView.tsx's formatScheduledAt
+// (see its comment) -- unlike dateKey/selectedDay below (which only ever
+// run against client-fetched data, never during the actual SSR pass, so
+// they're latent rather than live), this one runs synchronously as
+// useState's lazy initializer and directly drives monthLabel/grid in the
+// very first render. now.getFullYear()/getMonth() read the ambient
+// runtime timezone (server vs. browser), which only disagrees on which
+// month it is during the ~7h/day window where UTC and Asia/Bangkok dates
+// differ AND that window crosses a month boundary -- rare, but a real
+// hydration mismatch when it happens. Reading the parts through
+// Intl.DateTimeFormat pinned to Asia/Bangkok makes both sides agree
+// regardless of the runtime's own timezone.
+function getBangkokYearMonth(date: Date): { year: number; month: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "numeric",
+  }).formatToParts(date);
+
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value) - 1;
+
+  return { year, month };
+}
+
 function dateKey(value: string): string {
   const d = new Date(value);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -103,10 +128,7 @@ export default function MarketingCalendarTab({
 }) {
   const [data, setData] = useState<CalendarData | null>(null);
   const [accountFilter, setAccountFilter] = useState<string>("all");
-  const [cursor, setCursor] = useState(() => {
-    const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() };
-  });
+  const [cursor, setCursor] = useState(() => getBangkokYearMonth(new Date()));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   useEffect(() => {
@@ -159,7 +181,7 @@ export default function MarketingCalendarTab({
   const grid = buildMonthGrid(cursor.year, cursor.month);
   const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleDateString(
     "th-TH",
-    { month: "long", year: "numeric" },
+    { month: "long", year: "numeric", timeZone: "Asia/Bangkok" },
   );
 
   const selectedPosts = selectedDay ? postsByDay.get(selectedDay) ?? [] : [];

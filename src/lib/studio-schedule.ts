@@ -1,0 +1,116 @@
+import { db } from "@/lib/db";
+import type { ScheduledPost } from "@/lib/studio-schedule-types";
+
+// Server-only (imports db.ts/pg) -- never import this from a "use client"
+// component, same convention as commerce.ts/owner-customers.ts. UI reaches
+// this exclusively through /api/app/studio/scheduled-posts routes.
+
+type ScheduledPostRow = {
+  id: string;
+  tenant_id: string;
+  social_account_id: string;
+  page_name: string;
+  studio_asset_id: string;
+  file_url: string;
+  studio_product_id: string | null;
+  product_name: string | null;
+  caption: string | null;
+  scheduled_at: string;
+  created_at: string;
+};
+
+function mapScheduledPost(row: ScheduledPostRow): ScheduledPost {
+  return {
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    socialAccountId: Number(row.social_account_id),
+    pageName: row.page_name,
+    studioAssetId: Number(row.studio_asset_id),
+    assetFileUrl: row.file_url,
+    studioProductId:
+      row.studio_product_id === null ? null : Number(row.studio_product_id),
+    productName: row.product_name,
+    caption: row.caption,
+    scheduledAt: row.scheduled_at,
+    createdAt: row.created_at,
+  };
+}
+
+const SCHEDULED_POST_SELECT = `
+  SELECT
+    sp.id, sp.tenant_id, sp.social_account_id, sa.page_name,
+    sp.studio_asset_id, asset.file_url,
+    sp.studio_product_id, sprod.name AS product_name,
+    sp.caption, sp.scheduled_at, sp.created_at
+  FROM studio_scheduled_posts sp
+  JOIN social_accounts sa ON sa.id = sp.social_account_id
+  JOIN studio_assets asset ON asset.id = sp.studio_asset_id
+  LEFT JOIN studio_products sprod ON sprod.id = sp.studio_product_id
+`;
+
+// Agenda CMO's list view -- oldest scheduled time first (soonest due),
+// matching the Owner's "list view เรียงตามวันที่/เวลา" decision.
+export async function listScheduledPosts(
+  tenantId: number,
+): Promise<ScheduledPost[]> {
+  const result = await db.query<ScheduledPostRow>(
+    `${SCHEDULED_POST_SELECT} WHERE sp.tenant_id = $1 ORDER BY sp.scheduled_at ASC;`,
+    [tenantId],
+  );
+
+  return result.rows.map(mapScheduledPost);
+}
+
+export type CreateScheduledPostInput = {
+  socialAccountId: number;
+  studioAssetId: number;
+  studioProductId: number | null;
+  caption: string | null;
+  scheduledAt: string;
+};
+
+export async function createScheduledPost(
+  tenantId: number,
+  input: CreateScheduledPostInput,
+): Promise<ScheduledPost> {
+  const result = await db.query<{ id: string }>(
+    `
+      INSERT INTO studio_scheduled_posts (
+        tenant_id, social_account_id, studio_asset_id, studio_product_id,
+        caption, scheduled_at
+      )
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING id;
+    `,
+    [
+      tenantId,
+      input.socialAccountId,
+      input.studioAssetId,
+      input.studioProductId,
+      input.caption,
+      input.scheduledAt,
+    ],
+  );
+
+  const created = await db.query<ScheduledPostRow>(
+    `${SCHEDULED_POST_SELECT} WHERE sp.id = $1;`,
+    [result.rows[0].id],
+  );
+
+  return mapScheduledPost(created.rows[0]);
+}
+
+// No auto-publish exists (see the migration's own comment) -- this is the
+// only way a row ever leaves this table, called once the Owner has
+// manually posted it for real (or decided not to).
+export async function deleteScheduledPost(
+  tenantId: number,
+  scheduledPostId: number,
+): Promise<boolean> {
+  const result = await db.query(
+    `DELETE FROM studio_scheduled_posts WHERE tenant_id = $1 AND id = $2;`,
+    [tenantId, scheduledPostId],
+  );
+
+  return (result.rowCount ?? 0) > 0;
+}

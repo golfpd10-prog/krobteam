@@ -27,6 +27,12 @@ type PostResult =
   | { status: "success"; facebookPostId: string }
   | { status: "error"; message: string };
 
+type ScheduleResult =
+  | { status: "idle" }
+  | { status: "scheduling" }
+  | { status: "success" }
+  | { status: "error"; message: string };
+
 async function fileFromMediaUrl(
   fileUrl: string,
   filename: string,
@@ -55,6 +61,10 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [caption, setCaption] = useState("");
   const [isSuggestingCaption, setIsSuggestingCaption] = useState(false);
   const [postResult, setPostResult] = useState<PostResult>({
+    status: "idle",
+  });
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [scheduleResult, setScheduleResult] = useState<ScheduleResult>({
     status: "idle",
   });
 
@@ -208,6 +218,70 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     }
   }
 
+  // Round 6 P1-2 correction: "ตั้งเวลา" saves a pending bookmark only (see
+  // studio-schedule.ts's comment) -- requires a library asset with a real
+  // fileUrl already saved somewhere, not an ad-hoc uploadedFile that only
+  // exists as an in-memory File object until "โพสต์" actually uploads it.
+  async function handleSchedule() {
+    if (!selectedAccountId) {
+      setScheduleResult({
+        status: "error",
+        message: "กรุณาเลือก Facebook Page ที่จะโพสต์",
+      });
+      return;
+    }
+
+    if (!selectedAsset) {
+      setScheduleResult({
+        status: "error",
+        message: "ตั้งเวลาได้เฉพาะผลงานจากคลังเท่านั้น (ไม่ใช่ไฟล์ที่เพิ่งอัปโหลด)",
+      });
+      return;
+    }
+
+    if (!scheduledAt) {
+      setScheduleResult({
+        status: "error",
+        message: "กรุณาระบุวันและเวลาที่ต้องการตั้งเวลา",
+      });
+      return;
+    }
+
+    setScheduleResult({ status: "scheduling" });
+
+    try {
+      const response = await fetch("/api/app/studio/scheduled-posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId,
+          socialAccountId: selectedAccountId,
+          studioAssetId: selectedAsset.id,
+          studioProductId: selectedProductId,
+          caption: caption || null,
+          scheduledAt: new Date(scheduledAt).toISOString(),
+        }),
+      });
+
+      const body = (await response.json()) as { error?: string };
+
+      if (!response.ok) {
+        throw new Error(body.error || "ตั้งเวลาไม่สำเร็จ");
+      }
+
+      setScheduleResult({ status: "success" });
+      setScheduledAt("");
+    } catch (caughtError) {
+      setScheduleResult({
+        status: "error",
+        message:
+          caughtError instanceof Error
+            ? caughtError.message
+            : "เกิดข้อผิดพลาดระหว่างตั้งเวลา",
+      });
+    }
+  }
+
   return (
     <div className="rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
       <p className="mb-3 text-[13.5px] font-semibold text-[#101936]">
@@ -340,14 +414,37 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       />
 
-      <button
-        type="button"
-        onClick={() => void handlePost()}
-        disabled={postResult.status === "posting"}
-        className="rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
-      >
-        {postResult.status === "posting" ? "กำลังโพสต์..." : "โพสต์"}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handlePost()}
+          disabled={postResult.status === "posting"}
+          className="rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
+        >
+          {postResult.status === "posting" ? "กำลังโพสต์..." : "โพสต์"}
+        </button>
+
+        {/* Round 6 P1-2 correction: pending-bookmark only (see
+            handleSchedule's comment) -- shows up on the Agenda CMO page,
+            nothing auto-publishes. */}
+        <input
+          type="datetime-local"
+          value={scheduledAt}
+          onChange={(event) => setScheduledAt(event.target.value)}
+          className="rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2.5 text-[13px] text-[#101936]"
+        />
+
+        <button
+          type="button"
+          onClick={() => void handleSchedule()}
+          disabled={scheduleResult.status === "scheduling"}
+          className="rounded-[14px] border border-[#DFE5F3] px-5 py-2.5 text-[13.5px] font-semibold text-[#146BFF] disabled:opacity-50"
+        >
+          {scheduleResult.status === "scheduling"
+            ? "กำลังตั้งเวลา..."
+            : "ตั้งเวลา"}
+        </button>
+      </div>
 
       {postResult.status === "success" && (
         <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
@@ -358,6 +455,18 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       {postResult.status === "error" && (
         <p className="mt-3 text-[12.5px] font-semibold text-[#D03B3B]">
           {postResult.message}
+        </p>
+      )}
+
+      {scheduleResult.status === "success" && (
+        <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
+          ตั้งเวลาแล้วค่ะ ดูรายการที่ตั้งไว้ได้ที่หน้า Agenda CMO
+        </p>
+      )}
+
+      {scheduleResult.status === "error" && (
+        <p className="mt-3 text-[12.5px] font-semibold text-[#D03B3B]">
+          {scheduleResult.message}
         </p>
       )}
     </div>

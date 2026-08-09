@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
 
 import Skeleton from "@/components/ui/Skeleton";
@@ -721,6 +722,18 @@ export default function CommerceOrdersTab({
         >
           ☷ ตัวกรอง {isFilterPanelOpen ? "⌃" : "⌄"}
         </button>
+
+        {/* Round 6 (reaffirms Round 5 P1-3): for orders coming in via a
+            Facebook/LINE chat rather than a connected marketplace --
+            ManualOrderForm.tsx never asks for shopId, the API resolves the
+            tenant's manual shop on demand. */}
+        <Link
+          href="/app/commerce/orders/new"
+          prefetch={false}
+          className="rounded-full bg-[#146BFF] px-3.5 py-1.5 text-xs font-bold text-white"
+        >
+          + สร้างออเดอร์ด้วยตนเอง
+        </Link>
       </div>
 
       {isFilterPanelOpen && (

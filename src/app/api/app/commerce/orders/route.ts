@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { createOrder, DuplicateOrderError, listOrders } from "@/lib/commerce";
+import {
+  createOrder,
+  DuplicateOrderError,
+  getOrCreateManualShop,
+  listOrders,
+} from "@/lib/commerce";
 import { isOrderStatus } from "@/lib/commerce-types";
 import {
   resolveAuthorizedTenantId,
@@ -114,15 +119,15 @@ export async function POST(request: NextRequest) {
     throw scopeError;
   }
 
+  // The manual-order CTA (Round 6, reaffirms Round 5 P1-3) never asks the
+  // Owner for a shopId -- getOrCreateManualShop resolves the tenant's one
+  // "manual" shop row on demand so the form doesn't have to expose
+  // shop/platform concepts at all. Any other caller (a real
+  // shopee/lazada sync, once that exists) still passes shopId explicitly.
   const shopId =
-    typeof body.shopId === "number" ? body.shopId : null;
-
-  if (!shopId) {
-    return NextResponse.json(
-      { error: "กรุณาระบุร้านค้า (shopId)" },
-      { status: 400 },
-    );
-  }
+    typeof body.shopId === "number"
+      ? body.shopId
+      : (await getOrCreateManualShop(tenantId)).id;
 
   if (!isOrderStatus(body.status)) {
     return NextResponse.json(

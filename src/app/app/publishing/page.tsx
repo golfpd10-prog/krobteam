@@ -1,4 +1,5 @@
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
+import AppReviewNotice from "@/components/publishing/AppReviewNotice";
 import ConnectionsManager from "@/components/publishing/ConnectionsManager";
 import PublishingStatusBanner from "@/components/publishing/PublishingStatusBanner";
 import { db } from "@/lib/db";
@@ -62,6 +63,7 @@ export default async function PublishingPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-7 sm:py-8 lg:px-[clamp(20px,4vw,54px)] lg:py-[42px] lg:pb-[72px]">
+      <AppReviewNotice />
       <PublishingStatusBanner />
       <ConnectionsManager initialAccounts={accounts} />
     </div>

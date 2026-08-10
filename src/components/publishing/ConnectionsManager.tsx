@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -175,6 +176,10 @@ export default function ConnectionsManager({
                         {formatFollowerCount(
                           account.followerCount,
                         )}
+                        {" "}
+                        <span className="text-owner-muted">
+                          (อัปเดตทุกประมาณ 5 นาที)
+                        </span>
                       </>
                     ) : null}
                   </div>
@@ -208,6 +213,31 @@ export default function ConnectionsManager({
           </ul>
         </div>
       )}
+
+      {/* This page only ever managed the Facebook connection itself --
+          composing/scheduling content already lives in Studio + Agenda CMO
+          (see page.tsx's Round 4 C3 comment: the old one-off composer here
+          was removed in favor of StudioPostTab.tsx). Once those two pages
+          fully cover what an Owner needs day-to-day, this page's own UI
+          can shrink further or fold into Company's "connections" section
+          -- not done yet since disconnecting/reconnecting a Page still
+          needs a home somewhere. */}
+      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5 text-[12.5px] text-owner-ink-2">
+        ตั้งค่าข้อมูลแบรนด์ (โลโก้ ลายเซ็น ตราประทับ) ได้ที่หน้า{" "}
+        <Link
+          href="/app/company"
+          className="font-semibold text-owner-brand-dark hover:underline"
+        >
+          Company
+        </Link>{" "}
+        และสร้าง/ตั้งเวลาโพสต์ได้ที่หน้า{" "}
+        <Link
+          href="/app/studio"
+          className="font-semibold text-owner-brand-dark hover:underline"
+        >
+          Studio
+        </Link>
+      </div>
     </div>
   );
 }

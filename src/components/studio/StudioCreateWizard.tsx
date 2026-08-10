@@ -437,6 +437,13 @@ export default function StudioCreateWizard({
           )}
         </div>
 
+        {contentType === "video" && (
+          <div className="mb-4 rounded-[12px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800">
+            ระบบสร้างวิดีโอด้วย AI ยังอยู่ระหว่างพัฒนา — ตั้งค่าและดูตัวอย่างการคำนวณเครดิตได้ตามปกติ
+            แต่ยังกดสร้างวิดีโอจริงไม่ได้จนกว่าระบบจะพร้อมใช้งาน
+          </div>
+        )}
+
         {/* Step 1: เลือกมะลิ (character) */}
         <button
           type="button"

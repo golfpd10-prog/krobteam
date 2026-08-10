@@ -6,9 +6,9 @@ import { requireOwnerUser } from "@/lib/owner-auth";
 export const dynamic = "force-dynamic";
 
 // Round 6 P1-2 correction: new page, genuinely no reference UI exists
-// anywhere for this (see AgendaCmoView.tsx's own comment) -- MVP list
-// view, sorted by scheduled_at, of whatever Studio's โพสต์ tab "ตั้งเวลา"
-// action has saved. Not gated by plan, same as Studio itself.
+// anywhere for this (see AgendaCmoView.tsx's own comment for its
+// list/calendar view + edit/delete-confirm history). Not gated by plan,
+// same as Studio itself.
 export default async function AgendaCmoPage() {
   const user = await requireOwnerUser();
 

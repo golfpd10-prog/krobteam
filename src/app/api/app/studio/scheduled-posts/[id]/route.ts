@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { deleteScheduledPost } from "@/lib/studio-schedule";
+import { deleteScheduledPost, updateScheduledPost } from "@/lib/studio-schedule";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,
@@ -65,4 +65,83 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   }
 
   return NextResponse.json({ ok: true });
+}
+
+type UpdateScheduledPostBody = {
+  tenantId?: unknown;
+  scheduledAt?: unknown;
+  caption?: unknown;
+};
+
+// Agenda CMO's "แก้ไข/เลื่อนเวลา" action.
+export async function PATCH(request: NextRequest, context: RouteContext) {
+  const { id } = await context.params;
+  const scheduledPostId = parsePositiveInteger(id);
+
+  if (scheduledPostId === null) {
+    return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
+  }
+
+  let body: UpdateScheduledPostBody;
+
+  try {
+    body = (await request.json()) as UpdateScheduledPostBody;
+  } catch {
+    return NextResponse.json(
+      { error: "Request body must be valid JSON" },
+      { status: 400 },
+    );
+  }
+
+  const requestedTenantId =
+    typeof body.tenantId === "number" ? body.tenantId : null;
+
+  let tenantId: number;
+
+  try {
+    const resolved = await resolveAuthorizedTenantId(requestedTenantId);
+    tenantId = resolved.tenantId;
+  } catch (scopeError) {
+    if (scopeError instanceof TenantScopeError) {
+      return NextResponse.json(
+        { error: scopeError.message },
+        { status: scopeError.status },
+      );
+    }
+
+    throw scopeError;
+  }
+
+  const scheduledAt =
+    typeof body.scheduledAt === "string" ? body.scheduledAt : null;
+
+  if (!scheduledAt) {
+    return NextResponse.json(
+      { error: "กรุณาระบุเวลาที่ต้องการตั้งเวลาใหม่" },
+      { status: 400 },
+    );
+  }
+
+  const scheduledDate = new Date(scheduledAt);
+
+  if (Number.isNaN(scheduledDate.getTime())) {
+    return NextResponse.json(
+      { error: "รูปแบบวันเวลาไม่ถูกต้อง" },
+      { status: 400 },
+    );
+  }
+
+  const updated = await updateScheduledPost(tenantId, scheduledPostId, {
+    scheduledAt: scheduledDate.toISOString(),
+    caption: typeof body.caption === "string" ? body.caption : null,
+  });
+
+  if (!updated) {
+    return NextResponse.json(
+      { error: "ไม่พบรายการที่ตั้งเวลาไว้" },
+      { status: 404 },
+    );
+  }
+
+  return NextResponse.json({ post: updated });
 }

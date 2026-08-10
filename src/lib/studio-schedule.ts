@@ -100,6 +100,42 @@ export async function createScheduledPost(
   return mapScheduledPost(created.rows[0]);
 }
 
+export type UpdateScheduledPostInput = {
+  scheduledAt: string;
+  caption: string | null;
+};
+
+// Agenda CMO's "แก้ไข/เลื่อนเวลา" action -- reschedule or edit the caption of
+// an existing bookmark row. Still just a bookmark: doesn't touch
+// social_account_id/studio_asset_id/studio_product_id, and still doesn't
+// make anything auto-publish (see this file's other comments).
+export async function updateScheduledPost(
+  tenantId: number,
+  scheduledPostId: number,
+  input: UpdateScheduledPostInput,
+): Promise<ScheduledPost | null> {
+  const result = await db.query<{ id: string }>(
+    `
+      UPDATE studio_scheduled_posts
+      SET scheduled_at = $3, caption = $4
+      WHERE tenant_id = $1 AND id = $2
+      RETURNING id;
+    `,
+    [tenantId, scheduledPostId, input.scheduledAt, input.caption],
+  );
+
+  if (result.rowCount === 0) {
+    return null;
+  }
+
+  const updated = await db.query<ScheduledPostRow>(
+    `${SCHEDULED_POST_SELECT} WHERE sp.id = $1;`,
+    [result.rows[0].id],
+  );
+
+  return mapScheduledPost(updated.rows[0]);
+}
+
 // No auto-publish exists (see the migration's own comment) -- this is the
 // only way a row ever leaves this table, called once the Owner has
 // manually posted it for real (or decided not to).

@@ -1,8 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
-import MarketingCalendarTab from "@/components/marketing/MarketingCalendarTab";
 import MarketingGrowthTeaser from "@/components/marketing/MarketingGrowthTeaser";
 import MarketingOverviewTab from "@/components/marketing/MarketingOverviewTab";
 import MarketingStrategyTab from "@/components/marketing/MarketingStrategyTab";
@@ -15,12 +15,11 @@ import { planIncludesDepartment } from "@/lib/plan-access";
 // not a dependency of this project -- see StudioView.tsx's note);
 // text/glyph substitutes stand in instead.
 
-type MarketingTab = "overview" | "strategy" | "calendar";
+type MarketingTab = "overview" | "strategy";
 
 const TABS: { key: MarketingTab; label: string; glyph: string }[] = [
   { key: "overview", label: "ภาพรวม/วิเคราะห์", glyph: "▦" },
   { key: "strategy", label: "กลยุทธ์แคมเปญ", glyph: "≡" },
-  { key: "calendar", label: "ปฏิทินคอนเทนต์", glyph: "▤" },
 ];
 
 export default function MarketingView({
@@ -46,32 +45,47 @@ export default function MarketingView({
           <div className="text-[17px] font-semibold text-[#101936]">
             Marketing
           </div>
-          <div className="text-xs text-[#687292]">
-            ภาพรวม กลยุทธ์ และปฏิทินคอนเทนต์
-          </div>
+          <div className="text-xs text-[#687292]">ภาพรวมและกลยุทธ์</div>
         </div>
 
-        <div className="flex flex-wrap rounded-full bg-[#E8EDFA] p-1">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key)}
-              // color is inline, not a Tailwind text-* class -- see
-              // StudioEntityModal.tsx's palette note: globals.css's
-              // unlayered `button { color: inherit }` beats any
-              // @layer-utilities class on a <button> regardless of
-              // specificity.
-              className={[
-                "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
-                tab === t.key ? "bg-[#146BFF]" : "",
-              ].join(" ")}
-              style={{ color: tab === t.key ? "#FFFFFF" : "#687292" }}
-            >
-              <span aria-hidden>{t.glyph}</span>
-              {t.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap rounded-full bg-[#E8EDFA] p-1">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                // color is inline, not a Tailwind text-* class -- see
+                // StudioEntityModal.tsx's palette note: globals.css's
+                // unlayered `button { color: inherit }` beats any
+                // @layer-utilities class on a <button> regardless of
+                // specificity.
+                className={[
+                  "flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors",
+                  tab === t.key ? "bg-[#146BFF]" : "",
+                ].join(" ")}
+                style={{ color: tab === t.key ? "#FFFFFF" : "#687292" }}
+              >
+                <span aria-hidden>{t.glyph}</span>
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Not a tab anymore -- 2026-08-10 merge decision: the content
+              calendar (MarketingCalendarTab.tsx, deleted) moved into
+              Agenda CMO as its single home, alongside the future-scheduled
+              posts view it already had. This navigates away rather than
+              switching local tab state, same styling as the tab buttons
+              so it doesn't read as a dead end. */}
+          <Link
+            href="/app/agenda-cmo"
+            className="flex items-center gap-1.5 rounded-full bg-[#E8EDFA] px-4 py-1.5 text-xs font-medium"
+            style={{ color: "#687292" }}
+          >
+            <span aria-hidden>▤</span>
+            ปฏิทินคอนเทนต์ (Agenda CMO)
+          </Link>
         </div>
       </div>
 
@@ -83,13 +97,6 @@ export default function MarketingView({
             <MarketingStrategyTab tenantId={tenantId} />
           ) : (
             <MarketingGrowthTeaser title="เปลี่ยนข้อมูลลูกค้าให้เป็นแคมเปญที่เติบโต" />
-          ))}
-
-        {tab === "calendar" &&
-          (hasGrowthAccess ? (
-            <MarketingCalendarTab tenantId={tenantId} />
-          ) : (
-            <MarketingGrowthTeaser title="วางแผนและจัดตารางคอนเทนต์แบบเป็นระบบ" />
           ))}
       </div>
     </div>

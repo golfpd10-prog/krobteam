@@ -59,9 +59,13 @@ export type TeamDepartmentDefinition = {
 //     dispatch branch, no UI wiring -- StudioAutoEditTab is a disabled
 //     "เร็วๆ นี้" stub, voice_narrator/animationTeam are `reserved: true`
 //     in owner-personas.ts.
-//   - KrobMarketing "วางแผนกลยุทธ์"/"ปฏิทินคอนเทนต์": /app/marketing's
-//     Strategy/Calendar tabs, built and live-verified against real
-//     marketing_workflows/publishing_jobs data this session.
+//   - KrobMarketing "วางแผนกลยุทธ์": /app/marketing's Strategy tab, built
+//     and live-verified against real marketing_workflows data this
+//     session. "ปฏิทินคอนเทนต์" moved off this list entirely (2026-08-10):
+//     the calendar tab was cut from /app/marketing and merged into Agenda
+//     CMO (/app/agenda-cmo, not part of TEAM_DEPARTMENTS -- it was never
+//     modeled as a department card), so it's no longer a Marketing
+//     capability to claim here.
 //   - KrobMarketing "วิเคราะห์ผลลัพธ์": /app/marketing's Overview tab only
 //     has a follower-count snapshot + publishing_jobs counts -- no Graph
 //     API /insights integration exists, so this stays false rather than
@@ -95,7 +99,6 @@ export const TEAM_DEPARTMENTS: TeamDepartmentDefinition[] = [
     glyph: "📣",
     capabilities: [
       { label: "วางแผนกลยุทธ์", active: true },
-      { label: "ปฏิทินคอนเทนต์", active: true },
       { label: "วิเคราะห์ผลลัพธ์", active: false },
     ],
   },

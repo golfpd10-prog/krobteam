@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { planIncludesDepartment } from "@/lib/plan-access";
 import type { ScheduledPost } from "@/lib/studio-schedule-types";
 
 import EditScheduledPostModal from "./EditScheduledPostModal";
@@ -30,8 +32,10 @@ function formatScheduledAt(iso: string): string {
 }
 
 // Same hydration-safety reasoning as MarketingCalendarTab.tsx's
-// getBangkokYearMonth (this file's calendar view is directly adapted from
-// that one, the only prior art for a month grid in this codebase).
+// getBangkokYearMonth had (that file is gone now -- its calendar tab was
+// cut in favor of this page, see MarketingView.tsx -- but this grid logic
+// was lifted from it, the only prior art for a month grid in this
+// codebase).
 function getBangkokYearMonth(date: Date): { year: number; month: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Bangkok",
@@ -76,8 +80,10 @@ const WEEKDAY_LABELS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 // Cycled by insertion order of distinct social_account_id -- there's no
 // per-page color stored anywhere (platform is Facebook-only today per
 // social_accounts' CHECK constraint, so this isn't a "channel" color the
-// way Marketing's calendar has one per platform), just a way to tell
-// multiple connected Pages apart at a glance on the month grid.
+// way Marketing's calendar used to have one per platform -- that legend
+// is deliberately not carried over here, see the 2026-08-10 merge
+// decision below), just a way to tell multiple connected Pages apart at
+// a glance on the month grid.
 const PAGE_COLORS = [
   "#146BFF",
   "#0CA30C",
@@ -88,6 +94,35 @@ const PAGE_COLORS = [
 ];
 
 type StatusFilter = "all" | "upcoming" | "overdue";
+
+// Shape of GET /api/app/marketing/calendar's `posts` -- that route (and
+// its Growth+ gate in plan-access.ts) is untouched by this merge, this
+// view just became a second caller of it alongside the Marketing
+// department's own overview stats. See this file's bottom comment for the
+// full 2026-08-10 merge-decision writeup.
+type LoggedPost = {
+  id: number;
+  socialAccountId: number;
+  pageName: string;
+  platform: string;
+  caption: string | null;
+  mediaType: string;
+  status: string;
+  facebookPostId: string | null;
+  dateForCalendar: string;
+};
+
+const LOGGED_STATUS_LABEL: Record<string, string> = {
+  pending: "กำลังโพสต์",
+  posted: "โพสต์แล้ว",
+  failed: "ล้มเหลว",
+};
+
+const LOGGED_STATUS_CLASS: Record<string, string> = {
+  pending: "bg-owner-warning-bg text-owner-warning",
+  posted: "bg-owner-good-bg text-owner-good",
+  failed: "bg-owner-critical-bg text-owner-critical",
+};
 
 function PostCard({
   post,
@@ -159,20 +194,89 @@ function PostCard({
   );
 }
 
+// Read-only -- past attempts are a historical record (publishing_jobs),
+// there's nothing here to edit or reschedule, same reasoning as why
+// Marketing's old calendar tab never had an edit action on these either.
+function LoggedPostCard({ post }: { post: LoggedPost }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-dashed border-owner-border bg-owner-plane p-3.5">
+      <div className="min-w-[180px] flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[13px] font-semibold text-owner-ink">
+            {formatScheduledAt(post.dateForCalendar)}
+          </span>
+          <span
+            className={[
+              "rounded-full px-2 py-0.5 text-[10.5px] font-semibold",
+              LOGGED_STATUS_CLASS[post.status] ??
+                "bg-owner-plane text-owner-ink-2",
+            ].join(" ")}
+          >
+            {LOGGED_STATUS_LABEL[post.status] ?? post.status}
+          </span>
+        </div>
+        <div className="text-[11.5px] text-owner-ink-2">{post.pageName}</div>
+        {post.caption && (
+          <div className="mt-0.5 truncate text-[11.5px] text-owner-muted">
+            {post.caption}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GrowthUpsellNote() {
+  return (
+    <div className="mb-4 rounded-[14px] border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-800">
+      ดูประวัติโพสต์ที่โพสต์ไปแล้วบนปฏิทินได้เมื่ออัพเกรดเป็นแพ็กเกจ Growth
+      ขึ้นไป —{" "}
+      <Link href="/app/billing?tab=packages" className="font-semibold underline">
+        ดูแพ็กเกจ
+      </Link>
+    </div>
+  );
+}
+
 // Round 6 P1-2 correction had scoped this page as list-only ("a place to
 // see what's scheduled, nothing more"), confirmed with the Owner at the
-// time. 2026-08-10 recheck: Owner revisited that decision and asked for
-// the fuller agenda/calendar experience below (list+calendar views,
-// filters, edit/reschedule, delete-confirmation) -- superseding the
-// earlier minimal scope, not a silent reversal of it.
+// time. 2026-08-10 recheck (first pass): Owner revisited that decision
+// and asked for the fuller agenda/calendar experience below (list+
+// calendar views, filters, edit/reschedule, delete-confirmation) --
+// superseding the earlier minimal scope, not a silent reversal of it.
+//
+// 2026-08-10 recheck (second pass): Marketing's "ปฏิทินคอนเทนต์" tab
+// (MarketingCalendarTab.tsx, now deleted) showed publishing_jobs --
+// completed/failed publish attempts, a fundamentally different table from
+// this page's studio_scheduled_posts (future-intent bookmarks, no status
+// column at all). Owner's explicit decision: merge at the UI layer only,
+// not the database -- both tables keep writing/being written to exactly
+// as before (see /api/app/publishing/post, /api/app/studio/scheduled-posts).
+// This view now also fetches GET /api/app/marketing/calendar (the same
+// endpoint the old Marketing tab used, untouched) and renders its rows as
+// read-only "logged" entries on the calendar grid alongside the editable
+// "scheduled" ones, visually distinguished (filled dot = scheduled,
+// ringed dot = logged, colored by outcome not by page). That endpoint
+// stays Growth+-gated exactly as it always was (plan-access.ts's
+// gatedDepartmentForPath) -- Owner's explicit call was to keep that
+// pricing boundary intact rather than open it up just because it now
+// lives on an ungated page, so a Starter tenant sees GrowthUpsellNote
+// instead of ever calling that endpoint. The list view intentionally
+// stays scheduled-only (editing/deleting a historical log row makes no
+// sense); only the calendar view merges both.
 export default function AgendaCmoView({
   tenantId,
+  plan,
   initialPosts,
 }: {
   tenantId: number;
+  plan: string;
   initialPosts: ScheduledPost[];
 }) {
+  const hasGrowthAccess = planIncludesDepartment(plan, "marketing");
+
   const [posts, setPosts] = useState<ScheduledPost[]>(initialPosts);
+  const [loggedPosts, setLoggedPosts] = useState<LoggedPost[]>([]);
   const [view, setView] = useState<"list" | "calendar">("list");
   const [pageFilter, setPageFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -186,6 +290,37 @@ export default function AgendaCmoView({
   const [error, setError] = useState<string | null>(null);
   const [now] = useState(() => new Date());
 
+  useEffect(() => {
+    if (!hasGrowthAccess) {
+      return;
+    }
+
+    let isCancelled = false;
+
+    async function loadLoggedPosts() {
+      const response = await fetch(
+        `/api/app/marketing/calendar?tenantId=${tenantId}`,
+        { cache: "no-store" },
+      );
+
+      if (!response.ok || isCancelled) {
+        return;
+      }
+
+      const body = (await response.json()) as { posts: LoggedPost[] };
+
+      if (!isCancelled) {
+        setLoggedPosts(body.posts);
+      }
+    }
+
+    void loadLoggedPosts();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [tenantId, hasGrowthAccess]);
+
   const distinctPages = useMemo(() => {
     const map = new Map<number, string>();
 
@@ -195,11 +330,17 @@ export default function AgendaCmoView({
       }
     }
 
+    for (const post of loggedPosts) {
+      if (!map.has(post.socialAccountId)) {
+        map.set(post.socialAccountId, post.pageName);
+      }
+    }
+
     return Array.from(map.entries()).map(([id, pageName]) => ({
       id,
       pageName,
     }));
-  }, [posts]);
+  }, [posts, loggedPosts]);
 
   const pageColor = useMemo(() => {
     const map = new Map<number, string>();
@@ -234,6 +375,13 @@ export default function AgendaCmoView({
     });
   }, [posts, pageFilter, statusFilter, now]);
 
+  const filteredLoggedPosts = useMemo(() => {
+    return loggedPosts.filter(
+      (post) =>
+        pageFilter === "all" || String(post.socialAccountId) === pageFilter,
+    );
+  }, [loggedPosts, pageFilter]);
+
   const postsByDay = useMemo(() => {
     const map = new Map<string, ScheduledPost[]>();
 
@@ -246,6 +394,19 @@ export default function AgendaCmoView({
 
     return map;
   }, [filteredPosts]);
+
+  const loggedByDay = useMemo(() => {
+    const map = new Map<string, LoggedPost[]>();
+
+    for (const post of filteredLoggedPosts) {
+      const key = dateKey(post.dateForCalendar);
+      const existing = map.get(key) ?? [];
+      existing.push(post);
+      map.set(key, existing);
+    }
+
+    return map;
+  }, [filteredLoggedPosts]);
 
   async function handleDelete(post: ScheduledPost) {
     setDeletingId(post.id);
@@ -288,7 +449,10 @@ export default function AgendaCmoView({
     "th-TH",
     { month: "long", year: "numeric", timeZone: "Asia/Bangkok" },
   );
-  const selectedPosts = selectedDay ? postsByDay.get(selectedDay) ?? [] : [];
+  const selectedScheduled = selectedDay
+    ? postsByDay.get(selectedDay) ?? []
+    : [];
+  const selectedLogged = selectedDay ? loggedByDay.get(selectedDay) ?? [] : [];
 
   return (
     <div className="mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-7 sm:py-8">
@@ -298,6 +462,8 @@ export default function AgendaCmoView({
       <div className="mb-5 text-[12.5px] text-owner-ink-2">
         รายการโพสต์ที่ตั้งเวลาไว้จาก Studio — ยังไม่มีการโพสต์อัตโนมัติ
         คุณต้องกลับไปกด &quot;โพสต์&quot; เองตามเวลาที่ตั้งไว้ค่ะ
+        {view === "calendar" &&
+          " ปฏิทินนี้แสดงทั้งรายการที่ตั้งเวลาไว้และประวัติที่โพสต์ไปแล้ว"}
       </div>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -334,17 +500,19 @@ export default function AgendaCmoView({
             </select>
           )}
 
-          <select
-            value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value as StatusFilter)
-            }
-            className="min-h-9 rounded-full border border-owner-border bg-white px-3 text-[12.5px] text-owner-ink outline-none"
-          >
-            <option value="all">ทุกสถานะ</option>
-            <option value="upcoming">กำลังจะถึง</option>
-            <option value="overdue">เลยกำหนดแล้ว</option>
-          </select>
+          {view === "list" && (
+            <select
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value as StatusFilter)
+              }
+              className="min-h-9 rounded-full border border-owner-border bg-white px-3 text-[12.5px] text-owner-ink outline-none"
+            >
+              <option value="all">ทุกสถานะ</option>
+              <option value="upcoming">กำลังจะถึง</option>
+              <option value="overdue">เลยกำหนดแล้ว</option>
+            </select>
+          )}
         </div>
       </div>
 
@@ -354,28 +522,32 @@ export default function AgendaCmoView({
         </p>
       )}
 
-      {posts.length === 0 ? (
-        <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane px-5 py-10 text-center text-[13px] text-owner-muted">
-          ยังไม่มีโพสต์ที่ตั้งเวลาไว้ — ไปที่ Studio &gt; โพสต์ แล้วกด
-          &quot;ตั้งเวลา&quot; เพื่อเพิ่มรายการที่นี่
-        </div>
-      ) : filteredPosts.length === 0 ? (
-        <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane px-5 py-10 text-center text-[13px] text-owner-muted">
-          ไม่มีรายการที่ตรงกับตัวกรองที่เลือก
-        </div>
-      ) : view === "list" ? (
-        <div className="space-y-2.5">
-          {filteredPosts.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              isOverdue={new Date(post.scheduledAt).getTime() < now.getTime()}
-              isDeleting={deletingId === post.id}
-              onEdit={() => setEditingPost(post)}
-              onDelete={() => setDeletingPost(post)}
-            />
-          ))}
-        </div>
+      {view === "calendar" && !hasGrowthAccess && <GrowthUpsellNote />}
+
+      {view === "list" ? (
+        posts.length === 0 ? (
+          <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane px-5 py-10 text-center text-[13px] text-owner-muted">
+            ยังไม่มีโพสต์ที่ตั้งเวลาไว้ — ไปที่ Studio &gt; โพสต์ แล้วกด
+            &quot;ตั้งเวลา&quot; เพื่อเพิ่มรายการที่นี่
+          </div>
+        ) : filteredPosts.length === 0 ? (
+          <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane px-5 py-10 text-center text-[13px] text-owner-muted">
+            ไม่มีรายการที่ตรงกับตัวกรองที่เลือก
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredPosts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                isOverdue={new Date(post.scheduledAt).getTime() < now.getTime()}
+                isDeleting={deletingId === post.id}
+                onEdit={() => setEditingPost(post)}
+                onDelete={() => setDeletingPost(post)}
+              />
+            ))}
+          </div>
+        )
       ) : (
         <div className="flex flex-wrap gap-4">
           <div className="w-full max-w-[420px] rounded-2xl border border-owner-border bg-owner-surface p-3.5">
@@ -436,7 +608,8 @@ export default function AgendaCmoView({
                 }
 
                 const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-                const dayPosts = postsByDay.get(key) ?? [];
+                const dayScheduled = postsByDay.get(key) ?? [];
+                const dayLogged = loggedByDay.get(key) ?? [];
                 const isSelected = selectedDay === key;
 
                 return (
@@ -454,16 +627,39 @@ export default function AgendaCmoView({
                     }}
                   >
                     <span>{date.getDate()}</span>
-                    {dayPosts.length > 0 && (
+                    {(dayScheduled.length > 0 || dayLogged.length > 0) && (
                       <div className="flex flex-wrap justify-center gap-0.5">
-                        {dayPosts.slice(0, 4).map((post) => (
+                        {/* Filled dot = scheduled (editable, future).
+                            Ringed dot = logged (read-only, past attempt),
+                            colored by outcome so a failed post stands out
+                            without needing the platform-color legend
+                            Marketing's calendar used to show (moot here --
+                            social_accounts.platform only allows 'facebook'
+                            today, see social_accounts' CHECK constraint). */}
+                        {dayScheduled.slice(0, 3).map((post) => (
                           <span
-                            key={post.id}
+                            key={`s-${post.id}`}
                             className="h-1.5 w-1.5 rounded-full"
                             style={{
                               background:
                                 pageColor.get(post.socialAccountId) ??
                                 "#687292",
+                            }}
+                          />
+                        ))}
+                        {dayLogged.slice(0, 3).map((post) => (
+                          <span
+                            key={`l-${post.id}`}
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{
+                              background: "transparent",
+                              border: `1.5px solid ${
+                                post.status === "posted"
+                                  ? "#0CA30C"
+                                  : post.status === "failed"
+                                    ? "#D03B3B"
+                                    : "#C98500"
+                              }`,
                             }}
                           />
                         ))}
@@ -474,8 +670,27 @@ export default function AgendaCmoView({
               })}
             </div>
 
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-owner-border pt-3 text-[11px] text-owner-ink-2">
+              <div className="flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-owner-ink-2" />
+                ตั้งเวลาไว้
+              </div>
+              {hasGrowthAccess && (
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      background: "transparent",
+                      border: "1.5px solid #687292",
+                    }}
+                  />
+                  โพสต์ไปแล้ว (สี = ผลลัพธ์)
+                </div>
+              )}
+            </div>
+
             {distinctPages.length > 1 && (
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-owner-border pt-3 text-[11px] text-owner-ink-2">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-owner-ink-2">
                 {distinctPages.map((page) => (
                   <div key={page.id} className="flex items-center gap-1.5">
                     <span
@@ -503,24 +718,48 @@ export default function AgendaCmoView({
                 : "เลือกวันที่เพื่อดูรายละเอียด"}
             </div>
 
-            {selectedDay && selectedPosts.length === 0 && (
-              <div className="text-xs text-owner-muted">ไม่มีโพสต์ในวันนี้</div>
+            {selectedDay &&
+              selectedScheduled.length === 0 &&
+              selectedLogged.length === 0 && (
+                <div className="text-xs text-owner-muted">
+                  ไม่มีโพสต์ในวันนี้
+                </div>
+              )}
+
+            {selectedScheduled.length > 0 && (
+              <div className="mb-3">
+                <div className="mb-1.5 text-[11px] font-semibold text-owner-ink-2">
+                  ตั้งเวลาไว้
+                </div>
+                <div className="space-y-2.5">
+                  {selectedScheduled.map((post) => (
+                    <PostCard
+                      key={post.id}
+                      post={post}
+                      isOverdue={
+                        new Date(post.scheduledAt).getTime() < now.getTime()
+                      }
+                      isDeleting={deletingId === post.id}
+                      onEdit={() => setEditingPost(post)}
+                      onDelete={() => setDeletingPost(post)}
+                    />
+                  ))}
+                </div>
+              </div>
             )}
 
-            <div className="space-y-2.5">
-              {selectedPosts.map((post) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  isOverdue={
-                    new Date(post.scheduledAt).getTime() < now.getTime()
-                  }
-                  isDeleting={deletingId === post.id}
-                  onEdit={() => setEditingPost(post)}
-                  onDelete={() => setDeletingPost(post)}
-                />
-              ))}
-            </div>
+            {selectedLogged.length > 0 && (
+              <div>
+                <div className="mb-1.5 text-[11px] font-semibold text-owner-ink-2">
+                  โพสต์ไปแล้ว
+                </div>
+                <div className="space-y-2.5">
+                  {selectedLogged.map((post) => (
+                    <LoggedPostCard key={post.id} post={post} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -128,7 +128,7 @@ export default async function OwnerDashboardPage() {
           สวัสดีค่ะ 👋
         </h1>
         <p className="m-0 mt-2 text-[13px] text-owner-ink-2">
-          นี่คือสรุปงานของ{tenantName ?? "ร้านคุณ"}วันนี้ —{" "}
+          นี่คือสรุปงานของ {tenantName ?? "ร้านคุณ"} วันนี้ —{" "}
           {formatGreetingDate()}
         </p>
       </div>

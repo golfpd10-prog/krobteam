@@ -14,7 +14,7 @@ export default function CustomerChannelBadge({
 }) {
   return (
     <span className="inline-flex items-center rounded-full bg-owner-plane px-2.5 py-1 text-xs font-semibold text-owner-ink-2">
-      {CUSTOMER_CHANNEL_LABELS[channel]}
+      {CUSTOMER_CHANNEL_LABELS[channel] ?? "ไม่ระบุ"}
     </span>
   );
 }

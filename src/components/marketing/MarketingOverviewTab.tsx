@@ -178,7 +178,9 @@ export default function MarketingOverviewTab({
               >
                 {data.jobStats.successRate === null
                   ? "—"
-                  : `${Math.round(data.jobStats.successRate * 100)}%`}
+                  : data.jobStats.total < 5
+                    ? `${data.jobStats.posted}/${data.jobStats.total} สำเร็จ`
+                    : `${Math.round(data.jobStats.successRate * 100)}%`}
               </div>
             </div>
           </div>

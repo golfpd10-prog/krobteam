@@ -172,7 +172,7 @@ function CompanyAssetUpload({
               accept="image/png,image/jpeg,image/webp"
               onChange={(event) => void handleFileChange(event)}
               disabled={isBusy}
-              className="hidden"
+              className="sr-only"
             />
           </label>
 

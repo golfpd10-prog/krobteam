@@ -149,10 +149,16 @@ function DocumentIcons({
   isPanelOpen: boolean;
   onToggle: () => void;
 }) {
+  const summaryLabel = DOC_TYPE_VALUES.map((docType) => {
+    const issued = order.docsIssued.includes(docType);
+    return `${DOC_TYPE_LABEL[docType]}${issued ? " ออกแล้ว" : " ยังไม่ออก"}`;
+  }).join(", ");
+
   return (
     <button
       type="button"
       onClick={onToggle}
+      aria-label={`เอกสาร: ${summaryLabel}`}
       className="flex items-center gap-1"
     >
       {DOC_TYPE_VALUES.map((docType) => {
@@ -161,6 +167,7 @@ function DocumentIcons({
         return (
           <span
             key={docType}
+            aria-hidden="true"
             title={`${DOC_TYPE_LABEL[docType]}${issued ? " (ออกแล้ว)" : " (ยังไม่ออก)"}`}
           >
             <LogoBadge
@@ -173,7 +180,9 @@ function DocumentIcons({
       })}
 
       {isPanelOpen && (
-        <span className="ml-1 text-[10px] text-[#687292]">▲</span>
+        <span className="ml-1 text-[10px] text-[#687292]" aria-hidden="true">
+          ▲
+        </span>
       )}
     </button>
   );

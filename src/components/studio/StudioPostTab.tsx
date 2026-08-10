@@ -341,7 +341,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             setSelectedAssetId(null);
           }
         }}
-        className="hidden"
+        className="sr-only"
       />
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">

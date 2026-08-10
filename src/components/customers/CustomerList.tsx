@@ -309,20 +309,32 @@ export default function CustomerList({
           ))}
         </select>
 
-        <button
-          type="button"
-          onClick={handleExport}
-          disabled={selectedIds.size === 0}
+        {/* title lives on this wrapping span, not the <button>, because
+            disabled buttons don't receive pointer/hover events in
+            Chrome/Firefox -- a title on a disabled button never shows a
+            native tooltip. */}
+        <span
           title={
             selectedIds.size === 0
               ? "เลือกลูกค้าที่ต้องการ export ก่อน (ติ๊กที่หัวตารางเพื่อเลือกทั้งหมด)"
               : undefined
           }
-          className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-owner-border px-4 text-[13px] font-bold text-owner-ink-2 hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
         >
-          ⇩ Export ข้อมูล
-          {selectedIds.size > 0 ? ` (${selectedIds.size})` : ""}
-        </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={selectedIds.size === 0}
+            aria-label={
+              selectedIds.size === 0
+                ? "Export ข้อมูล — เลือกลูกค้าที่ต้องการ export ก่อน (ติ๊กที่หัวตารางเพื่อเลือกทั้งหมด)"
+                : undefined
+            }
+            className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-owner-border px-4 text-[13px] font-bold text-owner-ink-2 hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+          >
+            ⇩ Export ข้อมูล
+            {selectedIds.size > 0 ? ` (${selectedIds.size})` : ""}
+          </button>
+        </span>
 
         <Link
           href="/app/customers/import"

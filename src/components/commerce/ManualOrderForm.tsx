@@ -214,8 +214,11 @@ export default function ManualOrderForm() {
             className="grid grid-cols-1 gap-3 rounded-[10px] border border-owner-border p-3 sm:grid-cols-[2fr_1.5fr_1fr_1fr_auto]"
           >
             <div>
-              <label className={labelClass}>ชื่อสินค้า</label>
+              <label className={labelClass} htmlFor={`item-name-${index}`}>
+                ชื่อสินค้า
+              </label>
               <input
+                id={`item-name-${index}`}
                 type="text"
                 value={item.name}
                 onChange={(event) =>
@@ -227,8 +230,14 @@ export default function ManualOrderForm() {
             </div>
 
             <div>
-              <label className={labelClass}>ตัวเลือกสินค้า</label>
+              <label
+                className={labelClass}
+                htmlFor={`item-variant-${index}`}
+              >
+                ตัวเลือกสินค้า
+              </label>
               <input
+                id={`item-variant-${index}`}
                 type="text"
                 value={item.variantLabel}
                 onChange={(event) =>
@@ -240,8 +249,14 @@ export default function ManualOrderForm() {
             </div>
 
             <div>
-              <label className={labelClass}>จำนวน</label>
+              <label
+                className={labelClass}
+                htmlFor={`item-quantity-${index}`}
+              >
+                จำนวน
+              </label>
               <input
+                id={`item-quantity-${index}`}
                 type="number"
                 min={1}
                 value={item.quantity}
@@ -254,8 +269,14 @@ export default function ManualOrderForm() {
             </div>
 
             <div>
-              <label className={labelClass}>ราคา/ชิ้น</label>
+              <label
+                className={labelClass}
+                htmlFor={`item-unit-price-${index}`}
+              >
+                ราคา/ชิ้น
+              </label>
               <input
+                id={`item-unit-price-${index}`}
                 type="number"
                 min={0}
                 value={item.unitPrice}
@@ -272,6 +293,7 @@ export default function ManualOrderForm() {
                 type="button"
                 onClick={() => removeItem(index)}
                 disabled={isSubmitting || items.length === 1}
+                aria-label={`ลบรายการสินค้าที่ ${index + 1}`}
                 className="min-h-10 rounded-[10px] border border-owner-border px-3 text-[12.5px] font-semibold text-owner-critical disabled:cursor-not-allowed disabled:opacity-40"
               >
                 ลบ
@@ -343,13 +365,21 @@ export default function ManualOrderForm() {
         </p>
       ) : null}
 
-      <div className="mt-6">
+      <div className="mt-6 flex items-center gap-3">
         <button
           type="submit"
           disabled={isSubmitting}
           className="inline-flex min-h-10 items-center justify-center rounded-[10px] bg-owner-brand px-5 text-[13px] font-bold text-white hover:bg-owner-brand-dark disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "กำลังบันทึก..." : "สร้างออเดอร์"}
+        </button>
+        <button
+          type="button"
+          onClick={() => router.push("/app/commerce")}
+          disabled={isSubmitting}
+          className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-owner-border px-5 text-[13px] font-bold text-owner-ink hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          ยกเลิก
         </button>
       </div>
     </form>

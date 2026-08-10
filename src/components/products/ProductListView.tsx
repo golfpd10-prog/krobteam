@@ -294,7 +294,12 @@ export default function ProductListView({
                       {formatPrice(product.price)}
                     </td>
                     <td className="py-2.5">
-                      <ProductStatusBadge status={product.status} />
+                      <div className="flex items-center gap-2">
+                        <span className="text-owner-ink">
+                          {product.stock.toLocaleString("th-TH")}
+                        </span>
+                        <ProductStatusBadge status={product.status} />
+                      </div>
                     </td>
                     <td className="py-2.5">
                       <select

@@ -544,7 +544,7 @@ export default function ProductForm(props: ProductFormProps) {
                   void handleAddImages(event.target.files);
                   event.target.value = "";
                 }}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           ) : null}
@@ -679,7 +679,7 @@ export default function ProductForm(props: ProductFormProps) {
                   void handleVideoChange(event.target.files);
                   event.target.value = "";
                 }}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           )}
@@ -737,6 +737,7 @@ export default function ProductForm(props: ProductFormProps) {
                 type="button"
                 onClick={() => setSku(randomCode(8))}
                 disabled={isSubmitting}
+                aria-label="สุ่ม SKU"
                 className="shrink-0 rounded-[10px] border border-owner-border px-3 text-[12.5px] font-semibold text-owner-brand-dark hover:bg-owner-plane"
               >
                 สุ่ม
@@ -762,6 +763,7 @@ export default function ProductForm(props: ProductFormProps) {
                 type="button"
                 onClick={() => setBarcode(randomCode(8))}
                 disabled={isSubmitting}
+                aria-label="สุ่ม Barcode"
                 className="shrink-0 rounded-[10px] border border-owner-border px-3 text-[12.5px] font-semibold text-owner-brand-dark hover:bg-owner-plane"
               >
                 สุ่ม
@@ -1004,6 +1006,7 @@ export default function ProductForm(props: ProductFormProps) {
                               updateVariantRow(index, "sku", randomCode(8))
                             }
                             disabled={isSubmitting}
+                            aria-label={`สุ่ม SKU ตัวเลือกที่ ${index + 1}`}
                             className="shrink-0 rounded-[8px] border border-owner-border px-2 text-[11px] font-semibold text-owner-brand-dark hover:bg-owner-plane"
                           >
                             สุ่ม
@@ -1031,6 +1034,7 @@ export default function ProductForm(props: ProductFormProps) {
                               updateVariantRow(index, "barcode", randomCode(8))
                             }
                             disabled={isSubmitting}
+                            aria-label={`สุ่ม Barcode ตัวเลือกที่ ${index + 1}`}
                             className="shrink-0 rounded-[8px] border border-owner-border px-2 text-[11px] font-semibold text-owner-brand-dark hover:bg-owner-plane"
                           >
                             สุ่ม

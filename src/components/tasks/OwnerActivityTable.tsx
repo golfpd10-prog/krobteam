@@ -162,6 +162,8 @@ export default function OwnerActivityTable({
   const [isBulkApproving, setIsBulkApproving] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [retryingTaskId, setRetryingTaskId] = useState<number | null>(null);
+  const [retryErrors, setRetryErrors] = useState<Record<number, string>>({});
 
   // Same underlying data as the status tabs below -- no separate fetch,
   // no new data model. summarizeOwnerActivity is the exact function the
@@ -309,6 +311,46 @@ export default function OwnerActivityTable({
     // One refresh for the whole batch (not per-approval) -- same reasoning
     // as ContentCardReview's bulk approve.
     router.refresh();
+  }
+
+  // Manual "ลองอีกครั้ง" for a single workflowFailed row -- the automatic
+  // side of this lives in marketing-workflow-retry.ts's cron sweep
+  // (capped at AUTO_RETRY_MAX_ATTEMPTS); this button is uncapped since
+  // it's an explicit Owner decision, not an unattended loop.
+  async function handleRetry(taskId: number) {
+    setRetryingTaskId(taskId);
+    setRetryErrors((current) => {
+      const next = { ...current };
+      delete next[taskId];
+      return next;
+    });
+
+    try {
+      const response = await fetch(
+        `/api/tasks/${taskId}/marketing-workflow/retry`,
+        { method: "POST" },
+      );
+
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(body.error || "ลองใหม่ไม่สำเร็จ");
+      }
+
+      router.refresh();
+    } catch (caughtError) {
+      setRetryErrors((current) => ({
+        ...current,
+        [taskId]:
+          caughtError instanceof Error
+            ? caughtError.message
+            : "เกิดข้อผิดพลาดระหว่างลองใหม่",
+      }));
+    } finally {
+      setRetryingTaskId(null);
+    }
   }
 
   return (
@@ -572,20 +614,47 @@ export default function OwnerActivityTable({
                     {getOwnerPersona(row.team).name}
                   </td>
                   <td className="px-2.5 py-3">
-                    <span
-                      className={[
-                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
-                        UNIFIED_STATUS_BADGE_CLASSES[row.statusKey],
-                      ].join(" ")}
-                    >
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={[
-                          "h-[7px] w-[7px] rounded-full",
-                          UNIFIED_STATUS_DOT_CLASSES[row.statusKey],
+                          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold",
+                          UNIFIED_STATUS_BADGE_CLASSES[row.statusKey],
                         ].join(" ")}
-                      />
-                      {row.statusLabel}
-                    </span>
+                      >
+                        <span
+                          className={[
+                            "h-[7px] w-[7px] rounded-full",
+                            UNIFIED_STATUS_DOT_CLASSES[row.statusKey],
+                          ].join(" ")}
+                        />
+                        {row.statusLabel}
+                      </span>
+
+                      {row.statusKey === "workflowFailed" ? (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleRetry(row.taskId);
+                          }}
+                          disabled={retryingTaskId === row.taskId}
+                          style={{ color: "#4C5771" }}
+                          className="rounded-full border border-owner-border px-2.5 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {retryingTaskId === row.taskId
+                            ? "กำลังลองใหม่..."
+                            : "ลองอีกครั้ง"}
+                        </button>
+                      ) : null}
+                    </div>
+                    {retryErrors[row.taskId] ? (
+                      <p
+                        className="mt-1 text-[11px] font-semibold text-owner-critical"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {retryErrors[row.taskId]}
+                      </p>
+                    ) : null}
                   </td>
                   <td className="px-2.5 py-3 text-owner-ink-2">
                     {formatDate(row.createdAt)}

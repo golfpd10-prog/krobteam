@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto";
 
+import { redactSensitiveFields } from "@/lib/redact-secrets";
+
 // Thin fetch() wrapper over Lazada Open Platform's REST auth flow --
 // mirrors facebook-graph.ts's shape (error class, requireAppCredentials(),
 // a dialog-URL builder, a code-exchange function).
@@ -22,7 +24,11 @@ export class LazadaApiError extends Error {
   constructor(message: string, response?: unknown) {
     super(message);
     this.name = "LazadaApiError";
-    this.response = response;
+    // Redacted at construction time, not left to each console.error call
+    // site to remember -- see redact-secrets.ts's top comment for the
+    // incident this fixes. response is for debugging shape/error-code
+    // mismatches, never for recovering a token from a log.
+    this.response = redactSensitiveFields(response);
   }
 }
 

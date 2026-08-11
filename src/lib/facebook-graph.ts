@@ -1,3 +1,5 @@
+import { redactSensitiveFields } from "@/lib/redact-secrets";
+
 // Thin fetch() wrapper over the Meta Graph API -- no SDK dependency
 // (facebook-nodejs-business-sdk etc. are unnecessary for the handful of
 // endpoints the Publishing Department MVP needs: OAuth token exchange,
@@ -11,7 +13,13 @@ export class FacebookGraphError extends Error {
   constructor(message: string, graphResponse?: unknown) {
     super(message);
     this.name = "FacebookGraphError";
-    this.graphResponse = graphResponse;
+    // Redacted at construction time -- same fix as LazadaApiError in
+    // lazada-open-platform.ts, applied here defensively even though no
+    // current caller here attaches a body containing a live access_token
+    // (see redact-secrets.ts's top comment for the incident that prompted
+    // auditing every external-API error class in this codebase, not just
+    // the one that actually leaked).
+    this.graphResponse = redactSensitiveFields(graphResponse);
   }
 }
 

@@ -14,6 +14,13 @@ export type SocialAccountSummary = {
   followerCount: number | null;
 };
 
+export type CommerceShopSummary = {
+  id: number;
+  shopName: string;
+  connectedAt: string;
+  orderCount: number;
+};
+
 function formatDate(value: string): string {
   // timeZone pinned explicitly -- without it this defaults to whatever
   // timezone the running environment happens to be in, which differs
@@ -33,6 +40,10 @@ function formatDate(value: string): string {
 
 function formatFollowerCount(value: number): string {
   return `${value.toLocaleString("th-TH")} ผู้ติดตาม`;
+}
+
+function formatOrderCount(value: number): string {
+  return `${value.toLocaleString("th-TH")} ออเดอร์`;
 }
 
 function StatusBadge({
@@ -59,23 +70,264 @@ function StatusBadge({
   return null;
 }
 
+function ComingSoonBadge() {
+  return (
+    <span className="rounded-full bg-owner-plane px-2.5 py-1 text-[11px] font-semibold text-owner-ink-2">
+      เร็วๆ นี้
+    </span>
+  );
+}
+
+type PlatformMeta = {
+  label: string;
+  abbr: string;
+  bg: string;
+};
+
+// Flat brand-color badges, same convention as CommerceOrdersTab.tsx's
+// PLATFORM_LOGO (lazada/shopee colors match exactly, kept consistent
+// rather than reinvented) -- white text throughout since every color here
+// is dark/saturated enough for it, no per-instance contrast calc needed.
+const FACEBOOK_META: PlatformMeta = { label: "Facebook", abbr: "f", bg: "#1877F2" };
+const INSTAGRAM_META: PlatformMeta = { label: "Instagram", abbr: "IG", bg: "#C13584" };
+const LINE_META: PlatformMeta = { label: "LINE", abbr: "L", bg: "#06C755" };
+const TIKTOK_META: PlatformMeta = { label: "TikTok", abbr: "TT", bg: "#000000" };
+const LAZADA_META: PlatformMeta = { label: "Lazada", abbr: "L", bg: "#0F146D" };
+const SHOPEE_META: PlatformMeta = { label: "Shopee", abbr: "S", bg: "#EE4D2D" };
+const TIKTOK_SHOP_META: PlatformMeta = { label: "TikTok Shop", abbr: "TS", bg: "#000000" };
+
+function PlatformLogo({
+  meta,
+  size = 32,
+}: {
+  meta: PlatformMeta;
+  size?: number;
+}) {
+  return (
+    <div
+      className="flex shrink-0 items-center justify-center rounded-lg font-bold text-white"
+      style={{
+        width: size,
+        height: size,
+        background: meta.bg,
+        fontSize: Math.round(size * 0.4),
+      }}
+    >
+      {meta.abbr}
+    </div>
+  );
+}
+
+function ComingSoonCard({ meta }: { meta: PlatformMeta }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4">
+      <div className="flex items-center gap-3">
+        <PlatformLogo meta={meta} />
+        <span className="text-[13.5px] font-semibold text-owner-ink">
+          {meta.label}
+        </span>
+      </div>
+      <ComingSoonBadge />
+    </div>
+  );
+}
+
+function CategoryHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 className="mb-3 text-[13px] font-bold text-owner-ink">{children}</h3>
+  );
+}
+
+function FacebookCard({
+  accounts,
+  deletingId,
+  onDisconnect,
+}: {
+  accounts: SocialAccountSummary[];
+  deletingId: number | null;
+  onDisconnect: (account: SocialAccountSummary) => void;
+}) {
+  return (
+    <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="flex flex-wrap items-center justify-between gap-y-2">
+        <div className="flex items-center gap-3">
+          <PlatformLogo meta={FACEBOOK_META} />
+          <div>
+            <div className="text-[15px] font-bold text-owner-ink">
+              Facebook
+            </div>
+            <div className="text-[12.5px] text-owner-ink-2">
+              Page ที่เชื่อมต่อไว้ทั้งหมด
+            </div>
+          </div>
+        </div>
+
+        <a
+          href="/api/app/publishing/facebook/connect"
+          className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+        >
+          เชื่อมต่อ Page เพิ่ม
+        </a>
+      </div>
+
+      {accounts.length === 0 ? (
+        <div className="mt-4 text-[13px] text-owner-ink-2">
+          ยังไม่ได้เชื่อมต่อ Facebook Page กดปุ่ม
+          &quot;เชื่อมต่อ Page เพิ่ม&quot; ด้านบนเพื่อเริ่ม
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-owner-border">
+          {accounts.map((account) => (
+            <li
+              key={account.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13.5px] font-semibold text-owner-ink">
+                    {account.pageName}
+                  </span>
+                  <StatusBadge status={account.status} />
+                </div>
+                <div className="text-[12px] text-owner-ink-2">
+                  เชื่อมต่อเมื่อ {formatDate(account.connectedAt)}
+                  {account.followerCount !== null ? (
+                    <>
+                      {" "}
+                      · {formatFollowerCount(account.followerCount)}{" "}
+                      <span className="text-owner-muted">
+                        (อัปเดตทุกประมาณ 5 นาที)
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 gap-2">
+                {account.status !== "active" ? (
+                  <a
+                    href="/api/app/publishing/facebook/connect"
+                    className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
+                  >
+                    เชื่อมต่อใหม่
+                  </a>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => onDisconnect(account)}
+                  disabled={deletingId === account.id}
+                  className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {deletingId === account.id
+                    ? "กำลังยกเลิก..."
+                    : "ยกเลิกการเชื่อมต่อ"}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function LazadaCard({
+  shops,
+  deletingShopId,
+  onDisconnect,
+}: {
+  shops: CommerceShopSummary[];
+  deletingShopId: number | null;
+  onDisconnect: (shop: CommerceShopSummary) => void;
+}) {
+  return (
+    <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="flex flex-wrap items-center justify-between gap-y-2">
+        <div className="flex items-center gap-3">
+          <PlatformLogo meta={LAZADA_META} />
+          <div>
+            <div className="text-[15px] font-bold text-owner-ink">
+              Lazada
+            </div>
+            <div className="text-[12.5px] text-owner-ink-2">
+              ร้านค้าที่เชื่อมต่อไว้ทั้งหมด
+            </div>
+          </div>
+        </div>
+
+        <a
+          href="/api/app/commerce/lazada/connect"
+          className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+        >
+          เชื่อมต่อร้านเพิ่ม
+        </a>
+      </div>
+
+      {shops.length === 0 ? (
+        <div className="mt-4 text-[13px] text-owner-ink-2">
+          ยังไม่ได้เชื่อมต่อร้าน Lazada กดปุ่ม
+          &quot;เชื่อมต่อร้านเพิ่ม&quot; ด้านบนเพื่อเริ่ม
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-owner-border">
+          {shops.map((shop) => (
+            <li
+              key={shop.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            >
+              <div>
+                <div className="text-[13.5px] font-semibold text-owner-ink">
+                  {shop.shopName}
+                </div>
+                <div className="text-[12px] text-owner-ink-2">
+                  เชื่อมต่อเมื่อ {formatDate(shop.connectedAt)} ·{" "}
+                  {formatOrderCount(shop.orderCount)}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onDisconnect(shop)}
+                disabled={deletingShopId === shop.id}
+                className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                {deletingShopId === shop.id
+                  ? "กำลังยกเลิก..."
+                  : "ยกเลิกการเชื่อมต่อ"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function ConnectionsManager({
   initialAccounts,
+  initialLazadaShops = [],
+  // /app/publishing (Publishing Department's own page) shows Facebook
+  // only, on purpose -- "Duplicated UI/data with /app/company on purpose
+  // -- standing rule, kept dual until the Owner says the Facebook App
+  // Review period is over" (see that page's own comment). The multi-
+  // platform Social Media/E-Commerce breakdown below is specific to
+  // Company's "การเชื่อมต่อ" tab, not this narrower Facebook-Page-
+  // management page -- showing Lazada/"เร็วๆ นี้" cards there would be out
+  // of place for what that page is for.
+  variant = "full",
 }: {
   initialAccounts: SocialAccountSummary[];
+  initialLazadaShops?: CommerceShopSummary[];
+  variant?: "full" | "facebookOnly";
 }) {
   const router = useRouter();
 
-  const [deletingId, setDeletingId] = useState<
-    number | null
-  >(null);
-  const [error, setError] = useState<string | null>(
-    null,
-  );
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingShopId, setDeletingShopId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  async function handleDisconnect(
-    account: SocialAccountSummary,
-  ) {
+  async function handleDisconnect(account: SocialAccountSummary) {
     const confirmed = window.confirm(
       `ต้องการยกเลิกการเชื่อมต่อ "${account.pageName}" ใช่หรือไม่? ประวัติการโพสต์ของ Page นี้จะถูกลบไปด้วย และกู้คืนไม่ได้`,
     );
@@ -100,9 +352,7 @@ export default function ConnectionsManager({
 
       if (!response.ok) {
         throw new Error(
-          body.error ||
-            body.message ||
-            "ยกเลิกการเชื่อมต่อไม่สำเร็จ",
+          body.error || body.message || "ยกเลิกการเชื่อมต่อไม่สำเร็จ",
         );
       }
 
@@ -118,100 +368,93 @@ export default function ConnectionsManager({
     }
   }
 
+  async function handleDisconnectShop(shop: CommerceShopSummary) {
+    const confirmed = window.confirm(
+      `ต้องการยกเลิกการเชื่อมต่อร้าน "${shop.shopName}" ใช่หรือไม่? ออเดอร์และรายการสินค้าทั้งหมดที่ผูกกับร้านนี้จะถูกลบไปด้วย และกู้คืนไม่ได้`,
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    setError(null);
+    setDeletingShopId(shop.id);
+
+    try {
+      const response = await fetch(`/api/app/commerce/shops/${shop.id}`, {
+        method: "DELETE",
+      });
+
+      const body = (await response.json()) as {
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(
+          body.error || body.message || "ยกเลิกการเชื่อมต่อไม่สำเร็จ",
+        );
+      }
+
+      router.refresh();
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "เกิดข้อผิดพลาดระหว่างยกเลิกการเชื่อมต่อ",
+      );
+    } finally {
+      setDeletingShopId(null);
+    }
+  }
+
   return (
-    <div className="space-y-5">
-      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-        <div className="flex flex-wrap items-center justify-between gap-y-2">
-          <div>
-            <div className="text-[15px] font-bold text-owner-ink">
-              จัดการการเชื่อมต่อ Facebook
-            </div>
-            <div className="text-[12.5px] text-owner-ink-2">
-              Page ที่เชื่อมต่อไว้ทั้งหมด
-            </div>
-          </div>
-
-          <a
-            href="/api/app/publishing/facebook/connect"
-            className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
-          >
-            เชื่อมต่อ Page เพิ่ม
-          </a>
-        </div>
-      </div>
-
+    <div className="space-y-8">
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
           {error}
         </p>
       ) : null}
 
-      {initialAccounts.length === 0 ? (
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5 text-[13px] text-owner-ink-2">
-          ยังไม่ได้เชื่อมต่อ Facebook Page กดปุ่ม
-          &quot;เชื่อมต่อ Page เพิ่ม&quot; ด้านบนเพื่อเริ่ม
-        </div>
+      {variant === "facebookOnly" ? (
+        <FacebookCard
+          accounts={initialAccounts}
+          deletingId={deletingId}
+          onDisconnect={(account) => void handleDisconnect(account)}
+        />
       ) : (
-        <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
-          <ul className="divide-y divide-owner-border">
-            {initialAccounts.map((account) => (
-              <li
-                key={account.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13.5px] font-semibold text-owner-ink">
-                      {account.pageName}
-                    </span>
-                    <StatusBadge status={account.status} />
-                  </div>
-                  <div className="text-[12px] text-owner-ink-2">
-                    เชื่อมต่อเมื่อ{" "}
-                    {formatDate(account.connectedAt)}
-                    {account.followerCount !== null ? (
-                      <>
-                        {" "}
-                        ·{" "}
-                        {formatFollowerCount(
-                          account.followerCount,
-                        )}
-                        {" "}
-                        <span className="text-owner-muted">
-                          (อัปเดตทุกประมาณ 5 นาที)
-                        </span>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
+        <>
+          <section>
+            <CategoryHeading>โซเชียลมีเดีย</CategoryHeading>
 
-                <div className="flex shrink-0 gap-2">
-                  {account.status !== "active" ? (
-                    <a
-                      href="/api/app/publishing/facebook/connect"
-                      className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
-                    >
-                      เชื่อมต่อใหม่
-                    </a>
-                  ) : null}
+            <div className="space-y-4">
+              <FacebookCard
+                accounts={initialAccounts}
+                deletingId={deletingId}
+                onDisconnect={(account) => void handleDisconnect(account)}
+              />
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleDisconnect(account)
-                    }
-                    disabled={deletingId === account.id}
-                    className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                  >
-                    {deletingId === account.id
-                      ? "กำลังยกเลิก..."
-                      : "ยกเลิกการเชื่อมต่อ"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+              <ComingSoonCard meta={INSTAGRAM_META} />
+              <ComingSoonCard meta={LINE_META} />
+              <ComingSoonCard meta={TIKTOK_META} />
+            </div>
+          </section>
+
+          <section>
+            <CategoryHeading>อีคอมเมิร์ซ</CategoryHeading>
+
+            <div className="space-y-4">
+              <LazadaCard
+                shops={initialLazadaShops}
+                deletingShopId={deletingShopId}
+                onDisconnect={(shop) => void handleDisconnectShop(shop)}
+              />
+
+              <ComingSoonCard meta={SHOPEE_META} />
+              <ComingSoonCard meta={TIKTOK_SHOP_META} />
+            </div>
+          </section>
+        </>
       )}
 
       {/* This page only ever managed the Facebook connection itself --

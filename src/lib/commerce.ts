@@ -167,6 +167,23 @@ export async function getShopCredentials(
   return decryptToken(row.credentials_ciphertext, row.credentials_iv);
 }
 
+// Backs the "summary number" on each connected shop's card in Company →
+// การเชื่อมต่อ (mirrors Facebook's follower-count summary there). Honest
+// by construction: returns however many orders actually exist for this
+// shop, which is 0 for every Lazada shop today since syncLazadaOrders()
+// (commerce-sync.ts) is still a stub -- not a placeholder pretending sync
+// is live.
+export async function getOrderCountForShop(
+  shopId: number,
+): Promise<number> {
+  const result = await db.query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM orders WHERE shop_id = $1;`,
+    [shopId],
+  );
+
+  return Number(result.rows[0]?.count ?? "0");
+}
+
 type OrderRow = {
   id: string;
   tenant_id: string;

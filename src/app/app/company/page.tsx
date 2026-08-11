@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import CompanyTabs from "@/components/company/CompanyTabs";
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
+import { getOrderCountForShop, listConnectedShops } from "@/lib/commerce";
 import { db } from "@/lib/db";
 import { requireOwnerUser } from "@/lib/owner-auth";
 import { getPageEngagementStats } from "@/lib/publishing-engagement";
@@ -94,6 +95,24 @@ export default async function OwnerCompanyPage({
     }),
   );
 
+  // Lazada connections for the same "การเชื่อมต่อ" tab -- only platform
+  // with a real OAuth backend besides Facebook (see
+  // src/app/api/app/commerce/lazada/*). listConnectedShops returns every
+  // platform for the tenant (including 'manual'/'shopee' rows that have no
+  // real connect flow yet); filtered to lazada here since that's the only
+  // one this tab has UI for.
+  const allShops = await listConnectedShops(user.tenantId);
+  const lazadaShopRows = allShops.filter((shop) => shop.platform === "lazada");
+
+  const lazadaShops = await Promise.all(
+    lazadaShopRows.map(async (shop) => ({
+      id: shop.id,
+      shopName: shop.shopName,
+      connectedAt: shop.connectedAt,
+      orderCount: await getOrderCountForShop(shop.id),
+    })),
+  );
+
   if (!companyInfo) {
     return (
       <div className="mx-auto max-w-2xl px-6 py-16 text-center">
@@ -157,6 +176,7 @@ export default async function OwnerCompanyPage({
                   : "profile"
           }
           socialAccounts={socialAccounts}
+          lazadaShops={lazadaShops}
           knowledgeBase={
             knowledgeBase
               ? {

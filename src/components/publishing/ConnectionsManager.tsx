@@ -16,7 +16,12 @@ export type SocialAccountSummary = {
 
 export type CommerceShopSummary = {
   id: number;
+  // Effective name (displayName if set, else rawShopName) -- what's shown
+  // normally. rawShopName/displayName below exist only to drive the edit
+  // control (pre-fill with the current override, or blank if none).
   shopName: string;
+  rawShopName: string;
+  displayName: string | null;
   connectedAt: string;
   orderCount: number;
 };
@@ -235,12 +240,35 @@ function FacebookCard({
 function LazadaCard({
   shops,
   deletingShopId,
+  renamingShopId,
   onDisconnect,
+  onRename,
 }: {
   shops: CommerceShopSummary[];
   deletingShopId: number | null;
+  renamingShopId: number | null;
   onDisconnect: (shop: CommerceShopSummary) => void;
+  onRename: (shop: CommerceShopSummary, displayName: string) => void;
 }) {
+  // Which row's name is being edited, purely local UI state -- the
+  // network call itself (renamingShopId/onRename) is owned by the parent,
+  // same split as ConnectionsManager's own deletingShopId/onDisconnect.
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draftName, setDraftName] = useState("");
+
+  function startEditing(shop: CommerceShopSummary) {
+    setEditingId(shop.id);
+    // Blank when no override is set yet -- the input's placeholder shows
+    // rawShopName as a hint, but an empty draft submitted as-is clears the
+    // override rather than locking in the raw name as a "custom" value.
+    setDraftName(shop.displayName ?? "");
+  }
+
+  function submitEditing(shop: CommerceShopSummary) {
+    onRename(shop, draftName);
+    setEditingId(null);
+  }
+
   return (
     <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
       <div className="flex flex-wrap items-center justify-between gap-y-2">
@@ -276,26 +304,70 @@ function LazadaCard({
               key={shop.id}
               className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
             >
-              <div>
-                <div className="text-[13.5px] font-semibold text-owner-ink">
-                  {shop.shopName}
-                </div>
+              <div className="min-w-0 flex-1">
+                {editingId === shop.id ? (
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(event) => setDraftName(event.target.value)}
+                    placeholder={shop.rawShopName}
+                    autoFocus
+                    className="w-full max-w-xs rounded-lg border border-owner-border px-2 py-1 text-[13.5px] font-semibold text-owner-ink"
+                  />
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-semibold text-owner-ink">
+                      {shop.shopName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => startEditing(shop)}
+                      className="text-[11px] font-semibold text-owner-brand-dark hover:underline"
+                    >
+                      แก้ไข
+                    </button>
+                  </div>
+                )}
                 <div className="text-[12px] text-owner-ink-2">
                   เชื่อมต่อเมื่อ {formatDate(shop.connectedAt)} ·{" "}
                   {formatOrderCount(shop.orderCount)}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onDisconnect(shop)}
-                disabled={deletingShopId === shop.id}
-                className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-              >
-                {deletingShopId === shop.id
-                  ? "กำลังยกเลิก..."
-                  : "ยกเลิกการเชื่อมต่อ"}
-              </button>
+              <div className="flex shrink-0 gap-2">
+                {editingId === shop.id ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => submitEditing(shop)}
+                      disabled={renamingShopId === shop.id}
+                      className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      {renamingShopId === shop.id
+                        ? "กำลังบันทึก..."
+                        : "บันทึก"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane"
+                    >
+                      ยกเลิก
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onDisconnect(shop)}
+                    disabled={deletingShopId === shop.id}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {deletingShopId === shop.id
+                      ? "กำลังยกเลิก..."
+                      : "ยกเลิกการเชื่อมต่อ"}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -325,6 +397,7 @@ export default function ConnectionsManager({
 
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deletingShopId, setDeletingShopId] = useState<number | null>(null);
+  const [renamingShopId, setRenamingShopId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleDisconnect(account: SocialAccountSummary) {
@@ -408,6 +481,43 @@ export default function ConnectionsManager({
     }
   }
 
+  async function handleRenameShop(
+    shop: CommerceShopSummary,
+    displayName: string,
+  ) {
+    setError(null);
+    setRenamingShopId(shop.id);
+
+    try {
+      const response = await fetch(`/api/app/commerce/shops/${shop.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: displayName.trim() || null }),
+      });
+
+      const body = (await response.json()) as {
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(
+          body.error || body.message || "บันทึกชื่อร้านไม่สำเร็จ",
+        );
+      }
+
+      router.refresh();
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "เกิดข้อผิดพลาดระหว่างบันทึกชื่อร้าน",
+      );
+    } finally {
+      setRenamingShopId(null);
+    }
+  }
+
   return (
     <div className="space-y-8">
       {error ? (
@@ -447,7 +557,11 @@ export default function ConnectionsManager({
               <LazadaCard
                 shops={initialLazadaShops}
                 deletingShopId={deletingShopId}
+                renamingShopId={renamingShopId}
                 onDisconnect={(shop) => void handleDisconnectShop(shop)}
+                onRename={(shop, displayName) =>
+                  void handleRenameShop(shop, displayName)
+                }
               />
 
               <ComingSoonCard meta={SHOPEE_META} />

@@ -23,17 +23,23 @@ type ConnectedShopRow = {
   tenant_id: string;
   platform: ShopPlatform;
   shop_name: string;
+  display_name: string | null;
   credentials_ciphertext: string | null;
   connected_at: string;
   updated_at: string;
 };
+
+const CONNECTED_SHOP_COLUMNS =
+  "id, tenant_id, platform, shop_name, display_name, credentials_ciphertext, connected_at, updated_at";
 
 function mapConnectedShop(row: ConnectedShopRow): ConnectedShop {
   return {
     id: Number(row.id),
     tenantId: Number(row.tenant_id),
     platform: row.platform,
-    shopName: row.shop_name,
+    shopName: row.display_name ?? row.shop_name,
+    rawShopName: row.shop_name,
+    displayName: row.display_name,
     hasCredentials: row.credentials_ciphertext !== null,
     connectedAt: row.connected_at,
     updatedAt: row.updated_at,
@@ -45,8 +51,7 @@ export async function listConnectedShops(
 ): Promise<ConnectedShop[]> {
   const result = await db.query<ConnectedShopRow>(
     `
-      SELECT id, tenant_id, platform, shop_name, credentials_ciphertext,
-             connected_at, updated_at
+      SELECT ${CONNECTED_SHOP_COLUMNS}
       FROM connected_shops
       WHERE tenant_id = $1
       ORDER BY connected_at ASC;
@@ -55,6 +60,35 @@ export async function listConnectedShops(
   );
 
   return result.rows.map(mapConnectedShop);
+}
+
+/**
+ * Owner-set override for the name shown everywhere a shop name renders
+ * (Company -> การเชื่อมต่อ, Orders/Shipping/Products) -- see
+ * 20260811_add_display_name_to_connected_shops.sql's comment for why this
+ * exists (Lazada's own reported name is often just the seller's login
+ * email). Pass null to clear the override and revert to shop_name.
+ * Scoped by tenantId in the WHERE clause, not just id, so a shop id from
+ * another tenant can never be renamed by guessing/enumerating ids.
+ */
+export async function updateShopDisplayName(
+  tenantId: number,
+  shopId: number,
+  displayName: string | null,
+): Promise<ConnectedShop | null> {
+  const result = await db.query<ConnectedShopRow>(
+    `
+      UPDATE connected_shops
+      SET display_name = $1, updated_at = NOW()
+      WHERE id = $2 AND tenant_id = $3
+      RETURNING ${CONNECTED_SHOP_COLUMNS};
+    `,
+    [displayName, shopId, tenantId],
+  );
+
+  const row = result.rows[0];
+
+  return row ? mapConnectedShop(row) : null;
 }
 
 /**
@@ -82,8 +116,7 @@ export async function createConnectedShop(
         tenant_id, platform, shop_name, credentials_ciphertext, credentials_iv
       )
       VALUES ($1, $2, $3, $4, $5)
-      RETURNING id, tenant_id, platform, shop_name, credentials_ciphertext,
-                connected_at, updated_at;
+      RETURNING ${CONNECTED_SHOP_COLUMNS};
     `,
     [tenantId, input.platform, input.shopName, ciphertext, iv],
   );
@@ -127,8 +160,7 @@ export async function upsertConnectedShopCredentials(
         credentials_ciphertext = EXCLUDED.credentials_ciphertext,
         credentials_iv = EXCLUDED.credentials_iv,
         updated_at = NOW()
-      RETURNING id, tenant_id, platform, shop_name, credentials_ciphertext,
-                connected_at, updated_at;
+      RETURNING ${CONNECTED_SHOP_COLUMNS};
     `,
     [
       tenantId,
@@ -233,7 +265,8 @@ function mapOrder(row: OrderRow): Order {
 const ORDER_SELECT = `
   SELECT
     orders.id, orders.tenant_id, orders.shop_id,
-    connected_shops.shop_name, connected_shops.platform AS shop_platform,
+    COALESCE(connected_shops.display_name, connected_shops.shop_name) AS shop_name,
+    connected_shops.platform AS shop_platform,
     orders.customer_id, customers.name AS customer_name,
     customers.order_count AS customer_order_count,
     orders.external_order_id, orders.items, orders.total_amount,
@@ -528,8 +561,7 @@ export async function getOrCreateManualShop(
 ): Promise<ConnectedShop> {
   const existing = await db.query<ConnectedShopRow>(
     `
-      SELECT id, tenant_id, platform, shop_name, credentials_ciphertext,
-             connected_at, updated_at
+      SELECT ${CONNECTED_SHOP_COLUMNS}
       FROM connected_shops
       WHERE tenant_id = $1 AND platform = 'manual'
       LIMIT 1;
@@ -565,7 +597,8 @@ export async function listProductShopListings(
     `
       SELECT
         product_shop_listings.id, product_shop_listings.product_id,
-        product_shop_listings.shop_id, connected_shops.shop_name,
+        product_shop_listings.shop_id,
+        COALESCE(connected_shops.display_name, connected_shops.shop_name) AS shop_name,
         connected_shops.platform AS shop_platform,
         product_shop_listings.external_listing_id,
         product_shop_listings.status
@@ -756,7 +789,8 @@ export async function listCommerceProducts(
       `
         SELECT
           product_shop_listings.product_id, product_shop_listings.shop_id,
-          connected_shops.shop_name, connected_shops.platform AS shop_platform,
+          COALESCE(connected_shops.display_name, connected_shops.shop_name) AS shop_name,
+          connected_shops.platform AS shop_platform,
           product_shop_listings.status
         FROM product_shop_listings
         JOIN connected_shops ON connected_shops.id = product_shop_listings.shop_id

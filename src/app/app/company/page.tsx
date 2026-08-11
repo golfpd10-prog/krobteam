@@ -108,6 +108,8 @@ export default async function OwnerCompanyPage({
     lazadaShopRows.map(async (shop) => ({
       id: shop.id,
       shopName: shop.shopName,
+      rawShopName: shop.rawShopName,
+      displayName: shop.displayName,
       connectedAt: shop.connectedAt,
       orderCount: await getOrderCountForShop(shop.id),
     })),

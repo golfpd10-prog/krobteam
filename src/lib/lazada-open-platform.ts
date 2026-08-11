@@ -17,6 +17,16 @@ import { redactSensitiveFields } from "@/lib/redact-secrets";
 // grant (country_user_info had exactly one entry in the confirmed case).
 const AUTH_BASE = "https://auth.lazada.com";
 const REST_API_PATH = "/auth/token/create";
+// Lazada's business (non-auth) REST API gateway, distinct host from
+// AUTH_BASE above. Confirmed reachable and routing correctly for this
+// app/token (2026-08-11): a signed GET here returns Lazada's own
+// "InsufficientPermission" error for /seller/get specifically, while
+// deliberately-wrong paths tried the same day (/seller/info/get,
+// /seller/general/info/get, /seller/account/basic/info/get) all came back
+// "InvalidApiPath" instead -- that contrast is what confirms /seller/get
+// is a real, recognized endpoint and the gateway/signing below are
+// correct, not that the whole business-API path is unreachable.
+const BUSINESS_API_BASE = "https://api.lazada.com";
 
 export class LazadaApiError extends Error {
   response?: unknown;
@@ -163,4 +173,78 @@ export async function exchangeCodeForToken(args: {
     accessToken: body.access_token,
     shopName: body.account ?? accountId,
   };
+}
+
+type LazadaSellerResponse = {
+  code?: string;
+  message?: string;
+  name?: string;
+  short_code?: string;
+  company?: string;
+  seller_name?: string;
+};
+
+/**
+ * Best-effort real shop name, to replace exchangeCodeForToken()'s
+ * `account` fallback (usually the seller's login email, not a real shop
+ * name -- see connected_shops.id=7's "pdlyo01@gmail.com" for the exact
+ * problem this exists to fix). NEVER throws -- every failure path returns
+ * null so a Seller API problem can never break the OAuth connect flow
+ * itself; the caller falls back to the `account` value it already has.
+ *
+ * UNVERIFIED response shape: as of 2026-08-11 this app's Lazada Open
+ * Platform registration does not have the Seller API permission granted
+ * (confirmed empirically -- a real signed call to /seller/get against a
+ * real live token returns `{"code":"InsufficientPermission", ...}`, HTTP
+ * 200), so a genuine success response has never actually been observed.
+ * The field names checked below (`name`, `short_code`, `company`,
+ * `seller_name`) are a best guess from Lazada's public Open Platform docs
+ * for this endpoint, not confirmed against real data. Once the Owner
+ * requests/receives this permission in the Lazada Open Platform console,
+ * re-test against a live response and trim this list down to whichever
+ * field actually appears.
+ */
+export async function fetchSellerName(
+  accessToken: string,
+): Promise<string | null> {
+  let appKey: string;
+  let appSecret: string;
+
+  try {
+    ({ appKey, appSecret } = requireAppCredentials());
+  } catch {
+    return null;
+  }
+
+  const apiPath = "/seller/get";
+  const params: Record<string, string> = {
+    app_key: appKey,
+    timestamp: String(Date.now()),
+    sign_method: "sha256",
+    access_token: accessToken,
+  };
+
+  const sign = signRequest(apiPath, params, appSecret);
+  const url = new URL(`${BUSINESS_API_BASE}/rest${apiPath}`);
+
+  for (const [key, value] of Object.entries({ ...params, sign })) {
+    url.searchParams.set(key, value);
+  }
+
+  let body: LazadaSellerResponse;
+
+  try {
+    const response = await fetch(url.toString());
+    body = (await response.json()) as LazadaSellerResponse;
+  } catch {
+    return null;
+  }
+
+  if (body.code && body.code !== "0") {
+    return null;
+  }
+
+  const name = body.name ?? body.short_code ?? body.company ?? body.seller_name;
+
+  return typeof name === "string" && name.trim() ? name.trim() : null;
 }

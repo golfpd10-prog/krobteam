@@ -15,7 +15,14 @@ export type ConnectedShop = {
   id: number;
   tenantId: number;
   platform: ShopPlatform;
+  // Effective name to render everywhere: COALESCE(display_name, shop_name)
+  // resolved at read time (see commerce.ts's mapConnectedShop). rawShopName
+  // and displayName below exist only for the edit control on Company's
+  // "การเชื่อมต่อ" tab, which needs to know whether a custom name is set
+  // (and what it is) versus what the platform itself reported.
   shopName: string;
+  rawShopName: string;
+  displayName: string | null;
   hasCredentials: boolean;
   connectedAt: string;
   updatedAt: string;

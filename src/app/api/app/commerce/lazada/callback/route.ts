@@ -4,6 +4,7 @@ import { getAppUrl } from "@/lib/app-url";
 import { upsertConnectedShopCredentials } from "@/lib/commerce";
 import {
   exchangeCodeForToken,
+  fetchSellerName,
   LazadaApiError,
 } from "@/lib/lazada-open-platform";
 import {
@@ -62,6 +63,16 @@ export async function GET(request: NextRequest) {
   try {
     const token = await exchangeCodeForToken({ code });
 
+    // token.shopName is exchangeCodeForToken()'s own fallback (Lazada's
+    // `account` field -- usually the seller's login email, not a real
+    // shop name). fetchSellerName() tries the real Seller API first and
+    // never throws, so a permission/network failure there just falls
+    // through to the email-shaped fallback rather than failing the
+    // connect flow -- see its own comment for why a real name has never
+    // actually been observed from this app yet.
+    const sellerName = await fetchSellerName(token.accessToken);
+    const shopName = sellerName ?? token.shopName;
+
     // Store the full raw token response, not just accessToken/accountId --
     // upsertConnectedShopCredentials encrypts it via token-encryption.ts
     // internally. See lazada-open-platform.ts's top comment for why the
@@ -70,7 +81,7 @@ export async function GET(request: NextRequest) {
     // forcing the Owner to reconnect.
     await upsertConnectedShopCredentials(tenantId, {
       platform: "lazada",
-      shopName: token.shopName,
+      shopName,
       externalAccountId: token.accountId,
       credentials: JSON.stringify(token.raw),
     });

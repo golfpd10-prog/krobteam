@@ -91,6 +91,58 @@ export async function createConnectedShop(
   return mapConnectedShop(result.rows[0]);
 }
 
+/**
+ * Upsert variant of createConnectedShop, keyed on the platform's own
+ * account id (connected_shops_tenant_platform_external_account_idx,
+ * 20260811_add_external_account_id_to_connected_shops.sql) rather than
+ * always inserting -- used by the Lazada OAuth callback so re-authorizing
+ * an already-connected shop updates its stored credentials in place
+ * instead of creating a duplicate row. The ON CONFLICT clause repeats the
+ * index's WHERE predicate on purpose: Postgres only infers a *partial*
+ * unique index as the conflict target when the INSERT's ON CONFLICT
+ * clause names that same predicate, not just the column list.
+ */
+export async function upsertConnectedShopCredentials(
+  tenantId: number,
+  input: {
+    platform: ShopPlatform;
+    shopName: string;
+    externalAccountId: string;
+    credentials: string;
+  },
+): Promise<ConnectedShop> {
+  const { ciphertext, iv } = encryptToken(input.credentials);
+
+  const result = await db.query<ConnectedShopRow>(
+    `
+      INSERT INTO connected_shops (
+        tenant_id, platform, shop_name, external_account_id,
+        credentials_ciphertext, credentials_iv
+      )
+      VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (tenant_id, platform, external_account_id)
+        WHERE external_account_id IS NOT NULL
+      DO UPDATE SET
+        shop_name = EXCLUDED.shop_name,
+        credentials_ciphertext = EXCLUDED.credentials_ciphertext,
+        credentials_iv = EXCLUDED.credentials_iv,
+        updated_at = NOW()
+      RETURNING id, tenant_id, platform, shop_name, credentials_ciphertext,
+                connected_at, updated_at;
+    `,
+    [
+      tenantId,
+      input.platform,
+      input.shopName,
+      input.externalAccountId,
+      ciphertext,
+      iv,
+    ],
+  );
+
+  return mapConnectedShop(result.rows[0]);
+}
+
 // Exists so a future real syncShopeeOrders()/syncLazadaOrders() can
 // retrieve the plaintext credential without every caller re-implementing
 // the decrypt call -- unused by anything today since no shop has real

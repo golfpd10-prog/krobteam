@@ -60,6 +60,12 @@ services:
       SLIPOK_API_KEY: "${SLIPOK_API_KEY:-}"
       SLIPOK_EXPECTED_RECEIVING_BANK: "${SLIPOK_EXPECTED_RECEIVING_BANK:-}"
       SLIPOK_EXPECTED_ACCOUNT_SUFFIX: "${SLIPOK_EXPECTED_ACCOUNT_SUFFIX:-}"
+      # KrobCommerce / Lazada OAuth -- src/app/api/integrations/lazada/*,
+      # src/lib/lazada-open-platform.ts. Same "was set in .env but never
+      # wired through to the container" trap as SLIPOK_API above -- added
+      # here deliberately alongside the vars, not after.
+      LAZADA_APP_KEY: "${LAZADA_APP_KEY:-}"
+      LAZADA_APP_SECRET: "${LAZADA_APP_SECRET:-}"
     volumes:
       # Chat attachments (images/videos) live on disk outside the image so
       # they survive rebuilds/redeploys -- kept off the main DB-backed API

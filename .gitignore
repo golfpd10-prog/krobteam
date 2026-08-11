@@ -48,3 +48,8 @@ next-env.d.ts
 
 # QA screenshots/evidence -- not source, never meant to be committed
 /qa-evidence/
+
+# Local chat-attachment storage (MEDIA_STORAGE_DIR fallback when running
+# outside Docker -- production uses a host bind mount, see docker-compose.yml).
+# Real tenant-uploaded files, not source -- never meant to be committed.
+/media-storage/

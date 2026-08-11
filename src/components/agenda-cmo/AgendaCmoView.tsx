@@ -279,7 +279,9 @@ export default function AgendaCmoView({
   const [loggedPosts, setLoggedPosts] = useState<LoggedPost[]>([]);
   const [view, setView] = useState<"list" | "calendar">("list");
   const [pageFilter, setPageFilter] = useState<string>("all");
+  const [productFilter, setProductFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [search, setSearch] = useState("");
   const [cursor, setCursor] = useState(() => getBangkokYearMonth(new Date()));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [editingPost, setEditingPost] = useState<ScheduledPost | null>(null);
@@ -342,6 +344,23 @@ export default function AgendaCmoView({
     }));
   }, [posts, loggedPosts]);
 
+  // Sourced only from `posts` -- LoggedPost (the read-only calendar rows
+  // from /api/app/marketing/calendar) carries no product fields at all.
+  const distinctProducts = useMemo(() => {
+    const map = new Map<number, string>();
+
+    for (const post of posts) {
+      if (post.studioProductId !== null && !map.has(post.studioProductId)) {
+        map.set(post.studioProductId, post.productName ?? "");
+      }
+    }
+
+    return Array.from(map.entries()).map(([id, productName]) => ({
+      id,
+      productName,
+    }));
+  }, [posts]);
+
   const pageColor = useMemo(() => {
     const map = new Map<number, string>();
 
@@ -352,11 +371,27 @@ export default function AgendaCmoView({
     return map;
   }, [distinctPages]);
 
+  const normalizedSearch = search.trim().toLowerCase();
+
   const filteredPosts = useMemo(() => {
     return posts.filter((post) => {
       if (
         pageFilter !== "all" &&
         String(post.socialAccountId) !== pageFilter
+      ) {
+        return false;
+      }
+
+      if (
+        productFilter !== "all" &&
+        String(post.studioProductId) !== productFilter
+      ) {
+        return false;
+      }
+
+      if (
+        normalizedSearch &&
+        !(post.caption ?? "").toLowerCase().includes(normalizedSearch)
       ) {
         return false;
       }
@@ -373,7 +408,39 @@ export default function AgendaCmoView({
 
       return true;
     });
-  }, [posts, pageFilter, statusFilter, now]);
+  }, [
+    posts,
+    pageFilter,
+    productFilter,
+    normalizedSearch,
+    statusFilter,
+    now,
+  ]);
+
+  // Independent of statusFilter (unlike filteredPosts) so the chips don't
+  // collapse to 0 just because a status tab is active -- still respects
+  // pageFilter, same scoping as filteredPosts.
+  const listStatusSummary = useMemo(() => {
+    let upcoming = 0;
+    let overdue = 0;
+
+    for (const post of posts) {
+      if (
+        pageFilter !== "all" &&
+        String(post.socialAccountId) !== pageFilter
+      ) {
+        continue;
+      }
+
+      if (new Date(post.scheduledAt).getTime() < now.getTime()) {
+        overdue += 1;
+      } else {
+        upcoming += 1;
+      }
+    }
+
+    return { upcoming, overdue };
+  }, [posts, pageFilter, now]);
 
   const filteredLoggedPosts = useMemo(() => {
     return loggedPosts.filter(
@@ -479,7 +546,7 @@ export default function AgendaCmoView({
                 color: view === option ? "#FFFFFF" : "#4C5771",
               }}
             >
-              {option === "list" ? "รายการ" : "ปฏิทิน"}
+              {option === "list" ? "งานที่ต้องโพสต์" : "ปฏิทิน"}
             </button>
           ))}
         </div>
@@ -513,6 +580,31 @@ export default function AgendaCmoView({
               <option value="overdue">เลยกำหนดแล้ว</option>
             </select>
           )}
+
+          {view === "list" && distinctProducts.length > 1 && (
+            <select
+              value={productFilter}
+              onChange={(event) => setProductFilter(event.target.value)}
+              className="min-h-9 rounded-full border border-owner-border bg-white px-3 text-[12.5px] text-owner-ink outline-none"
+            >
+              <option value="all">ทุกสินค้า</option>
+              {distinctProducts.map((product) => (
+                <option key={product.id} value={String(product.id)}>
+                  {product.productName}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {view === "list" && (
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="ค้นหาแคปชัน..."
+              className="min-h-9 min-w-[160px] flex-1 rounded-full border border-owner-border bg-white px-3.5 text-[12.5px] text-owner-ink outline-none focus:border-owner-brand sm:flex-none sm:basis-[200px]"
+            />
+          )}
         </div>
       </div>
 
@@ -523,6 +615,17 @@ export default function AgendaCmoView({
       )}
 
       {view === "calendar" && !hasGrowthAccess && <GrowthUpsellNote />}
+
+      {view === "list" && posts.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-owner-plane px-2.5 py-1 text-[12px] font-semibold text-owner-ink-2">
+            กำลังจะถึง {listStatusSummary.upcoming}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-owner-critical-bg px-2.5 py-1 text-[12px] font-semibold text-owner-critical">
+            เลยกำหนด {listStatusSummary.overdue}
+          </span>
+        </div>
+      )}
 
       {view === "list" ? (
         posts.length === 0 ? (

@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
 
   if (requestedPageIds.length === 0) {
     return NextResponse.json(
-      { error: "กรุณาเลือกอย่างน้อย 1 Page" },
+      { error: "Please select at least 1 Page" },
       { status: 400 },
     );
   }
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          "เซสชันเชื่อมต่อหมดอายุหรือไม่ถูกต้อง กรุณาเริ่มเชื่อมต่อใหม่",
+          "Your connection session expired or is invalid. Please start connecting again.",
       },
       { status: 410 },
     );
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
 
   if (selectedPages.length === 0) {
     return NextResponse.json(
-      { error: "ไม่พบ Page ที่เลือกในรายการที่ดึงมา" },
+      { error: "None of the selected Pages were found in the fetched list" },
       { status: 400 },
     );
   }

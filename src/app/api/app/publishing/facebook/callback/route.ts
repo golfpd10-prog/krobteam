@@ -190,7 +190,7 @@ export async function GET(request: NextRequest) {
     const message =
       error instanceof FacebookGraphError
         ? error.message
-        : "เชื่อมต่อ Facebook ไม่สำเร็จ";
+        : "Failed to connect to Facebook";
 
     return redirectToPublishing(
       request,

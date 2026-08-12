@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     if (account.status === "inactive" || isPastExpiry) {
       return NextResponse.json(
         {
-          error: `Page "${account.page_name}" หมดอายุการเชื่อมต่อแล้ว กรุณาเชื่อมต่อใหม่ก่อนโพสต์`,
+          error: `Page "${account.page_name}"'s connection has expired. Please reconnect before posting.`,
         },
         { status: 409 },
       );
@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
 
     if (fileEntry.size > MAX_FILE_SIZE) {
       return NextResponse.json(
-        { error: "ขนาดไฟล์ต้องไม่เกิน 50 MB" },
+        { error: "File size must not exceed 50 MB" },
         { status: 400 },
       );
     }
@@ -163,7 +163,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "รองรับเฉพาะไฟล์รูป (jpg/png/gif/webp) หรือวิดีโอ (mp4/mov/webm)",
+            "Only image (jpg/png/gif/webp) or video (mp4/mov/webm) files are supported",
         },
         { status: 400 },
       );
@@ -251,7 +251,7 @@ export async function POST(request: NextRequest) {
       const message =
         postError instanceof FacebookGraphError
           ? postError.message
-          : "โพสต์ไปยัง Facebook ไม่สำเร็จ";
+          : "Failed to post to Facebook";
 
       await db.query(
         `
@@ -278,7 +278,7 @@ export async function POST(request: NextRequest) {
         error:
           error instanceof Error
             ? error.message
-            : "เกิดข้อผิดพลาดระหว่างโพสต์",
+            : "An error occurred while posting",
       },
       { status: 500 },
     );

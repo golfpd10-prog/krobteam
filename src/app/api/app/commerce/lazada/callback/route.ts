@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
     // through to the email-shaped fallback rather than failing the
     // connect flow -- see its own comment for why a real name has never
     // actually been observed from this app yet.
-    const sellerName = await fetchSellerName(token.accessToken);
+    const sellerName = await fetchSellerName(token.accessToken, token.country);
     const shopName = sellerName ?? token.shopName;
 
     // Store the full raw token response, not just accessToken/accountId --

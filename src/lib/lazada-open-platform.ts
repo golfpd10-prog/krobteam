@@ -18,15 +18,70 @@ import { redactSensitiveFields } from "@/lib/redact-secrets";
 const AUTH_BASE = "https://auth.lazada.com";
 const REST_API_PATH = "/auth/token/create";
 // Lazada's business (non-auth) REST API gateway, distinct host from
-// AUTH_BASE above. Confirmed reachable and routing correctly for this
-// app/token (2026-08-11): a signed GET here returns Lazada's own
-// "InsufficientPermission" error for /seller/get specifically, while
-// deliberately-wrong paths tried the same day (/seller/info/get,
-// /seller/general/info/get, /seller/account/basic/info/get) all came back
-// "InvalidApiPath" instead -- that contrast is what confirms /seller/get
-// is a real, recognized endpoint and the gateway/signing below are
-// correct, not that the whole business-API path is unreachable.
-const BUSINESS_API_BASE = "https://api.lazada.com";
+// AUTH_BASE above -- and, unlike AUTH_BASE, site-specific: a token
+// authorized against Thailand only works against api.lazada.co.th, not
+// the global api.lazada.com. Confirmed the hard way (2026-08-11/12, this
+// app's real TH token): api.lazada.com accepted the signed request but
+// returned "InsufficientPermission" for /seller/get, which read like a
+// permissions problem and sent us to Lazada support over ticket #57704 --
+// support's answer was that /seller/get and /orders/get need the
+// site-specific host matching the token's authorized country, confirmed
+// by curl: the exact same token/signature against api.lazada.com now
+// returns "IllegalAccessToken" (permission was in fact granted in the
+// meantime) while api.lazada.co.th returns code "0" with real seller
+// data. getBusinessApiBase() below picks the host from the token's own
+// country_user_info instead of hardcoding one.
+const BUSINESS_API_BASE_FALLBACK = "https://api.lazada.com";
+
+// Lazada Open Platform's per-site business API hosts. Only the markets
+// this app has reason to support are listed here (source: Lazada's public
+// Open Platform docs) -- an unrecognized/missing country falls back to
+// the global host above, which is wrong for any real seller but at least
+// fails the same "InsufficientPermission/IllegalAccessToken"-shaped way
+// this bug already did, rather than throwing somewhere unexpected.
+const BUSINESS_API_BASE_BY_COUNTRY: Record<string, string> = {
+  th: "https://api.lazada.co.th",
+  sg: "https://api.lazada.sg",
+  my: "https://api.lazada.com.my",
+  vn: "https://api.lazada.vn",
+  ph: "https://api.lazada.com.ph",
+  id: "https://api.lazada.co.id",
+};
+
+/**
+ * Resolves the business-API host for a seller's authorized country.
+ * country is whatever exchangeCodeForToken()/a stored token's
+ * country_user_info carries -- lowercased before lookup since Lazada's
+ * own responses have been observed lowercase ("th") but nothing
+ * guarantees that stays true. Exported so future call sites (e.g.
+ * syncLazadaOrders() reading a stored token back out of connected_shops)
+ * can reuse the same mapping instead of re-deriving it.
+ */
+export function getBusinessApiBase(country: string | undefined): string {
+  if (!country) {
+    return BUSINESS_API_BASE_FALLBACK;
+  }
+
+  return (
+    BUSINESS_API_BASE_BY_COUNTRY[country.toLowerCase()] ??
+    BUSINESS_API_BASE_FALLBACK
+  );
+}
+
+/**
+ * Pulls the authorized country out of a Lazada token response, whether
+ * it's a fresh exchangeCodeForToken() result or a stored token's raw JSON
+ * decrypted back out of connected_shops -- both shapes are the same
+ * LazadaTokenResponse. Top-level `country` has been observed present on
+ * real responses, but country_user_info[0].country is the field this
+ * file already trusted for accountId (see exchangeCodeForToken), so it's
+ * kept as the fallback rather than the other way around.
+ */
+export function extractLazadaCountry(
+  raw: LazadaTokenResponse,
+): string | undefined {
+  return raw.country ?? raw.country_user_info?.[0]?.country;
+}
 
 export class LazadaApiError extends Error {
   response?: unknown;
@@ -113,6 +168,7 @@ export async function exchangeCodeForToken(args: {
   accountId: string;
   accessToken: string;
   shopName: string;
+  country: string | undefined;
 }> {
   const { appKey, appSecret } = requireAppCredentials();
 
@@ -172,16 +228,25 @@ export async function exchangeCodeForToken(args: {
     accountId,
     accessToken: body.access_token,
     shopName: body.account ?? accountId,
+    country: extractLazadaCountry(body),
   };
 }
 
 type LazadaSellerResponse = {
   code?: string;
   message?: string;
-  name?: string;
-  short_code?: string;
-  company?: string;
-  seller_name?: string;
+  // Confirmed 2026-08-12 against a real code:"0" response (once the
+  // site-mismatch bug above was fixed): every field the earlier guess
+  // expected at the top level actually lives one level down, under
+  // `data`. name_company added since it's the only field that's an
+  // actual company/legal name rather than a storefront display name.
+  data?: {
+    name?: string;
+    short_code?: string;
+    company?: string;
+    seller_name?: string;
+    name_company?: string;
+  };
 };
 
 /**
@@ -192,20 +257,20 @@ type LazadaSellerResponse = {
  * null so a Seller API problem can never break the OAuth connect flow
  * itself; the caller falls back to the `account` value it already has.
  *
- * UNVERIFIED response shape: as of 2026-08-11 this app's Lazada Open
- * Platform registration does not have the Seller API permission granted
- * (confirmed empirically -- a real signed call to /seller/get against a
- * real live token returns `{"code":"InsufficientPermission", ...}`, HTTP
- * 200), so a genuine success response has never actually been observed.
- * The field names checked below (`name`, `short_code`, `company`,
- * `seller_name`) are a best guess from Lazada's public Open Platform docs
- * for this endpoint, not confirmed against real data. Once the Owner
- * requests/receives this permission in the Lazada Open Platform console,
- * re-test against a live response and trim this list down to whichever
- * field actually appears.
+ * country picks the business-API host via getBusinessApiBase() -- pass
+ * whatever exchangeCodeForToken() returned alongside this same token
+ * (see ticket #57704: hitting the wrong site host is what earlier looked
+ * like a permissions problem here, not an actual permissions problem).
+ *
+ * Response shape confirmed 2026-08-12 against a real code:"0" response
+ * (Owner's TH seller, api.lazada.co.th, request_id
+ * 210176f717865172261021786) once the site-mismatch bug was fixed --
+ * `name` ("LYO_StoreTH") is a real storefront name, preferred over
+ * `name_company` (the legal company name) for that reason.
  */
 export async function fetchSellerName(
   accessToken: string,
+  country: string | undefined,
 ): Promise<string | null> {
   let appKey: string;
   let appSecret: string;
@@ -225,7 +290,7 @@ export async function fetchSellerName(
   };
 
   const sign = signRequest(apiPath, params, appSecret);
-  const url = new URL(`${BUSINESS_API_BASE}/rest${apiPath}`);
+  const url = new URL(`${getBusinessApiBase(country)}/rest${apiPath}`);
 
   for (const [key, value] of Object.entries({ ...params, sign })) {
     url.searchParams.set(key, value);
@@ -244,7 +309,9 @@ export async function fetchSellerName(
     return null;
   }
 
-  const name = body.name ?? body.short_code ?? body.company ?? body.seller_name;
+  const data = body.data;
+  const name =
+    data?.name ?? data?.short_code ?? data?.company ?? data?.seller_name ?? data?.name_company;
 
   return typeof name === "string" && name.trim() ? name.trim() : null;
 }

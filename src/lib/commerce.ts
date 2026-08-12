@@ -216,6 +216,109 @@ export async function getOrderCountForShop(
   return Number(result.rows[0]?.count ?? "0");
 }
 
+export type LazadaShopSyncContext = {
+  id: number;
+  tenantId: number;
+  // Decrypted JSON string (the raw LazadaTokenResponse from
+  // exchangeCodeForToken()/refreshAccessToken()), null if this shop was
+  // never connected with credentials. Left as a string, not parsed here --
+  // parsing/typing it is commerce-sync.ts's job, this file stays
+  // storage-only.
+  credentials: string | null;
+  lastSyncedAt: string | null;
+};
+
+/**
+ * Everything syncLazadaOrders() (commerce-sync.ts) needs to run one sync
+ * pass for a shop: which tenant it belongs to (createOrder() requires
+ * this explicitly), its decrypted credentials, and its watermark. Scoped
+ * to platform = 'lazada' so a shopId that's actually a shopee/manual shop
+ * returns null instead of decrypting the wrong kind of credentials blob.
+ */
+export async function getLazadaShopSyncContext(
+  shopId: number,
+): Promise<LazadaShopSyncContext | null> {
+  const result = await db.query<{
+    id: string;
+    tenant_id: string;
+    credentials_ciphertext: string | null;
+    credentials_iv: string | null;
+    last_synced_at: string | null;
+  }>(
+    `
+      SELECT id, tenant_id, credentials_ciphertext, credentials_iv, last_synced_at
+      FROM connected_shops
+      WHERE id = $1 AND platform = 'lazada';
+    `,
+    [shopId],
+  );
+
+  const row = result.rows[0];
+
+  if (!row) {
+    return null;
+  }
+
+  const credentials =
+    row.credentials_ciphertext !== null && row.credentials_iv !== null
+      ? decryptToken(row.credentials_ciphertext, row.credentials_iv)
+      : null;
+
+  return {
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    credentials,
+    lastSyncedAt: row.last_synced_at,
+  };
+}
+
+// Every connected_shops row a cron sweep should attempt -- platform =
+// 'lazada' AND credentials actually present (a shop created but never
+// OAuth-connected has neither, and would just fail getLazadaShopSyncContext
+// downstream for no reason).
+export async function listLazadaShopIdsWithCredentials(): Promise<number[]> {
+  const result = await db.query<{ id: string }>(
+    `
+      SELECT id FROM connected_shops
+      WHERE platform = 'lazada' AND credentials_ciphertext IS NOT NULL;
+    `,
+  );
+
+  return result.rows.map((row) => Number(row.id));
+}
+
+/**
+ * Persists a rotated access_token/refresh_token pair from
+ * refreshAccessToken() back onto the shop's row -- plain update-by-id, not
+ * upsertConnectedShopCredentials' upsert-by-external-account-id (this is a
+ * known existing row being refreshed, never a new connection).
+ */
+export async function updateShopCredentials(
+  shopId: number,
+  credentials: string,
+): Promise<void> {
+  const { ciphertext, iv } = encryptToken(credentials);
+
+  await db.query(
+    `
+      UPDATE connected_shops
+      SET credentials_ciphertext = $1, credentials_iv = $2, updated_at = NOW()
+      WHERE id = $3;
+    `,
+    [ciphertext, iv, shopId],
+  );
+}
+
+export async function updateShopLastSyncedAt(
+  shopId: number,
+  lastSyncedAt: Date,
+): Promise<void> {
+  await db.query(
+    `UPDATE connected_shops SET last_synced_at = $1 WHERE id = $2;`,
+    [lastSyncedAt.toISOString(), shopId],
+  );
+}
+
 type OrderRow = {
   id: string;
   tenant_id: string;
@@ -277,6 +380,71 @@ const ORDER_SELECT = `
   LEFT JOIN customers ON customers.id = orders.customer_id
 `;
 
+// Read-time fallback for item.imageUrl -- covers manual orders (no SKU
+// capture at all, so nothing to look up -- see the "no sku, no query"
+// early skip below) and any order synced before product_main_image
+// existed (items is an unstructured JSONB snapshot, see orders.items'
+// column comment, so an old row simply lacks the field). Deliberately
+// read-time rather than backfilled once into the stored JSONB: a product
+// image added or changed *after* an old order already exists should
+// still resolve, without re-syncing/rewriting every historical order row.
+//
+// One batched query for however many orders were passed in (1 from
+// getOrder(), up to 500 from listOrders()) -- collects every distinct
+// missing SKU first, matches against both products.sku and
+// product_variants.sku in a single round trip. NOT one query per item:
+// with up to 100 orders/page x several items each, a per-item query
+// would be a real N+1 the Owner's own Commerce page would feel.
+async function fillMissingItemImages(
+  orders: Order[],
+  tenantId: number,
+): Promise<Order[]> {
+  const missingSkus = new Set<string>();
+
+  for (const order of orders) {
+    for (const item of order.items) {
+      if (!item.imageUrl && item.sku) {
+        missingSkus.add(item.sku);
+      }
+    }
+  }
+
+  if (missingSkus.size === 0) {
+    return orders;
+  }
+
+  const skuList = Array.from(missingSkus);
+
+  const result = await db.query<{ sku: string; images: string[] | null }>(
+    `
+      SELECT sku, images FROM products
+      WHERE tenant_id = $1 AND sku = ANY($2::text[])
+      UNION ALL
+      SELECT pv.sku AS sku, p.images AS images
+      FROM product_variants pv
+      JOIN products p ON p.id = pv.product_id
+      WHERE pv.tenant_id = $1 AND pv.sku = ANY($2::text[]);
+    `,
+    [tenantId, skuList],
+  );
+
+  const imageBySku = new Map<string, string | null>();
+
+  for (const row of result.rows) {
+    imageBySku.set(row.sku, row.images?.[0] ?? null);
+  }
+
+  for (const order of orders) {
+    for (const item of order.items) {
+      if (!item.imageUrl && item.sku && imageBySku.has(item.sku)) {
+        item.imageUrl = imageBySku.get(item.sku) ?? null;
+      }
+    }
+  }
+
+  return orders;
+}
+
 export async function listOrders(
   tenantId: number,
   filter?: { status?: OrderStatus; shopId?: number },
@@ -299,7 +467,7 @@ export async function listOrders(
     params,
   );
 
-  return result.rows.map(mapOrder);
+  return fillMissingItemImages(result.rows.map(mapOrder), tenantId);
 }
 
 export async function getOrder(
@@ -313,7 +481,13 @@ export async function getOrder(
 
   const row = result.rows[0];
 
-  return row ? mapOrder(row) : null;
+  if (!row) {
+    return null;
+  }
+
+  const [order] = await fillMissingItemImages([mapOrder(row)], tenantId);
+
+  return order;
 }
 
 export type CreateOrderInput = {
@@ -392,6 +566,28 @@ async function findOrCreateCustomerForOrder(
   );
 
   return Number(inserted.rows[0].id);
+}
+
+// syncLazadaOrders() (commerce-sync.ts) checks this BEFORE calling
+// createOrder() for every order it fetches, rather than relying on
+// DuplicateOrderError as its normal control flow -- createOrder() always
+// runs findOrCreateCustomerForOrder() first, which increments
+// customers.order_count on every call including ones that are about to
+// fail on the orders_shop_external_id_unique conflict. Catching the
+// duplicate after the fact would still leave that order_count increment
+// applied for an order that was never actually re-created.
+export async function getOrderByExternalId(
+  shopId: number,
+  externalOrderId: string,
+): Promise<{ id: number; tenantId: number } | null> {
+  const result = await db.query<{ id: string; tenant_id: string }>(
+    `SELECT id, tenant_id FROM orders WHERE shop_id = $1 AND external_order_id = $2;`,
+    [shopId, externalOrderId],
+  );
+
+  const row = result.rows[0];
+
+  return row ? { id: Number(row.id), tenantId: Number(row.tenant_id) } : null;
 }
 
 // Real Postgres error shape confirmed empirically (docker logs) rather

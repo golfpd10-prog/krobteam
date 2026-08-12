@@ -149,6 +149,11 @@ export async function POST(request: NextRequest) {
       typeof item.variantLabel === "string" ? item.variantLabel : null,
     quantity: typeof item.quantity === "number" ? item.quantity : 0,
     unitPrice: typeof item.unitPrice === "number" ? item.unitPrice : 0,
+    // Manual entry has no SKU capture (out of scope, 2026-08-13) -- always
+    // null, which the read-time image fallback (fillMissingItemImages,
+    // commerce.ts) already treats as "skip lookup for this item".
+    sku: null,
+    imageUrl: null,
   }));
 
   if (items.some((item) => !item.name || item.quantity <= 0)) {

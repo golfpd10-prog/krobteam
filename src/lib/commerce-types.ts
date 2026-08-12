@@ -82,6 +82,16 @@ export type OrderItem = {
   variantLabel: string | null;
   quantity: number;
   unitPrice: number;
+  // Both null for every manual order (no SKU capture in that flow yet)
+  // and for any order synced before these two fields existed -- items is
+  // an unstructured JSONB snapshot (see orders.items' own column
+  // comment), so an old row simply lacks the property, not merely has it
+  // null. sku is the seller's own product SKU (Lazada's `sku` field, not
+  // its internal shop_sku composite id) -- the only thing worth matching
+  // against this app's own products.sku/product_variants.sku for the
+  // read-time image fallback (see fillMissingItemImages in commerce.ts).
+  sku: string | null;
+  imageUrl: string | null;
 };
 
 // Per orders.docs_issued's CHECK constraint

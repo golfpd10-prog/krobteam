@@ -25,11 +25,17 @@ function isPublicPath(pathname: string): boolean {
     // Facebook/TikTok App Review must reach these with no session, and
     // Facebook's own data-deletion callback calls in with no cookies at all.
     pathname === "/api/facebook/data-deletion-callback" ||
-    // Cross-tenant system route (see src/lib/publishing-cron-auth.ts),
+    // Cross-tenant system routes (see src/lib/publishing-cron-auth.ts),
     // called by a host crontab entry, not a browser -- no Owner session
-    // exists to check. Auths itself via a CRON_SECRET header instead.
-    pathname ===
-      "/api/system/publishing/check-token-expiry"
+    // exists to check. Each auths itself via a CRON_SECRET header instead
+    // -- proxy would otherwise 401 them before that check ever runs (the
+    // exact bug discovered 2026-08-12: retry-failed-workflows was missing
+    // here and had been silently failing its entire hourly run history as
+    // a result, and sync-lazada-orders hit the same thing on its very
+    // first real cron firing).
+    pathname === "/api/system/publishing/check-token-expiry" ||
+    pathname === "/api/system/marketing/retry-failed-workflows" ||
+    pathname === "/api/system/commerce/sync-lazada-orders"
   );
 }
 

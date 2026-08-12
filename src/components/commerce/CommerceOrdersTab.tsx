@@ -11,7 +11,6 @@ import {
   ORDER_STATUS_VALUES,
   SHOP_PLATFORM_LABEL,
   type ConnectedShop,
-  type DocType,
   type Order,
   type OrderSlaSummary,
   type OrderStatus,
@@ -121,70 +120,77 @@ function LogoBadge({
   );
 }
 
-const DOC_TYPE_ABBR: Record<DocType, string> = {
-  label: "L",
-  picking: "P",
-  delivery: "D",
-  receipt: "R",
-};
+// A currentColor-stroked SVG, not an emoji glyph -- CSS `color` doesn't
+// reliably restyle color-emoji glyphs across browsers/fonts (see
+// LogoBadge's background-color approach above, same underlying reason),
+// and here the icon needs to shift color with the button's issued/
+// not-issued state, so it has to actually respond to `color`.
+function PrinterGlyph({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width={size}
+      height={size}
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+    >
+      <path d="M5.5 7V3.5h9V7M4 7h12a1.5 1.5 0 0 1 1.5 1.5V13A1.5 1.5 0 0 1 16 14.5h-1.5v-3h-9v3H4A1.5 1.5 0 0 1 2.5 13V8.5A1.5 1.5 0 0 1 4 7Z" />
+      <rect x="5.5" y="11.5" width="9" height="5" />
+    </svg>
+  );
+}
 
 // UI stub -- orders.docs_issued (20260805 migration) exists so this has
 // real state to render against, but nothing writes to it yet (no document
-// generation exists, see CommerceShippingTab.tsx's note). Clicking a
-// badge opens the panel; "issue"/"download"/"reprint" inside it are all
-// disabled stubs, same convention as CommerceShippingTab.tsx's disabled
-// buttons -- never claim a capability that isn't built.
+// generation exists, see CommerceShippingTab.tsx's note) -- disabled,
+// same convention as CommerceShippingTab.tsx's disabled buttons, never
+// claim a capability that isn't built.
 //
-// Reuses LogoBadge (background-color, not text color) rather than a
-// colored emoji glyph -- CSS `color` doesn't reliably restyle color-emoji
-// glyphs across browsers/fonts, so an emoji-based issued/not-issued
-// indicator could silently render the same regardless of state. A
-// background-colored badge doesn't have that failure mode.
-function DocumentIcons({
-  order,
-  isPanelOpen,
-  onToggle,
-}: {
-  order: Order;
-  isPanelOpen: boolean;
-  onToggle: () => void;
-}) {
-  const summaryLabel = DOC_TYPE_VALUES.map((docType) => {
-    const issued = order.docsIssued.includes(docType);
-    return `${DOC_TYPE_LABEL[docType]}${issued ? " ออกแล้ว" : " ยังไม่ออก"}`;
-  }).join(", ");
-
+// Replaces the old DocumentIcons (1-letter L/P/D/R badges behind a
+// click-to-expand panel, 2026-08-12 review: meaning wasn't clear without
+// clicking/hovering first) with the full DOC_TYPE_LABEL text + a printer
+// icon on every button, always visible -- no panel/toggle needed anymore
+// since there's no longer any hidden detail the panel used to reveal.
+// Stacked vertically (not a row) so the "เอกสาร" column doesn't have to
+// grow as wide as 4 full Thai document names side by side.
+// 2x2 grid, not the earlier 4-row vertical stack (2026-08-12 review: 4
+// full-width rows made every order row too tall, dropping visible orders
+// per screen to ~10) -- smaller icon/padding/font so 2 buttons fit a row
+// without truncating any label text (still no ellipsis/hover-only text,
+// per the same "always visible" requirement the earlier stack was built
+// for -- text wraps onto a second line inside the button instead).
+function DocumentButtons({ order }: { order: Order }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-label={`เอกสาร: ${summaryLabel}`}
-      className="flex items-center gap-1"
-    >
+    <div className="grid grid-cols-2 gap-1">
       {DOC_TYPE_VALUES.map((docType) => {
         const issued = order.docsIssued.includes(docType);
+        const color = issued ? "#0CA30C" : "#687292";
 
         return (
-          <span
+          <button
             key={docType}
-            aria-hidden="true"
-            title={`${DOC_TYPE_LABEL[docType]}${issued ? " (ออกแล้ว)" : " (ยังไม่ออก)"}`}
+            type="button"
+            disabled
+            title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+            className={[
+              "flex cursor-not-allowed items-center gap-0.5 rounded-md border px-1 py-0.5 text-left text-[8px] font-medium leading-tight",
+              issued
+                ? "border-[#0CA30C]/30 bg-[#E7F7E6]"
+                : "border-owner-border bg-owner-plane",
+            ].join(" ")}
+            style={{ color }}
           >
-            <LogoBadge
-              abbr={DOC_TYPE_ABBR[docType]}
-              bg={issued ? "#0CA30C" : "#CBD3E6"}
-              size={18}
-            />
-          </span>
+            <PrinterGlyph size={9} />
+            {DOC_TYPE_LABEL[docType]}
+          </button>
         );
       })}
-
-      {isPanelOpen && (
-        <span className="ml-1 text-[10px] text-[#687292]" aria-hidden="true">
-          ▲
-        </span>
-      )}
-    </button>
+    </div>
   );
 }
 
@@ -292,9 +298,6 @@ export default function CommerceOrdersTab({
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
-  const [docPanelForOrderId, setDocPanelForOrderId] = useState<number | null>(
-    null,
-  );
   const [actionsMenuForOrderId, setActionsMenuForOrderId] = useState<
     number | null
   >(null);
@@ -316,6 +319,14 @@ export default function CommerceOrdersTab({
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [isBulkActionRunning, setIsBulkActionRunning] = useState(false);
   const [page, setPage] = useState(1);
+  // Default 20, not the old hardcoded 10 -- was fixed at 10 rows/page
+  // regardless of screen size, capping visible orders per screen lower
+  // than necessary (2026-08-12 review). Its own <select> onChange (below)
+  // resets `page` directly rather than through an effect -- the change is
+  // known at the exact moment it happens, no need to react to it after
+  // the fact. Doesn't touch selectedOrderIds -- unlike an actual filter
+  // change, a page-size change doesn't alter which orders match.
+  const [pageSize, setPageSize] = useState(20);
 
   // Clears whenever any tab/shop/search/advanced filter changes -- a
   // selection made under one set of filters shouldn't silently carry over
@@ -497,12 +508,12 @@ export default function CommerceOrdersTab({
   // Same pagination pattern as CustomerList.tsx (Round 3's table) -- 500
   // orders can load in one page from the API (listOrders' LIMIT 500), so
   // rendering all of them at once instead of paging would make the table
-  // itself the slow part.
-  const PAGE_SIZE = 10;
-  const pageCount = Math.max(1, Math.ceil(visibleOrders.length / PAGE_SIZE));
+  // itself the slow part. pageSize itself is now Owner-adjustable (state
+  // above), not a fixed constant.
+  const pageCount = Math.max(1, Math.ceil(visibleOrders.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const pagedOrders = visibleOrders.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pagedOrders = visibleOrders.slice(pageStart, pageStart + pageSize);
 
   const allVisibleSelected =
     visibleOrders.length > 0 &&
@@ -615,7 +626,7 @@ export default function CommerceOrdersTab({
   // to "shipped" -- reuses the same single-order PATCH endpoint as the
   // per-row status <select>, just looped over the selection. Bulk print
   // label / create pack aren't wired to anything real yet (see
-  // DocumentIcons above and CommerceShippingTab.tsx: no document
+  // DocumentButtons above and CommerceShippingTab.tsx: no document
   // generation code exists), so those two stay disabled stubs.
   async function handleBulkMarkShipped() {
     setIsBulkActionRunning(true);
@@ -924,6 +935,9 @@ export default function CommerceOrdersTab({
                       สินค้าที่สั่งซื้อ
                     </th>
                     <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                      จำนวน
+                    </th>
+                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
                       ยอดขาย
                     </th>
                     <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
@@ -1004,12 +1018,69 @@ export default function CommerceOrdersTab({
 
                           <td className="px-2.5 py-3 text-owner-ink-2">
                             {order.items.map((item, index) => (
-                              <div key={index}>
-                                {item.name}
-                                {item.variantLabel &&
-                                  ` (${item.variantLabel})`}{" "}
-                                × {item.quantity}
+                              <div
+                                key={index}
+                                className={[
+                                  "flex items-start gap-2",
+                                  index > 0 ? "mt-1.5" : undefined,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" ")}
+                              >
+                                {/* Plain <img>, not next/image -- Lazada's
+                                    CDN (th-live-01.slatic.net and
+                                    sibling hosts) isn't in next.config's
+                                    images.remotePatterns, and nothing else
+                                    in this app uses next/image yet, so
+                                    adding that config for one thumbnail
+                                    isn't worth it here. 📦 placeholder for
+                                    items with no imageUrl (manual orders,
+                                    or a SKU the fallback lookup couldn't
+                                    match) -- never an empty gap in the
+                                    row. */}
+                                {item.imageUrl ? (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.name}
+                                    className="h-8 w-8 shrink-0 rounded-md border border-owner-border object-cover"
+                                  />
+                                ) : (
+                                  <div
+                                    aria-hidden="true"
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-owner-border bg-owner-plane text-[13px]"
+                                  >
+                                    📦
+                                  </div>
+                                )}
+
+                                <div>
+                                  <div>{item.name}</div>
+                                  {/* Own line, smaller + muted -- was
+                                      "name (variantLabel)" on one line,
+                                      which read as one run-on string (2026-08-12
+                                      review: a bundle SKU's variantLabel like
+                                      "จำนวน:2 ขวด" blended into the name and
+                                      was easy to misread as part of it). */}
+                                  {item.variantLabel && (
+                                    <div className="text-[11px] text-owner-muted">
+                                      {item.variantLabel}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
+                            ))}
+                          </td>
+
+                          {/* Separate column, not a "× N" suffix on the
+                              item name -- a bundle SKU's variantLabel can
+                              itself contain a count (e.g. "จำนวน:2 ขวด",
+                              the product's own name/description, not the
+                              real quantity), which read as contradictory
+                              next to a "× 1" suffix. A dedicated labeled
+                              column has no such ambiguity. */}
+                          <td className="px-2.5 py-3 text-right text-owner-ink-2">
+                            {order.items.map((item, index) => (
+                              <div key={index}>{item.quantity}</div>
                             ))}
                           </td>
 
@@ -1047,15 +1118,7 @@ export default function CommerceOrdersTab({
                           </td>
 
                           <td className="px-2.5 py-3">
-                            <DocumentIcons
-                              order={order}
-                              isPanelOpen={docPanelForOrderId === order.id}
-                              onToggle={() =>
-                                setDocPanelForOrderId((current) =>
-                                  current === order.id ? null : order.id,
-                                )
-                              }
-                            />
+                            <DocumentButtons order={order} />
                           </td>
 
                           <td className="px-2.5 py-3">
@@ -1135,7 +1198,7 @@ export default function CommerceOrdersTab({
 
                         {notePanelForOrderId === order.id && (
                           <tr className="border-b border-owner-grid last:border-b-0">
-                            <td colSpan={11} className="bg-owner-plane px-4 py-3">
+                            <td colSpan={12} className="bg-owner-plane px-4 py-3">
                               <div className="mb-2 text-xs font-medium text-owner-muted">
                                 หมายเหตุออเดอร์
                               </div>
@@ -1176,66 +1239,6 @@ export default function CommerceOrdersTab({
                           </tr>
                         )}
 
-                        {docPanelForOrderId === order.id && (
-                          <tr className="border-b border-owner-grid last:border-b-0">
-                            <td colSpan={11} className="bg-owner-plane px-4 py-3">
-                              <div className="mb-2 text-xs font-medium text-owner-muted">
-                                เอกสารคำสั่งซื้อ
-                              </div>
-
-                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                {DOC_TYPE_VALUES.map((docType) => {
-                                  const issued =
-                                    order.docsIssued.includes(docType);
-
-                                  return (
-                                    <div
-                                      key={docType}
-                                      className="flex items-center justify-between gap-2 rounded-xl border border-owner-border bg-white px-3 py-2"
-                                    >
-                                      <span className="flex items-center gap-2 text-xs text-owner-ink">
-                                        <LogoBadge
-                                          abbr={DOC_TYPE_ABBR[docType]}
-                                          bg={issued ? "#0CA30C" : "#CBD3E6"}
-                                          size={16}
-                                        />
-                                        {DOC_TYPE_LABEL[docType]}
-                                        <span className="text-[10px] text-owner-muted">
-                                          {issued
-                                            ? "(ออกแล้ว)"
-                                            : "(ยังไม่ออก)"}
-                                        </span>
-                                      </span>
-
-                                      {/* color is inline -- see
-                                          StudioEntityModal.tsx's palette
-                                          note: globals.css's unlayered
-                                          `button { color: inherit }` beats
-                                          any Tailwind text-* class on a
-                                          <button>. Disabled/honestly
-                                          labeled -- same convention as
-                                          CommerceShippingTab.tsx: no
-                                          document generation exists yet, so
-                                          this never claims to do something
-                                          it can't. */}
-                                      <button
-                                        type="button"
-                                        disabled
-                                        title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                                        className="cursor-not-allowed rounded-full border border-owner-border px-2.5 py-1 text-[11px] font-medium opacity-60"
-                                        style={{ color: "#687292" }}
-                                      >
-                                        {issued
-                                          ? "ดาวน์โหลด (เร็วๆ นี้)"
-                                          : "ออกเอกสาร (เร็วๆ นี้)"}
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
                       </Fragment>
                     );
                   })}
@@ -1244,11 +1247,31 @@ export default function CommerceOrdersTab({
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-4 pb-4 text-[12.5px] text-owner-muted">
-              <span>
-                แสดง {pageStart + 1}–
-                {Math.min(pageStart + PAGE_SIZE, visibleOrders.length)} จาก{" "}
-                {visibleOrders.length} รายการ
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  แสดง {pageStart + 1}–
+                  {Math.min(pageStart + pageSize, visibleOrders.length)} จาก{" "}
+                  {visibleOrders.length} รายการ
+                </span>
+
+                <label className="flex items-center gap-1.5">
+                  แสดงต่อหน้า
+                  <select
+                    value={pageSize}
+                    onChange={(event) => {
+                      setPageSize(Number(event.target.value));
+                      setPage(1);
+                    }}
+                    className="rounded-lg border border-owner-border px-1.5 py-0.5 text-owner-ink-2 outline-none"
+                  >
+                    {[10, 20, 50, 100].map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               {pageCount > 1 && (
                 <div className="flex items-center gap-1.5">

@@ -149,10 +149,11 @@ function signRequest(
     .toUpperCase();
 }
 
-type LazadaTokenResponse = {
+export type LazadaTokenResponse = {
   access_token?: string;
   refresh_token?: string;
   expires_in?: number;
+  refresh_expires_in?: number;
   account?: string;
   account_id?: string;
   country?: string;
@@ -314,4 +315,252 @@ export async function fetchSellerName(
     data?.name ?? data?.short_code ?? data?.company ?? data?.seller_name ?? data?.name_company;
 
   return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+
+/**
+ * Rotates a stored refresh_token for a fresh access_token/refresh_token
+ * pair. Called reactively by syncLazadaOrders() (src/lib/commerce-sync.ts)
+ * when an API call's stored access_token has gone stale, and the caller
+ * MUST persist the returned refresh_token immediately -- Lazada's refresh
+ * tokens are single-use, so failing to save the new one strands the
+ * connection needing a full reconnect.
+ *
+ * Domain UNCONFIRMED against a real expired token as of 2026-08-12: the
+ * stored token for the shop this was built against was still valid
+ * (expires ~2026-08-18), so the site-mismatch-vs-global question that bit
+ * /seller/get (ticket #57704) couldn't be tested for real here the way
+ * that one was. Tries the global AUTH_BASE first (matches
+ * /auth/token/create, which IS confirmed global) and falls back to the
+ * site-specific business host on any non-zero code. Watch for the "global
+ * ... refresh failed" warning below the first time this actually runs
+ * against a real expired token -- if it logs and then succeeds, this
+ * fallback was necessary and should stay; if the first attempt always
+ * succeeds, the fallback is dead code worth deleting later.
+ */
+export async function refreshAccessToken(args: {
+  refreshToken: string;
+  country: string | undefined;
+}): Promise<{
+  raw: LazadaTokenResponse;
+  accessToken: string;
+  refreshToken: string;
+  country: string | undefined;
+}> {
+  const { appKey, appSecret } = requireAppCredentials();
+  const apiPath = "/auth/token/refresh";
+
+  async function attempt(base: string) {
+    const params: Record<string, string> = {
+      app_key: appKey,
+      sign_method: "sha256",
+      timestamp: String(Date.now()),
+      refresh_token: args.refreshToken,
+    };
+
+    const sign = signRequest(apiPath, params, appSecret);
+    const url = new URL(`${base}/rest${apiPath}`);
+
+    for (const [key, value] of Object.entries({ ...params, sign })) {
+      url.searchParams.set(key, value);
+    }
+
+    const response = await fetch(url.toString());
+    const body = (await response.json()) as LazadaTokenResponse;
+
+    return { response, body };
+  }
+
+  let { response, body } = await attempt(AUTH_BASE);
+  let usedHost = AUTH_BASE;
+
+  if (body.code && body.code !== "0") {
+    console.warn(
+      `refreshAccessToken: global ${AUTH_BASE} refresh failed (code=${body.code}, message=${body.message}), retrying against site-specific host`,
+    );
+
+    usedHost = getBusinessApiBase(args.country);
+    ({ response, body } = await attempt(usedHost));
+  }
+
+  if (!response.ok || (body.code && body.code !== "0")) {
+    throw new LazadaApiError(
+      typeof body?.message === "string"
+        ? body.message
+        : `Lazada token refresh failed (${response.status})`,
+      body,
+    );
+  }
+
+  if (!body.access_token || !body.refresh_token) {
+    throw new LazadaApiError(
+      "Lazada token refresh response missing access_token/refresh_token",
+      body,
+    );
+  }
+
+  console.log(
+    `refreshAccessToken: succeeded against ${usedHost === AUTH_BASE ? "global auth host" : "site-specific host"}`,
+  );
+
+  return {
+    raw: body,
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token,
+    country: extractLazadaCountry(body) ?? args.country,
+  };
+}
+
+// Confirmed against a real response (shop id=9, 2026-08-12): order-level
+// status lives in `statuses` (an array -- Lazada orders can have
+// per-item status divergence on partial shipment/cancellation, e.g.
+// ["shipped"]), not a singular `status` field. `price` is the
+// platform-computed order total (string, e.g. "129.00"), preferred over
+// summing item_price client-side. /orders/get itself does NOT include
+// line items -- see fetchLazadaOrderItems below.
+export type LazadaOrderRow = {
+  order_id: number;
+  order_number?: number;
+  created_at?: string;
+  updated_at?: string;
+  statuses?: string[];
+  price?: string;
+  items_count?: number;
+  customer_first_name?: string;
+  customer_last_name?: string;
+  address_shipping?: {
+    phone?: string;
+    phone2?: string;
+    address1?: string;
+    address2?: string;
+    address3?: string;
+    address4?: string;
+    address5?: string;
+    city?: string;
+    post_code?: string;
+  };
+};
+
+type LazadaOrdersGetResponse = {
+  code?: string;
+  message?: string;
+  data?: {
+    count?: number;
+    countTotal?: number;
+    orders?: LazadaOrderRow[];
+  };
+};
+
+/**
+ * /orders/get -- max 100 per page (limit), either created_after or
+ * update_after is required by the endpoint. sort_by is derived from
+ * whichever dateFilter.field is active so pagination walks a stable order
+ * matching the filter in use.
+ */
+export async function fetchLazadaOrders(args: {
+  accessToken: string;
+  country: string | undefined;
+  limit: number;
+  offset: number;
+  dateFilter: { field: "created_after" | "update_after"; value: string };
+}): Promise<LazadaOrdersGetResponse> {
+  const { appKey, appSecret } = requireAppCredentials();
+  const apiPath = "/orders/get";
+  const sortBy = args.dateFilter.field === "created_after" ? "created_at" : "updated_at";
+
+  const params: Record<string, string> = {
+    app_key: appKey,
+    sign_method: "sha256",
+    timestamp: String(Date.now()),
+    access_token: args.accessToken,
+    limit: String(args.limit),
+    offset: String(args.offset),
+    sort_by: sortBy,
+    sort_direction: "ASC",
+    [args.dateFilter.field]: args.dateFilter.value,
+  };
+
+  const sign = signRequest(apiPath, params, appSecret);
+  const url = new URL(`${getBusinessApiBase(args.country)}/rest${apiPath}`);
+
+  for (const [key, value] of Object.entries({ ...params, sign })) {
+    url.searchParams.set(key, value);
+  }
+
+  const response = await fetch(url.toString());
+
+  return (await response.json()) as LazadaOrdersGetResponse;
+}
+
+// Confirmed against a real response (shop id=9, 2026-08-12): there is NO
+// `quantity` field anywhere -- a 2-unit line item comes back as two
+// duplicate rows (same sku/shop_sku/name/variation/item_price, different
+// order_item_id). Quantity must be derived by grouping rows on
+// (shop_sku, variation) -- see buildOrderItems in commerce-sync.ts.
+// buyer_id lives here (item level), not on the order row, and is the only
+// stable per-customer id Lazada exposes. shipment_provider/tracking_code
+// are the real courier/tracking fields -- also item-level, not order-level.
+export type LazadaOrderItemRow = {
+  order_item_id: number;
+  order_id: number;
+  name?: string;
+  sku?: string;
+  shop_sku?: string;
+  variation?: string;
+  item_price?: number;
+  status?: string;
+  buyer_id?: number;
+  shipment_provider?: string;
+  tracking_code?: string;
+  // Confirmed against a real response (shop id=9, 2026-08-13): a real
+  // CDN URL (th-live-01.slatic.net), same image the buyer saw when they
+  // bought it. `sku` (not shop_sku, which is Lazada's own composite id)
+  // is what should ever be matched against this app's own products.sku
+  // -- see buildOrderItems/fillMissingItemImages in commerce-sync.ts and
+  // commerce.ts.
+  product_main_image?: string;
+};
+
+type LazadaOrderItemsGetResponse = {
+  code?: string;
+  message?: string;
+  data?: {
+    order_id: number;
+    order_number?: number;
+    order_items?: LazadaOrderItemRow[];
+  }[];
+};
+
+/**
+ * /orders/items/get (plural) -- the batch endpoint, up to 50 order_ids
+ * per call (confirmed via Lazada's own doc, not yet needed to test the
+ * 50-cap for real since no single sync page has hit it). Distinct from
+ * the singular /order/items/get, which only takes one order_id and would
+ * turn a 100-order page into 100 calls instead of ~2.
+ */
+export async function fetchLazadaOrderItems(args: {
+  accessToken: string;
+  country: string | undefined;
+  orderIds: number[];
+}): Promise<LazadaOrderItemsGetResponse> {
+  const { appKey, appSecret } = requireAppCredentials();
+  const apiPath = "/orders/items/get";
+
+  const params: Record<string, string> = {
+    app_key: appKey,
+    sign_method: "sha256",
+    timestamp: String(Date.now()),
+    access_token: args.accessToken,
+    order_ids: JSON.stringify(args.orderIds),
+  };
+
+  const sign = signRequest(apiPath, params, appSecret);
+  const url = new URL(`${getBusinessApiBase(args.country)}/rest${apiPath}`);
+
+  for (const [key, value] of Object.entries({ ...params, sign })) {
+    url.searchParams.set(key, value);
+  }
+
+  const response = await fetch(url.toString());
+
+  return (await response.json()) as LazadaOrderItemsGetResponse;
 }

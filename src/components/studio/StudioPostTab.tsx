@@ -160,7 +160,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAccountId) {
       setPostResult({
         status: "error",
-        message: "กรุณาเลือก Facebook Page ที่จะโพสต์",
+        message: "Please select a Facebook Page to post to",
       });
       return;
     }
@@ -168,7 +168,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAsset && !uploadedFile) {
       setPostResult({
         status: "error",
-        message: "กรุณาเลือกผลงานจากคลัง หรืออัปโหลดไฟล์ใหม่",
+        message: "Please select an asset from the library or upload a new file",
       });
       return;
     }
@@ -207,13 +207,13 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       } else {
         setPostResult({
           status: "error",
-          message: body.error ?? "โพสต์ไม่สำเร็จ",
+          message: body.error ?? "Failed to post",
         });
       }
     } catch {
       setPostResult({
         status: "error",
-        message: "เกิดข้อผิดพลาดระหว่างโพสต์",
+        message: "An error occurred while posting",
       });
     }
   }
@@ -226,7 +226,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAccountId) {
       setScheduleResult({
         status: "error",
-        message: "กรุณาเลือก Facebook Page ที่จะโพสต์",
+        message: "Please select a Facebook Page to post to",
       });
       return;
     }
@@ -234,7 +234,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAsset) {
       setScheduleResult({
         status: "error",
-        message: "ตั้งเวลาได้เฉพาะผลงานจากคลังเท่านั้น (ไม่ใช่ไฟล์ที่เพิ่งอัปโหลด)",
+        message: "You can only schedule assets from the library (not a file you just uploaded)",
       });
       return;
     }
@@ -242,7 +242,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!scheduledAt) {
       setScheduleResult({
         status: "error",
-        message: "กรุณาระบุวันและเวลาที่ต้องการตั้งเวลา",
+        message: "Please specify the date and time to schedule",
       });
       return;
     }
@@ -266,7 +266,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       const body = (await response.json()) as { error?: string };
 
       if (!response.ok) {
-        throw new Error(body.error || "ตั้งเวลาไม่สำเร็จ");
+        throw new Error(body.error || "Failed to schedule");
       }
 
       setScheduleResult({ status: "success" });
@@ -277,7 +277,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         message:
           caughtError instanceof Error
             ? caughtError.message
-            : "เกิดข้อผิดพลาดระหว่างตั้งเวลา",
+            : "An error occurred while scheduling",
       });
     }
   }
@@ -285,7 +285,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   return (
     <div className="rounded-[18px] border border-[#DFE5F3] bg-white shadow-[0_10px_30px_rgba(16,25,54,0.04)] p-4">
       <p className="mb-3 text-[13.5px] font-semibold text-[#101936]">
-        เลือกผลงานจากคลัง
+        Select an asset from the library
       </p>
 
       <div className="mb-4 grid grid-cols-4 gap-2 sm:grid-cols-6">
@@ -314,20 +314,20 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </div>
 
       <p className="mb-2 text-[13.5px] font-semibold text-[#101936]">
-        หรืออัปโหลดไฟล์ใหม่
+        Or upload a new file
       </p>
 
       {/* Native <input type="file"> has no "placeholder" -- an empty one
-          shows the browser's own localized default text ("ไม่ได้เลือกไฟล์ใด"
-          in Thai Chrome), which reads as inert status text rather than a
+          shows the browser's own localized default text ("No file chosen"
+          in English Chrome), which reads as inert status text rather than a
           clickable control. Hiding the native input and driving it via a
           styled <label> (standard pattern for a custom file-picker look)
-          shows "เลือกไฟล์" instead, and the chosen filename once picked. */}
+          shows "Choose file" instead, and the chosen filename once picked. */}
       <label
         htmlFor="studio-post-file-upload"
         className="mb-4 inline-flex w-fit cursor-pointer items-center gap-2 rounded-[10px] border border-[#DFE5F3] px-3 py-2 text-[12.5px] font-semibold text-[#146BFF] hover:bg-[#F3F6FF]"
       >
-        {uploadedFile ? uploadedFile.name : "เลือกไฟล์"}
+        {uploadedFile ? uploadedFile.name : "Choose file"}
       </label>
 
       <input
@@ -345,7 +345,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       />
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
-        สินค้าที่เกี่ยวข้อง (ถ้ามี)
+        Related product (optional)
       </p>
 
       <select
@@ -355,7 +355,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         }
         className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       >
-        <option value="">-- ไม่ระบุ --</option>
+        <option value="">-- None --</option>
         {products.map((product) => (
           <option key={product.id} value={product.id}>
             {product.name}
@@ -364,7 +364,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </select>
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
-        เลือก Facebook Page
+        Select Facebook Page
       </p>
 
       <select
@@ -374,7 +374,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         }
         className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       >
-        <option value="">-- เลือก Page --</option>
+        <option value="">-- Select a Page --</option>
         {accounts.map((account) => (
           <option key={account.id} value={account.id}>
             {account.pageName}
@@ -384,14 +384,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
       {accounts.length === 0 && (
         <p className="mb-4 text-[12px] font-semibold text-[#C98500]">
-          ยังไม่ได้เชื่อมต่อ Facebook Page ไปที่หน้า Publishing
-          เพื่อเชื่อมต่อก่อนนะคะ
+          No Facebook Page connected yet. Go to the Publishing page
+          to connect one first.
         </p>
       )}
 
       <div className="mb-1.5 flex items-center justify-between">
         <p className="text-[13.5px] font-semibold text-[#101936]">
-          แคปชั่น
+          Caption
         </p>
 
         <button
@@ -401,8 +401,8 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           className="text-[12px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
           {isSuggestingCaption
-            ? "กำลังคิด..."
-            : "AI ช่วยคิดแคปชั่น"}
+            ? "Thinking..."
+            : "AI Caption Assist"}
         </button>
       </div>
 
@@ -410,7 +410,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         value={caption}
         onChange={(event) => setCaption(event.target.value)}
         rows={3}
-        placeholder="เขียนแคปชั่นโพสต์..."
+        placeholder="Write your post caption..."
         className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       />
 
@@ -421,7 +421,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           disabled={postResult.status === "posting"}
           className="rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
         >
-          {postResult.status === "posting" ? "กำลังโพสต์..." : "โพสต์"}
+          {postResult.status === "posting" ? "Posting..." : "Post"}
         </button>
 
         {/* Round 6 P1-2 correction: pending-bookmark only (see
@@ -441,14 +441,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           className="rounded-[14px] border border-[#DFE5F3] px-5 py-2.5 text-[13.5px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
           {scheduleResult.status === "scheduling"
-            ? "กำลังตั้งเวลา..."
-            : "ตั้งเวลา"}
+            ? "Scheduling..."
+            : "Schedule"}
         </button>
       </div>
 
       {postResult.status === "success" && (
         <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
-          โพสต์สำเร็จค่ะ (Facebook Post ID: {postResult.facebookPostId})
+          Posted successfully (Facebook Post ID: {postResult.facebookPostId})
         </p>
       )}
 
@@ -460,7 +460,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
       {scheduleResult.status === "success" && (
         <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
-          ตั้งเวลาแล้วค่ะ ดูรายการที่ตั้งไว้ได้ที่หน้า Agenda CMO
+          Scheduled successfully. View scheduled posts on the Agenda CMO page.
         </p>
       )}
 

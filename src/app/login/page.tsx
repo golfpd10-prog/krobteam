@@ -16,11 +16,11 @@ type ErrorResponse = {
 };
 
 const VERIFY_BANNER_TEXT: Record<string, { text: string; tone: "success" | "error" }> = {
-  ok: { text: "ยืนยันอีเมลสำเร็จ กรุณาเข้าสู่ระบบ", tone: "success" },
-  invalid: { text: "ลิงก์ยืนยันไม่ถูกต้อง", tone: "error" },
-  expired: { text: "ลิงก์ยืนยันหมดอายุแล้ว กรุณาขอส่งอีเมลยืนยันอีกครั้งหลังเข้าสู่ระบบ", tone: "error" },
-  already_used: { text: "ลิงก์นี้ถูกใช้ไปแล้ว", tone: "error" },
-  missing_token: { text: "ลิงก์ยืนยันไม่ถูกต้อง", tone: "error" },
+  ok: { text: "Email verified successfully. Please log in.", tone: "success" },
+  invalid: { text: "Invalid verification link", tone: "error" },
+  expired: { text: "Verification link has expired. Please request a new one after logging in.", tone: "error" },
+  already_used: { text: "This link has already been used", tone: "error" },
+  missing_token: { text: "Invalid verification link", tone: "error" },
 };
 
 export default function LoginPage() {
@@ -57,9 +57,9 @@ function LoginForm() {
       });
 
       const body = (await response.json()) as { message?: string };
-      setResendStatus(body.message ?? "ส่งอีเมลยืนยันแล้ว");
+      setResendStatus(body.message ?? "Verification email sent");
     } catch {
-      setResendStatus("ไม่สามารถส่งอีเมลยืนยันได้ กรุณาลองใหม่ภายหลัง");
+      setResendStatus("Couldn't send verification email. Please try again later.");
     } finally {
       setIsResending(false);
     }
@@ -94,7 +94,7 @@ function LoginForm() {
         throw new Error(
           errorBody.message ||
             errorBody.error ||
-            "ไม่สามารถเข้าสู่ระบบได้",
+            "Unable to log in",
         );
       }
 
@@ -110,7 +110,7 @@ function LoginForm() {
       setError(
         caughtError instanceof Error
           ? caughtError.message
-          : "เกิดข้อผิดพลาดระหว่างเข้าสู่ระบบ",
+          : "An error occurred while logging in",
       );
       setIsSubmitting(false);
     }
@@ -125,7 +125,7 @@ function LoginForm() {
           </p>
 
           <p className="mt-1 text-sm text-slate-600">
-            เข้าสู่ระบบเพื่อดำเนินการต่อ
+            Log in to continue
           </p>
         </div>
 
@@ -147,7 +147,7 @@ function LoginForm() {
               htmlFor="email"
               className="text-sm font-bold text-slate-800"
             >
-              อีเมล
+              Email
             </label>
 
             <input
@@ -167,7 +167,7 @@ function LoginForm() {
               htmlFor="password"
               className="text-sm font-bold text-slate-800"
             >
-              รหัสผ่าน
+              Password
             </label>
 
             <input
@@ -198,7 +198,7 @@ function LoginForm() {
                 disabled={isResending}
                 className="text-sm font-bold text-emerald-700 hover:underline disabled:text-slate-400"
               >
-                {isResending ? "กำลังส่ง..." : "ส่งอีเมลยืนยันอีกครั้ง"}
+                {isResending ? "Sending..." : "Resend verification email"}
               </button>
 
               {resendStatus ? (
@@ -212,14 +212,14 @@ function LoginForm() {
             disabled={isSubmitting}
             className="min-h-11 w-full rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
           >
-            {isSubmitting ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
+            {isSubmitting ? "Logging in..." : "Log in"}
           </button>
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-600">
-          ยังไม่มีบัญชี?{" "}
+          Don&apos;t have an account?{" "}
           <a href="/signup" className="font-bold text-emerald-700 hover:underline">
-            สมัครสมาชิก
+            Sign up
           </a>
         </p>
       </div>

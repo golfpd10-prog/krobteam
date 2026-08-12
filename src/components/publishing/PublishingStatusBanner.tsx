@@ -5,11 +5,11 @@ import { Suspense } from "react";
 
 const FB_ERROR_MESSAGES: Record<string, string> = {
   invalid_state:
-    "เซสชันเชื่อมต่อหมดอายุหรือไม่ถูกต้อง กรุณาลองเชื่อมต่อใหม่",
+    "Your connection session expired or is invalid. Please try connecting again.",
   no_pages:
-    "ไม่พบ Facebook Page ที่บัญชีนี้เป็นแอดมินอยู่",
+    "No Facebook Page found where this account is an admin",
   selection_expired:
-    "หมดเวลาเลือก Page กรุณาเชื่อมต่อใหม่อีกครั้ง",
+    "Page selection timed out. Please connect again.",
 };
 
 export default function PublishingStatusBanner() {
@@ -33,7 +33,7 @@ function PublishingStatusBannerInner() {
     <div className="mb-5">
       {fbConnected ? (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-800">
-          เชื่อมต่อสำเร็จ {fbConnected} Page
+          Successfully connected {fbConnected} Page(s)
         </p>
       ) : null}
 

@@ -192,9 +192,9 @@ export default function CommerceProductsTab({
                   className="text-xs text-[#687292]"
                   style={{ fontFamily: "monospace" }}
                 >
-                  {product.sku}
-                  {product.variants.length > 0 &&
-                    ` · ${product.variants.length} ตัวเลือก`}
+                  {product.variants.length > 0
+                    ? `หลาย SKU (${product.variants.length})`
+                    : product.sku}
                 </div>
               </div>
 

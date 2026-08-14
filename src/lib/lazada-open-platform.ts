@@ -564,3 +564,93 @@ export async function fetchLazadaOrderItems(args: {
 
   return (await response.json()) as LazadaOrderItemsGetResponse;
 }
+
+// Confirmed against a real response (shop id=9, 2026-08-13, 31 products):
+// /products/get needs no extra permission beyond what /orders/get already
+// uses -- same app_key, same access_token, code "0" came back on the
+// first try. Each product's `skus` array is 1 entry for a product with no
+// real variants (16/31 in the confirmed sample) or several (the rest, up
+// to 8 seen) -- SellerSku is the seller's own per-SKU code (matches
+// products.sku/product_variants.sku the same way order items do), SkuId
+// is Lazada's own immutable numeric id (see product_variants.lazada_sku_id
+// -- more durable than SellerSku for re-import matching, since SellerSku
+// is seller-editable). saleProp carries the variant's option name(s)/
+// value(s) as free-form key/value pairs (e.g. {"ตัวเลือก": "..."}), same
+// shape buildVariantCombinations already flattens locally. Per-SKU Images
+// exist but product_variants has no image column of its own (see
+// fillMissingItemImages's comment in commerce.ts) -- only the top-level
+// product.images[] (product-level, up to several) is stored, same
+// "variant falls back to parent" convention already established. No
+// Barcode field was present on any sku in the confirmed sample.
+export type LazadaProductSkuRow = {
+  SkuId: number;
+  SellerSku?: string;
+  Status?: string;
+  price?: number;
+  special_price?: number;
+  quantity?: number;
+  saleProp?: Record<string, string>;
+  Images?: string[];
+};
+
+export type LazadaProductRow = {
+  item_id: number;
+  status?: string;
+  primary_category?: number;
+  images?: string[];
+  attributes?: {
+    name?: string;
+    name_en?: string;
+    description?: string;
+    brand?: string;
+  };
+  skus?: LazadaProductSkuRow[];
+};
+
+type LazadaProductsGetResponse = {
+  code?: string;
+  message?: string;
+  data?: {
+    total_products?: number;
+    products?: LazadaProductRow[];
+  };
+};
+
+/**
+ * /products/get -- the seller's product catalog (name/SKUs/images/price/
+ * stock/Lazada ids), distinct from /orders/get's per-order snapshot.
+ * `filter: "all"` (not just "live") so a paused/inactive listing still
+ * shows up for import rather than silently vanishing. Paginated the same
+ * shape as fetchLazadaOrders -- caller walks offset using the returned
+ * total_products.
+ */
+export async function fetchLazadaProducts(args: {
+  accessToken: string;
+  country: string | undefined;
+  limit: number;
+  offset: number;
+}): Promise<LazadaProductsGetResponse> {
+  const { appKey, appSecret } = requireAppCredentials();
+  const apiPath = "/products/get";
+
+  const params: Record<string, string> = {
+    app_key: appKey,
+    sign_method: "sha256",
+    timestamp: String(Date.now()),
+    access_token: args.accessToken,
+    filter: "all",
+    limit: String(args.limit),
+    offset: String(args.offset),
+  };
+
+  const sign = signRequest(apiPath, params, appSecret);
+  const url = new URL(`${getBusinessApiBase(args.country)}/rest${apiPath}`);
+
+  for (const [key, value] of Object.entries({ ...params, sign })) {
+    url.searchParams.set(key, value);
+  }
+
+  const response = await fetch(url.toString());
+
+  return (await response.json()) as LazadaProductsGetResponse;
+}

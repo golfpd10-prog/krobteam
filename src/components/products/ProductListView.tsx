@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
-import ProductStatusBadge from "@/components/products/ProductStatusBadge";
+import ProductStatusBadge, {
+  PRODUCT_STATUS_LABELS,
+} from "@/components/products/ProductStatusBadge";
 import {
   productThumbColor,
   PRODUCT_LIFECYCLE_STATUS_LABEL,
@@ -11,6 +13,7 @@ import {
   type Product,
   type ProductLifecycleStatus,
   type ProductStatus,
+  type ProductVariant,
 } from "@/lib/product-types";
 
 type StatusFilter = ProductStatus | "all";
@@ -48,7 +51,7 @@ const STATUS_CARDS: {
   },
   {
     key: "good",
-    label: "พร้อมขาย",
+    label: PRODUCT_STATUS_LABELS.good,
     icon: "✓",
     valueClassName: "text-owner-ink",
     iconBoxClassName: "bg-owner-good-bg text-owner-good",
@@ -56,7 +59,7 @@ const STATUS_CARDS: {
   },
   {
     key: "neutral",
-    label: "ปิดการขาย",
+    label: PRODUCT_STATUS_LABELS.neutral,
     icon: "⏸",
     valueClassName: "text-owner-ink",
     iconBoxClassName: "bg-owner-plane text-owner-muted",
@@ -64,7 +67,7 @@ const STATUS_CARDS: {
   },
   {
     key: "warning",
-    label: "ใกล้หมด",
+    label: PRODUCT_STATUS_LABELS.warning,
     icon: "⚠",
     valueClassName: "text-owner-warning",
     iconBoxClassName: "bg-owner-warning-bg text-owner-warning",
@@ -72,7 +75,7 @@ const STATUS_CARDS: {
   },
   {
     key: "critical",
-    label: "หมด",
+    label: PRODUCT_STATUS_LABELS.critical,
     icon: "✕",
     valueClassName: "text-owner-critical",
     iconBoxClassName: "bg-owner-critical-bg text-owner-critical",
@@ -84,9 +87,42 @@ function formatPrice(price: number): string {
   return `${price.toLocaleString("th-TH")} บาท`;
 }
 
+// A bare effective-price number reads as just "the price" -- nothing
+// distinguished a discounted 590 บาท from a regular 590 บาท, which is
+// almost certainly why the Owner reported the promo "wasn't showing"
+// even though the underlying number was already correct (2026-08-14).
+// Struck-through regular price + the real selling price next to it,
+// matching the common e-commerce convention, makes the discount visible
+// at a glance instead of only being computable from the number itself.
+function PriceCell({
+  price,
+  promoPrice,
+}: {
+  price: number;
+  promoPrice: number | null;
+}) {
+  const hasPromo = promoPrice !== null && promoPrice < price;
+
+  if (!hasPromo) {
+    return <>{formatPrice(price)}</>;
+  }
+
+  return (
+    <span className="flex flex-wrap items-baseline gap-1.5">
+      <span className="text-owner-muted line-through">
+        {formatPrice(price)}
+      </span>
+      <span className="font-semibold text-owner-critical">
+        {formatPrice(promoPrice)}
+      </span>
+    </span>
+  );
+}
+
 export default function ProductListView({
   products,
   stats,
+  variantsByProductId,
 }: {
   products: Product[];
   stats: {
@@ -96,12 +132,36 @@ export default function ProductListView({
     low: number;
     out: number;
   };
+  variantsByProductId: Record<number, ProductVariant[]>;
 }) {
   const [allProducts, setAllProducts] = useState(products);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [lifecycleFilter, setLifecycleFilter] =
     useState<LifecycleFilter>("all");
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+  // Only products.images URLs are ever put here -- our own /media/... files
+  // saved by saveMediaFile(), confirmed real at import time. Tracked so a
+  // broken/missing file falls back to the emoji placeholder instead of a
+  // broken-image icon, without needing to HEAD-check every thumbnail up
+  // front.
+  const [brokenImageIds, setBrokenImageIds] = useState<Set<number>>(
+    new Set(),
+  );
+
+  function toggleExpanded(productId: number) {
+    setExpandedIds((current) => {
+      const next = new Set(current);
+
+      if (next.has(productId)) {
+        next.delete(productId);
+      } else {
+        next.add(productId);
+      }
+
+      return next;
+    });
+  }
 
   const filteredProducts = allProducts.filter(
     (product) =>
@@ -162,6 +222,14 @@ export default function ProductListView({
         ))}
       </div>
 
+      {/* "สถานะสต็อก" (stock quantity) is deliberately a separate concept
+          from "สถานะการขาย" (the per-row listing-state dropdown below,
+          driven by lifecycleStatus) -- this header exists so the two
+          don't read as the same thing at a glance (2026-08-13, Owner
+          feedback: they'd been conflated). */}
+      <div className="mb-2 text-[13px] font-bold text-owner-ink">
+        สถานะสต็อก
+      </div>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {STATUS_CARDS.map((card) => (
           <button
@@ -246,82 +314,201 @@ export default function ProductListView({
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-owner-grid text-[11.5px] text-owner-ink-2">
-                  <th className="w-10 py-2" />
+                  <th className="w-16 py-2" />
                   <th className="py-2 font-semibold">ชื่อสินค้า</th>
-                  <th className="py-2 font-semibold">SKU</th>
-                  <th className="py-2 font-semibold">หมวดหมู่</th>
                   <th className="py-2 font-semibold">ราคา</th>
                   <th className="py-2 font-semibold">สต็อก</th>
-                  <th className="py-2 font-semibold">สถานะสินค้า</th>
+                  <th className="py-2 font-semibold">สถานะการขาย</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredProducts.map((product) => (
-                  <tr
-                    key={product.id}
-                    className="border-b border-owner-grid last:border-b-0"
-                  >
-                    <td className="py-2.5">
-                      <span
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-sm"
-                        style={{
-                          background: productThumbColor(
-                            product.category,
-                          ),
-                        }}
-                      >
-                        {product.emoji}
-                      </span>
-                    </td>
-                    <td className="py-2.5">
-                      <Link
-                        href={`/app/products/${product.id}`}
-                        prefetch={false}
-                        className="font-semibold text-owner-brand-dark hover:underline"
-                      >
-                        {product.name}
-                      </Link>
-                    </td>
-                    <td className="py-2.5 text-owner-ink-2">
-                      {product.sku}
-                    </td>
-                    <td className="py-2.5">
-                      <span className="rounded-full bg-owner-plane px-2.5 py-1 text-xs font-semibold text-owner-ink-2">
-                        {product.category}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-owner-ink">
-                      {formatPrice(product.price)}
-                    </td>
-                    <td className="py-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-owner-ink">
-                          {product.stock.toLocaleString("th-TH")}
-                        </span>
-                        <ProductStatusBadge status={product.status} />
-                      </div>
-                    </td>
-                    <td className="py-2.5">
-                      <select
-                        value={product.lifecycleStatus}
-                        disabled={updatingId === product.id}
-                        onChange={(event) =>
-                          void handleLifecycleChange(
-                            product.id,
-                            event.target.value as ProductLifecycleStatus,
-                          )
-                        }
-                        className="rounded-full border border-owner-border bg-white px-2.5 py-1 text-xs text-owner-ink disabled:opacity-50"
-                      >
-                        {PRODUCT_LIFECYCLE_STATUS_VALUES.map((value) => (
-                          <option key={value} value={value}>
-                            {PRODUCT_LIFECYCLE_STATUS_LABEL[value]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
+                {filteredProducts.map((product) => {
+                  const variants = variantsByProductId[product.id] ?? [];
+                  const hasVariants = variants.length > 0;
+                  const isExpanded = hasVariants && expandedIds.has(product.id);
+                  // images[0] is the Owner/import-designated display image
+                  // (see products.images' own column comment) -- only
+                  // fall back to the emoji/category-color placeholder when
+                  // there's genuinely no image, or the stored file failed
+                  // to load.
+                  const imageUrl =
+                    product.images[0] && !brokenImageIds.has(product.id)
+                      ? product.images[0]
+                      : null;
+                  // Current actual selling price -- promo_price when Lazada
+                  // (or the Owner) has one set and it's genuinely lower,
+                  // else the regular price (see product_variants.promo_price/
+                  // products.promo_price, both real per-SKU data since the
+                  // 2026-08-13 import, not something needing a backfill).
+                  // For a multi-variant row, "the price" is whichever
+                  // variant has the cheapest effective price -- that
+                  // variant's own regular price is what pairs with it for
+                  // the strikethrough, not an independently-computed "min
+                  // regular price" that could belong to a different SKU.
+                  const cheapestVariant = hasVariants
+                    ? variants.reduce((best, v) =>
+                        (v.promoPrice ?? v.price) <
+                        (best.promoPrice ?? best.price)
+                          ? v
+                          : best,
+                      )
+                    : null;
+                  const rowPrice = cheapestVariant?.price ?? product.price;
+                  const rowPromoPrice =
+                    cheapestVariant?.promoPrice ?? product.promoPrice;
+
+                  return (
+                    <Fragment key={product.id}>
+                      <tr className="border-b border-owner-grid last:border-b-0">
+                        <td className="py-2.5">
+                          <div className="flex items-center gap-1">
+                            {hasVariants ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpanded(product.id)}
+                                aria-label={
+                                  isExpanded
+                                    ? `ย่อรายการตัวเลือกสินค้าของ "${product.name}"`
+                                    : `ดูรายการตัวเลือกสินค้าของ "${product.name}"`
+                                }
+                                aria-expanded={isExpanded}
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-owner-ink-2 hover:bg-owner-plane"
+                              >
+                                {isExpanded ? "▾" : "▸"}
+                              </button>
+                            ) : (
+                              <span className="w-6 shrink-0" />
+                            )}
+
+                            {imageUrl ? (
+                              // Plain <img>, not next/image -- consistent
+                              // with CommerceOrdersTab.tsx's item
+                              // thumbnail (same reasoning: nothing else in
+                              // this app configures next/image, not worth
+                              // adding for one small thumbnail).
+                              <img
+                                src={imageUrl}
+                                alt={product.name}
+                                onError={() =>
+                                  setBrokenImageIds((current) =>
+                                    new Set(current).add(product.id),
+                                  )
+                                }
+                                className="h-8 w-8 shrink-0 rounded-lg border border-owner-border object-cover"
+                              />
+                            ) : (
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm"
+                                style={{
+                                  background: productThumbColor(
+                                    product.category,
+                                  ),
+                                }}
+                              >
+                                {product.emoji}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5">
+                          <Link
+                            href={`/app/products/${product.id}`}
+                            prefetch={false}
+                            className="font-semibold text-owner-brand-dark hover:underline"
+                          >
+                            {product.name}
+                          </Link>
+                          {/* SKU moved under the name (2026-08-13) --
+                              was its own column, but removing the 25-char
+                              name cap means a full Lazada name and a
+                              separate SKU column would fight for width on
+                              the same row. */}
+                          <div className="mt-0.5 text-[11px] text-owner-ink-2">
+                            {hasVariants
+                              ? `หลาย SKU (${variants.length})`
+                              : product.sku}
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-owner-ink">
+                          <PriceCell price={rowPrice} promoPrice={rowPromoPrice} />
+                        </td>
+                        <td className="py-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-owner-ink">
+                              {product.stock.toLocaleString("th-TH")}
+                            </span>
+                            <ProductStatusBadge status={product.status} />
+                          </div>
+                        </td>
+                        <td className="py-2.5">
+                          <select
+                            value={product.lifecycleStatus}
+                            disabled={updatingId === product.id}
+                            onChange={(event) =>
+                              void handleLifecycleChange(
+                                product.id,
+                                event.target.value as ProductLifecycleStatus,
+                              )
+                            }
+                            className="rounded-full border border-owner-border bg-white px-2.5 py-1 text-xs text-owner-ink disabled:opacity-50"
+                          >
+                            {PRODUCT_LIFECYCLE_STATUS_VALUES.map((value) => (
+                              <option key={value} value={value}>
+                                {PRODUCT_LIFECYCLE_STATUS_LABEL[value]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+
+                      {isExpanded ? (
+                        <tr className="border-b border-owner-grid last:border-b-0">
+                          <td colSpan={5} className="bg-owner-plane px-2.5 py-3">
+                            <table className="w-full text-left text-xs">
+                              <thead>
+                                <tr className="text-owner-ink-2">
+                                  <th className="py-1 pl-9 font-semibold">
+                                    ตัวเลือก
+                                  </th>
+                                  <th className="py-1 font-semibold">SKU</th>
+                                  <th className="py-1 font-semibold">ราคา</th>
+                                  <th className="py-1 font-semibold">สต็อก</th>
+                                  <th className="py-1 font-semibold">
+                                    สถานะสต็อก
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {variants.map((variant) => (
+                                  <tr key={variant.id}>
+                                    <td className="py-1 pl-9 text-owner-ink">
+                                      {variant.optionLabel}: {variant.optionValue}
+                                    </td>
+                                    <td className="py-1 text-owner-ink-2">
+                                      {variant.sku}
+                                    </td>
+                                    <td className="py-1 text-owner-ink">
+                                      <PriceCell
+                                        price={variant.price}
+                                        promoPrice={variant.promoPrice}
+                                      />
+                                    </td>
+                                    <td className="py-1 text-owner-ink">
+                                      {variant.stock.toLocaleString("th-TH")}
+                                    </td>
+                                    <td className="py-1">
+                                      <ProductStatusBadge status={variant.status} />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

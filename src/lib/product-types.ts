@@ -43,14 +43,19 @@ export const PRODUCT_LIFECYCLE_STATUS_VALUES: ProductLifecycleStatus[] = [
   "deleted",
 ];
 
+// Sales/listing-state labels (2026-08-13 relabel, Owner feedback) --
+// reworded so none of them could be misread as a stock-quantity concept
+// (this axis is completely independent of ProductStatus/stock health, see
+// this type's own comment above, but "วางขาย"/"ปิด" sat right next to
+// ProductStatus's "พร้อมขาย" and looked like they meant the same thing).
 export const PRODUCT_LIFECYCLE_STATUS_LABEL: Record<
   ProductLifecycleStatus,
   string
 > = {
-  published: "วางขาย",
-  reviewing: "ตรวจสอบ",
+  published: "เปิดขาย",
+  reviewing: "รอตรวจสอบ",
   needs_attention: "ต้องสนใจ",
-  closed: "ปิด",
+  closed: "ปิดขาย",
   draft: "ร่าง",
   deleted: "ลบ",
 };
@@ -161,6 +166,10 @@ export type ProductVariant = {
   price: number;
   promoPrice: number | null;
   stock: number;
+  // Per-variant stock health, same enum/meaning as the parent Product's
+  // own `status` -- see product_variants.status' column comment
+  // (20260813_add_status_to_product_variants.sql).
+  status: ProductStatus;
   barcode: string | null;
   createdAt: string;
   updatedAt: string;
@@ -173,6 +182,10 @@ export type ProductVariantInput = {
   price: number;
   promoPrice: number | null;
   stock: number;
+  // Optional -- the manual variant create/edit UI doesn't set this yet
+  // (defaults to "good", matching the column's own DB default), same
+  // pattern as ProductInput.lifecycleStatus.
+  status?: ProductStatus;
   barcode: string | null;
 };
 

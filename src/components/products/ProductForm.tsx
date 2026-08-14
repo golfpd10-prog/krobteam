@@ -554,16 +554,12 @@ export default function ProductForm(props: ProductFormProps) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="name" className={labelClass}>
-            ชื่อสินค้า{" "}
-            <span className="font-normal text-owner-muted">
-              ({name.length}/25)
-            </span>
+            ชื่อสินค้า
           </label>
           <input
             id="name"
             type="text"
             value={name}
-            maxLength={25}
             onChange={(event) => setName(event.target.value)}
             disabled={isSubmitting}
             className={inputClass}

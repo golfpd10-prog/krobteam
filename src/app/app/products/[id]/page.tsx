@@ -69,7 +69,11 @@ export default async function OwnerProductDetailPage({
               {product.name}
             </div>
             <div className="text-[12.5px] text-owner-ink-2">
-              SKU: {product.sku} · หมวดหมู่: {product.category}
+              SKU:{" "}
+              {variants.length > 0
+                ? `หลาย SKU (${variants.length})`
+                : product.sku}{" "}
+              · หมวดหมู่: {product.category}
             </div>
           </div>
         </div>

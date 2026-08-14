@@ -849,6 +849,29 @@ export async function upsertProductShopListing(
   );
 }
 
+// Backs lazada-product-import.ts's idempotency check: does a product
+// already exist for this Lazada item_id on this shop? product_shop_listings
+// is the product-level link (one row per (product, shop) -- see its table
+// comment); a match here means "update", no match means "create".
+export async function getProductIdByExternalListing(
+  tenantId: number,
+  shopId: number,
+  externalListingId: string,
+): Promise<number | null> {
+  const result = await db.query<{ product_id: string }>(
+    `
+      SELECT product_id FROM product_shop_listings
+      WHERE tenant_id = $1 AND shop_id = $2 AND external_listing_id = $3
+      LIMIT 1;
+    `,
+    [tenantId, shopId, externalListingId],
+  );
+
+  const row = result.rows[0];
+
+  return row ? Number(row.product_id) : null;
+}
+
 // Applies to every existing listing of a product at once -- backs
 // CommerceProductsTab's per-row on/off toggle (mockup's `active`
 // state), which the mockup shows as one switch per product row rather

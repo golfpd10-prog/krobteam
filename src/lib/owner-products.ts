@@ -144,6 +144,12 @@ export type ProductInput = {
   promoPrice: number | null;
   stock: number;
   status: ProductStatus;
+  // Optional -- the Owner-facing create/edit form never sets this (a new
+  // product just starts "published", same as the column's own DB
+  // default), only a caller that already knows the right value up front
+  // (e.g. lazada-product-import.ts, mapping Lazada's Active/InActive)
+  // needs to pass it explicitly.
+  lifecycleStatus?: ProductLifecycleStatus;
   emoji: string;
   description: string | null;
   images: string[];
@@ -168,13 +174,13 @@ export async function createProduct(
       `
         INSERT INTO products (
           tenant_id, sku, name, category, price, promo_price, stock,
-          status, emoji, description, images, fda_registration_number,
-          video_url, barcode, package_weight, package_weight_unit,
-          cod_enabled
+          status, lifecycle_status, emoji, description, images,
+          fda_registration_number, video_url, barcode, package_weight,
+          package_weight_unit, cod_enabled
         )
         VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-          $15, $16, $17
+          $15, $16, $17, $18
         )
         RETURNING ${PRODUCT_COLUMNS};
       `,
@@ -187,6 +193,7 @@ export async function createProduct(
         input.promoPrice,
         input.stock,
         input.status,
+        input.lifecycleStatus ?? "published",
         input.emoji,
         input.description,
         input.images,
@@ -313,8 +320,6 @@ export async function updateProductLifecycleStatus(
 }
 
 const MAX_SKU_LENGTH = 50;
-// Round 6: was 200, cut to 25 per the Owner's exact rebuild spec.
-const MAX_NAME_LENGTH = 25;
 const MAX_EMOJI_LENGTH = 8;
 const MAX_DESCRIPTION_LENGTH = 2000;
 const MAX_PRICE = 100_000_000;
@@ -373,8 +378,8 @@ export function parseProductInput(
     return "กรุณาระบุ SKU (ไม่เกิน 50 ตัวอักษร)";
   }
 
-  if (!name || name.length > MAX_NAME_LENGTH) {
-    return `กรุณาระบุชื่อสินค้า (ไม่เกิน ${MAX_NAME_LENGTH} ตัวอักษร)`;
+  if (!name) {
+    return "กรุณาระบุชื่อสินค้า";
   }
 
   if (!isProductCategory(category)) {
@@ -524,6 +529,7 @@ type ProductVariantRow = {
   price: string;
   promo_price: string | null;
   stock: number;
+  status: ProductStatus;
   barcode: string | null;
   created_at: string;
   updated_at: string;
@@ -537,6 +543,7 @@ function mapVariantRow(row: ProductVariantRow): ProductVariant {
     optionLabel: row.option_label,
     optionValue: row.option_value,
     sku: row.sku,
+    status: row.status,
     price: Number(row.price),
     promoPrice: row.promo_price === null ? null : Number(row.promo_price),
     stock: row.stock,
@@ -548,7 +555,7 @@ function mapVariantRow(row: ProductVariantRow): ProductVariant {
 
 const PRODUCT_VARIANT_COLUMNS = `
   id, tenant_id, product_id, option_label, option_value, sku, price,
-  promo_price, stock, barcode, created_at, updated_at
+  promo_price, stock, status, barcode, created_at, updated_at
 `;
 
 export async function listProductVariants(
@@ -566,6 +573,41 @@ export async function listProductVariants(
   );
 
   return result.rows.map(mapVariantRow);
+}
+
+// One batched query for however many products the list page has (up to
+// however many `products` returns, never one query per row) -- same
+// grouping shape as commerce.ts's listCommerceProducts(). Backs
+// ProductListView's multi-SKU column + expand row: until the Lazada
+// import (2026-08-13), no product ever had more than a couple of
+// variants, so this path was effectively untested at real scale.
+export async function listProductVariantsByProductIds(
+  tenantId: number,
+  productIds: number[],
+): Promise<Record<number, ProductVariant[]>> {
+  if (productIds.length === 0) {
+    return {};
+  }
+
+  const result = await db.query<ProductVariantRow>(
+    `
+      SELECT ${PRODUCT_VARIANT_COLUMNS}
+      FROM product_variants
+      WHERE tenant_id = $1 AND product_id = ANY($2::bigint[])
+      ORDER BY created_at ASC;
+    `,
+    [tenantId, productIds],
+  );
+
+  const byProductId: Record<number, ProductVariant[]> = {};
+
+  for (const row of result.rows) {
+    const variant = mapVariantRow(row);
+
+    (byProductId[variant.productId] ??= []).push(variant);
+  }
+
+  return byProductId;
 }
 
 export type CreateProductVariantResult =
@@ -588,9 +630,9 @@ export async function createProductVariant(
       `
         INSERT INTO product_variants (
           tenant_id, product_id, option_label, option_value, sku,
-          price, promo_price, stock, barcode
+          price, promo_price, stock, status, barcode
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         RETURNING ${PRODUCT_VARIANT_COLUMNS};
       `,
       [
@@ -602,6 +644,7 @@ export async function createProductVariant(
         input.price,
         input.promoPrice,
         input.stock,
+        input.status ?? "good",
         input.barcode,
       ],
     );

@@ -7,12 +7,10 @@ import Skeleton from "@/components/ui/Skeleton";
 import {
   DOC_TYPE_LABEL,
   DOC_TYPE_VALUES,
-  isLazadaSupportedDocType,
   ORDER_STATUS_LABEL,
   ORDER_STATUS_VALUES,
   SHOP_PLATFORM_LABEL,
   type ConnectedShop,
-  type DocType,
   type Order,
   type OrderSlaSummary,
   type OrderStatus,
@@ -147,16 +145,18 @@ function PrinterGlyph({ size = 14 }: { size?: number }) {
   );
 }
 
-// label/receipt are real now (2026-08-14) -- fetched live from Lazada's
-// /order/document/get, see lazada-order-documents.ts. picking/delivery
-// stay disabled stubs: Lazada's API has no picking-list equivalent at
-// all, and its carrierManifest doc doesn't match what our own
-// DOC_TYPE_DESCRIPTION already promises for "delivery" (a customer-
-// facing itemized note, not a carrier pickup manifest) -- see
-// DOC_TYPE_LAZADA_SUPPORTED's comment for the full reasoning. Only
-// enabled at all for orders actually on Lazada (shopPlatform check) --
-// the endpoint needs a real external_order_id to look up fresh
-// order_item_ids against.
+// UI stub -- orders.docs_issued (20260805 migration) exists so this has
+// real state to render against, but nothing writes to it yet (no document
+// generation exists, see CommerceShippingTab.tsx's note) -- disabled,
+// same convention as CommerceShippingTab.tsx's disabled buttons, never
+// claim a capability that isn't built.
+//
+// Real Lazada document fetching (label/receipt via /order/document/get)
+// was attempted 2026-08-14 but the low-level API call
+// (fetchLazadaOrderDocument in lazada-open-platform.ts) was never
+// actually implemented, so the feature didn't build -- reverted back to
+// this stub pending a proper follow-up; see lazada-order-documents.ts's
+// git history for the intended shape if picking this back up.
 //
 // Replaces the old DocumentIcons (1-letter L/P/D/R badges behind a
 // click-to-expand panel, 2026-08-12 review: meaning wasn't clear without
@@ -171,55 +171,32 @@ function PrinterGlyph({ size = 14 }: { size?: number }) {
 // without truncating any label text (still no ellipsis/hover-only text,
 // per the same "always visible" requirement the earlier stack was built
 // for -- text wraps onto a second line inside the button instead).
-function DocumentButtons({
-  order,
-  fetchingKey,
-  error,
-  onFetch,
-}: {
-  order: Order;
-  fetchingKey: string | null;
-  error: string | null;
-  onFetch: (order: Order, docType: DocType) => void;
-}) {
+function DocumentButtons({ order }: { order: Order }) {
   return (
-    <div>
-      <div className="grid grid-cols-2 gap-0.5">
-        {DOC_TYPE_VALUES.map((docType) => {
-          const issued = Boolean(order.issuedDocuments[docType]);
-          const supported =
-            isLazadaSupportedDocType(docType) && order.shopPlatform === "lazada";
-          const key = `${order.id}:${docType}`;
-          const isFetching = fetchingKey === key;
-          const color = issued ? "#0CA30C" : "#687292";
+    <div className="grid grid-cols-2 gap-1">
+      {DOC_TYPE_VALUES.map((docType) => {
+        const issued = order.docsIssued.includes(docType);
+        const color = issued ? "#0CA30C" : "#687292";
 
-          return (
-            <button
-              key={docType}
-              type="button"
-              disabled={!supported || isFetching}
-              title={supported ? undefined : "ฟีเจอร์นี้ยังไม่เปิดใช้งาน"}
-              onClick={supported ? () => onFetch(order, docType) : undefined}
-              className={[
-                "flex items-center gap-0.5 rounded-md border px-0.5 py-[1px] text-left text-[8px] font-medium leading-none",
-                supported ? "" : "cursor-not-allowed",
-                issued
-                  ? "border-[#0CA30C]/30 bg-[#E7F7E6]"
-                  : "border-owner-border bg-owner-plane",
-              ].join(" ")}
-              style={{ color }}
-            >
-              <PrinterGlyph size={8} />
-              {isFetching ? "กำลังโหลด..." : DOC_TYPE_LABEL[docType]}
-            </button>
-          );
-        })}
-      </div>
-      {error ? (
-        <p className="mt-0.5 text-[8px] font-medium text-owner-critical">
-          {error}
-        </p>
-      ) : null}
+        return (
+          <button
+            key={docType}
+            type="button"
+            disabled
+            title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+            className={[
+              "flex cursor-not-allowed items-center gap-0.5 rounded-md border px-1 py-0.5 text-left text-[8px] font-medium leading-tight",
+              issued
+                ? "border-[#0CA30C]/30 bg-[#E7F7E6]"
+                : "border-owner-border bg-owner-plane",
+            ].join(" ")}
+            style={{ color }}
+          >
+            <PrinterGlyph size={9} />
+            {DOC_TYPE_LABEL[docType]}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -382,17 +359,6 @@ export default function CommerceOrdersTab({
   >(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [isSavingNote, setIsSavingNote] = useState(false);
-  // Single active fetch at a time, `${orderId}:${docType}` -- same shape
-  // as updatingOrderId above. documentErrors is keyed by orderId only
-  // (not per docType) -- an order only ever shows its most recent
-  // document-fetch error, matching OwnerActivityTable's retryErrors
-  // pattern for per-row async-action failures.
-  const [fetchingDocumentKey, setFetchingDocumentKey] = useState<
-    string | null
-  >(null);
-  const [documentErrors, setDocumentErrors] = useState<
-    Record<number, string>
-  >({});
 
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState<ShopPlatform | "all">(
@@ -687,72 +653,6 @@ export default function CommerceOrdersTab({
       setNotePanelForOrderId(null);
     } finally {
       setIsSavingNote(false);
-    }
-  }
-
-  // Opens in a new tab and lets the browser's own print dialog handle
-  // printing -- Lazada's document is HTML (confirmed live, all 3
-  // doc_types checked), not PDF, so no conversion step is needed. Errors
-  // (including the untested SOF/seller-fleet case, or Lazada just being
-  // down) land per-order in documentErrors rather than throwing -- one
-  // order's document being unavailable is expected to happen sometimes,
-  // not a page-level failure.
-  async function handleFetchDocument(order: Order, docType: DocType) {
-    const key = `${order.id}:${docType}`;
-    setFetchingDocumentKey(key);
-    setDocumentErrors((prev) => {
-      const next = { ...prev };
-      delete next[order.id];
-      return next;
-    });
-
-    try {
-      const response = await fetch(
-        `/api/app/commerce/orders/${order.id}/documents`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ docType }),
-        },
-      );
-
-      const body = (await response.json()) as {
-        url?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !body.url) {
-        setDocumentErrors((prev) => ({
-          ...prev,
-          [order.id]: body.error || "โหลดเอกสารไม่สำเร็จ",
-        }));
-        return;
-      }
-
-      const url = body.url;
-
-      window.open(url, "_blank", "noopener,noreferrer");
-
-      setOrders((prev) =>
-        prev.map((existing) =>
-          existing.id === order.id
-            ? {
-                ...existing,
-                issuedDocuments: {
-                  ...existing.issuedDocuments,
-                  [docType]: { url, issuedAt: new Date().toISOString() },
-                },
-              }
-            : existing,
-        ),
-      );
-    } catch {
-      setDocumentErrors((prev) => ({
-        ...prev,
-        [order.id]: "เกิดข้อผิดพลาดในการเชื่อมต่อ",
-      }));
-    } finally {
-      setFetchingDocumentKey(null);
     }
   }
 
@@ -1282,12 +1182,7 @@ export default function CommerceOrdersTab({
                           </td>
 
                           <td className="px-2.5 py-3">
-                            <DocumentButtons
-                              order={order}
-                              fetchingKey={fetchingDocumentKey}
-                              error={documentErrors[order.id] ?? null}
-                              onFetch={handleFetchDocument}
-                            />
+                            <DocumentButtons order={order} />
                           </td>
 
                           <td className="px-2.5 py-3">

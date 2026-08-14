@@ -424,6 +424,11 @@ export type LazadaOrderRow = {
   updated_at?: string;
   statuses?: string[];
   price?: string;
+  // Lazada's own enum (COD/PROMPTPAY/PAY_LATER/MIXEDCARD/... -- see
+  // orders.payment_method's column comment in the 20260814 migration for
+  // the full confirmed value list) -- stored verbatim by commerce-sync.ts,
+  // not normalized here.
+  payment_method?: string;
   items_count?: number;
   customer_first_name?: string;
   customer_last_name?: string;
@@ -507,6 +512,12 @@ export type LazadaOrderItemRow = {
   shop_sku?: string;
   variation?: string;
   item_price?: number;
+  // The amount the buyer actually paid for this unit (item_price minus
+  // vouchers) -- see orders.net_amount's column comment in the 20260814
+  // migration and sumNetAmount() below for the confirmed field behavior.
+  // Lazada returns this as either a number or a numeric string depending
+  // on the response, hence the defensive typeof check in sumNetAmount().
+  paid_price?: number | string;
   status?: string;
   buyer_id?: number;
   shipment_provider?: string;

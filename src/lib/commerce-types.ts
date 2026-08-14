@@ -115,26 +115,6 @@ export const DOC_TYPE_LABEL: Record<DocType, string> = {
   receipt: "ใบเสร็จ/ใบกำกับภาษี",
 };
 
-export function isDocType(value: unknown): value is DocType {
-  return typeof value === "string" && DOC_TYPE_VALUES.includes(value as DocType);
-}
-
-// Which of our 4 doc types Lazada's /order/document/get can actually
-// produce (2026-08-14) -- shippingLabel->label and invoice->receipt are
-// clean matches; carrierManifest doesn't map to either "picking" (a
-// warehouse-internal prep list, no marketplace API would ever generate
-// one) or "delivery" (our own DOC_TYPE_DESCRIPTION already promises a
-// customer-facing itemized note, which a carrier's pickup/handoff
-// manifest isn't), so both stay unmapped and their buttons stay disabled
-// stubs. Client-safe (drives which print buttons render as enabled) --
-// see lazada-order-documents.ts's DOC_TYPE_TO_LAZADA for the actual
-// per-type Lazada doc_type value, which stays server-only.
-export const DOC_TYPE_LAZADA_SUPPORTED: DocType[] = ["label", "receipt"];
-
-export function isLazadaSupportedDocType(docType: DocType): boolean {
-  return DOC_TYPE_LAZADA_SUPPORTED.includes(docType);
-}
-
 export type Order = {
   id: number;
   tenantId: number;
@@ -166,10 +146,6 @@ export type Order = {
   courier: string | null;
   trackingNumber: string | null;
   docsIssued: DocType[];
-  // Real documents actually fetched from Lazada (label/receipt only, see
-  // lazada-order-documents.ts) -- supersedes docsIssued for those 2
-  // types. Keyed by DocType; absence of a key means not yet fetched.
-  issuedDocuments: Partial<Record<DocType, { url: string; issuedAt: string }>>;
   note: string | null;
   createdAt: string;
   updatedAt: string;

@@ -28,11 +28,6 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   ".webm": "video/webm",
   ".mov": "video/quicktime",
   ".pdf": "application/pdf",
-  // Lazada order documents (label/receipt HTML, see
-  // lazada-order-documents.ts) -- without this, .html fell through to
-  // the application/octet-stream fallback below, which forces a download
-  // instead of opening inline for the browser's print dialog to use.
-  ".html": "text/html",
 };
 
 type PageProps = {

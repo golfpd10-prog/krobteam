@@ -337,7 +337,6 @@ type OrderRow = {
   courier: string | null;
   tracking_number: string | null;
   docs_issued: DocType[];
-  issued_documents: Partial<Record<DocType, { url: string; issuedAt: string }>>;
   note: string | null;
   created_at: string;
   updated_at: string;
@@ -364,7 +363,6 @@ function mapOrder(row: OrderRow): Order {
     courier: row.courier,
     trackingNumber: row.tracking_number,
     docsIssued: row.docs_issued,
-    issuedDocuments: row.issued_documents ?? {},
     note: row.note,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -381,7 +379,7 @@ const ORDER_SELECT = `
     orders.external_order_id, orders.items, orders.total_amount,
     orders.net_amount, orders.payment_method,
     orders.status, orders.courier, orders.tracking_number,
-    orders.docs_issued, orders.issued_documents, orders.note,
+    orders.docs_issued, orders.note,
     orders.created_at, orders.updated_at
   FROM orders
   JOIN connected_shops ON connected_shops.id = orders.shop_id

@@ -6,6 +6,7 @@ import Skeleton from "@/components/ui/Skeleton";
 import {
   DOC_TYPE_LABEL,
   DOC_TYPE_VALUES,
+  isLazadaSupportedDocType,
   SHOP_PLATFORM_LABEL,
   type DocType,
   type Order,
@@ -170,6 +171,14 @@ export default function CommerceShippingTab({
   const [expandedDocType, setExpandedDocType] = useState<DocType | null>(
     null,
   );
+  // Same shape as CommerceOrdersTab.tsx's DocumentButtons wiring -- one
+  // active fetch at a time, one error per order.
+  const [fetchingOrderId, setFetchingOrderId] = useState<number | null>(
+    null,
+  );
+  const [documentErrors, setDocumentErrors] = useState<
+    Record<number, string>
+  >({});
 
   useEffect(() => {
     let isCancelled = false;
@@ -225,6 +234,70 @@ export default function CommerceShippingTab({
     };
   }, [tenantId, reloadKey]);
 
+  // "พิมพ์ใบจัดส่ง" specifically means the shipping label -- always
+  // docType "label" here, not a generic any-document fetch (that's what
+  // CommerceOrdersTab.tsx's DocumentButtons grid is for, receipt
+  // included). Same fetch/open/error shape as that component's
+  // handleFetchDocument -- duplicated rather than shared since these are
+  // two different components with their own local order state.
+  async function handleFetchLabel(order: Order) {
+    setFetchingOrderId(order.id);
+    setDocumentErrors((prev) => {
+      const next = { ...prev };
+      delete next[order.id];
+      return next;
+    });
+
+    try {
+      const response = await fetch(
+        `/api/app/commerce/orders/${order.id}/documents`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ docType: "label" }),
+        },
+      );
+
+      const body = (await response.json()) as {
+        url?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !body.url) {
+        setDocumentErrors((prev) => ({
+          ...prev,
+          [order.id]: body.error || "โหลดเอกสารไม่สำเร็จ",
+        }));
+        return;
+      }
+
+      const url = body.url;
+
+      window.open(url, "_blank", "noopener,noreferrer");
+
+      setOrders((prev) =>
+        prev.map((existing) =>
+          existing.id === order.id
+            ? {
+                ...existing,
+                issuedDocuments: {
+                  ...existing.issuedDocuments,
+                  label: { url, issuedAt: new Date().toISOString() },
+                },
+              }
+            : existing,
+        ),
+      );
+    } catch {
+      setDocumentErrors((prev) => ({
+        ...prev,
+        [order.id]: "เกิดข้อผิดพลาดในการเชื่อมต่อ",
+      }));
+    } finally {
+      setFetchingOrderId(null);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-dashed border-[#CBD3E6] bg-white p-4 text-xs text-[#687292]">
@@ -263,49 +336,80 @@ export default function CommerceShippingTab({
 
         {!isLoading &&
           !loadError &&
-          orders.map((order) => (
-            <div
-              key={order.id}
-              className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0"
-            >
-              <div className="min-w-[160px] flex-1">
-                <div className="text-sm font-medium text-[#101936]">
-                  {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
-                </div>
-                <div className="text-xs text-[#687292]">
-                  {SHOP_PLATFORM_LABEL[order.shopPlatform]} · {order.shopName}
-                  {order.externalOrderId && ` · #${order.externalOrderId}`}
-                </div>
-              </div>
+          orders.map((order) => {
+            const labelSupported =
+              isLazadaSupportedDocType("label") &&
+              order.shopPlatform === "lazada";
+            const labelIssued = Boolean(order.issuedDocuments.label);
+            const isFetching = fetchingOrderId === order.id;
 
-              <div className="min-w-[100px] text-xs text-[#687292]">
-                {order.courier ?? "ยังไม่ระบุขนส่ง"}
-              </div>
-
-              {/* color is inline -- see CommerceView.tsx's tab-button
-                  comment: globals.css's unlayered `button { color: inherit }`
-                  reset beats any Tailwind text-* class on a <button>. */}
-              <button
-                type="button"
-                disabled
-                title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium opacity-60"
-                style={{ color: "#687292" }}
+            return (
+              <div
+                key={order.id}
+                className="flex flex-wrap items-center gap-3 border-b border-[#DFE5F3] px-4 py-3 last:border-b-0"
               >
-                พิมพ์ใบจัดส่ง (เร็วๆ นี้)
-              </button>
+                <div className="min-w-[160px] flex-1">
+                  <div className="text-sm font-medium text-[#101936]">
+                    {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+                  </div>
+                  <div className="text-xs text-[#687292]">
+                    {SHOP_PLATFORM_LABEL[order.shopPlatform]} · {order.shopName}
+                    {order.externalOrderId && ` · #${order.externalOrderId}`}
+                  </div>
+                  {documentErrors[order.id] ? (
+                    <div className="mt-0.5 text-[11px] font-medium text-owner-critical">
+                      {documentErrors[order.id]}
+                    </div>
+                  ) : null}
+                </div>
 
-              <button
-                type="button"
-                disabled
-                title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
-                className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-3 py-1.5 text-xs font-medium opacity-60"
-                style={{ color: "#687292" }}
-              >
-                สร้าง QR/บาร์โค้ด (เร็วๆ นี้)
-              </button>
-            </div>
-          ))}
+                <div className="min-w-[100px] text-xs text-[#687292]">
+                  {order.courier ?? "ยังไม่ระบุขนส่ง"}
+                </div>
+
+                {/* color is inline -- see CommerceView.tsx's tab-button
+                    comment: globals.css's unlayered `button { color: inherit }`
+                    reset beats any Tailwind text-* class on a <button>. --
+                    "พิมพ์ใบจัดส่ง" is real now (fetches Lazada's real
+                    shippingLabel document), "สร้าง QR/บาร์โค้ด" stays a
+                    stub -- Lazada has no standalone barcode-only endpoint,
+                    the barcode is embedded inside the label document
+                    itself, not a separate fetchable thing. */}
+                <button
+                  type="button"
+                  disabled={!labelSupported || isFetching}
+                  title={labelSupported ? undefined : "ฟีเจอร์นี้ยังไม่เปิดใช้งาน"}
+                  onClick={
+                    labelSupported ? () => void handleFetchLabel(order) : undefined
+                  }
+                  className={[
+                    "rounded-full border px-2 py-1 text-[11px] font-medium",
+                    labelSupported ? "" : "cursor-not-allowed opacity-60",
+                    labelIssued
+                      ? "border-[#0CA30C]/30 bg-[#E7F7E6]"
+                      : "border-[#DFE5F3]",
+                  ].join(" ")}
+                  style={{ color: labelIssued ? "#0CA30C" : "#687292" }}
+                >
+                  {isFetching
+                    ? "กำลังโหลด..."
+                    : labelSupported
+                      ? "พิมพ์ใบจัดส่ง"
+                      : "พิมพ์ใบจัดส่ง (เร็วๆ นี้)"}
+                </button>
+
+                <button
+                  type="button"
+                  disabled
+                  title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+                  className="cursor-not-allowed rounded-full border border-[#DFE5F3] px-2 py-1 text-[11px] font-medium opacity-60"
+                  style={{ color: "#687292" }}
+                >
+                  สร้าง QR/บาร์โค้ด (เร็วๆ นี้)
+                </button>
+              </div>
+            );
+          })}
       </div>
 
       <div>

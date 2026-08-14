@@ -159,6 +159,25 @@ function buildOrderItems(rows: LazadaOrderItemRow[]): OrderItem[] {
   return Array.from(groups.values());
 }
 
+// Sums *raw* item rows (before buildOrderItems' quantity-grouping), one
+// paid_price per physical unit -- matches how quantity itself is derived
+// (N duplicate rows, not a formula), so this is correct even if vouchers
+// were ever applied unevenly across otherwise-identical unit rows.
+// paid_price falls back to item_price (no discount) for the rare row
+// missing it rather than dropping the order's net_amount to null
+// entirely. Confirmed exact (item_price - voucher_amount, zero deviation
+// across 5 real orders, 2026-08-14) -- see LazadaOrderItemRow's comment.
+function sumNetAmount(rows: LazadaOrderItemRow[]): number {
+  return rows.reduce((sum, row) => {
+    const paidPrice =
+      typeof row.paid_price === "number"
+        ? row.paid_price
+        : Number(row.paid_price ?? row.item_price ?? 0);
+
+    return sum + paidPrice;
+  }, 0);
+}
+
 // buyer_id is item-level, not order-level (confirmed 2026-08-12) -- the
 // only stable per-customer id Lazada's Open API exposes anywhere in this
 // response shape. Falls back to a generic name if Lazada ever omits both
@@ -393,6 +412,8 @@ async function runLazadaSync(
       const totalAmount = Number.isFinite(parsedPrice)
         ? parsedPrice
         : items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+      const netAmount = itemRows.length > 0 ? sumNetAmount(itemRows) : null;
+      const paymentMethod = order.payment_method ?? null;
       const { status, unmappedStatus } = mapLazadaOrderStatus(order.statuses, order.order_id);
 
       if (unmappedStatus) {
@@ -418,6 +439,8 @@ async function runLazadaSync(
           externalOrderId,
           items,
           totalAmount,
+          netAmount,
+          paymentMethod,
           status,
           courier,
           trackingNumber,

@@ -59,6 +59,7 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".gif": "image/gif",
+  ".html": "text/html",
 };
 
 /**

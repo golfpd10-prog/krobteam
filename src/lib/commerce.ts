@@ -331,10 +331,13 @@ type OrderRow = {
   external_order_id: string | null;
   items: OrderItem[];
   total_amount: string;
+  net_amount: string | null;
+  payment_method: string | null;
   status: OrderStatus;
   courier: string | null;
   tracking_number: string | null;
   docs_issued: DocType[];
+  issued_documents: Partial<Record<DocType, { url: string; issuedAt: string }>>;
   note: string | null;
   created_at: string;
   updated_at: string;
@@ -355,10 +358,13 @@ function mapOrder(row: OrderRow): Order {
     externalOrderId: row.external_order_id,
     items: row.items,
     totalAmount: Number(row.total_amount),
+    netAmount: row.net_amount === null ? null : Number(row.net_amount),
+    paymentMethod: row.payment_method,
     status: row.status,
     courier: row.courier,
     trackingNumber: row.tracking_number,
     docsIssued: row.docs_issued,
+    issuedDocuments: row.issued_documents ?? {},
     note: row.note,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -373,8 +379,10 @@ const ORDER_SELECT = `
     orders.customer_id, customers.name AS customer_name,
     customers.order_count AS customer_order_count,
     orders.external_order_id, orders.items, orders.total_amount,
+    orders.net_amount, orders.payment_method,
     orders.status, orders.courier, orders.tracking_number,
-    orders.docs_issued, orders.note, orders.created_at, orders.updated_at
+    orders.docs_issued, orders.issued_documents, orders.note,
+    orders.created_at, orders.updated_at
   FROM orders
   JOIN connected_shops ON connected_shops.id = orders.shop_id
   LEFT JOIN customers ON customers.id = orders.customer_id
@@ -495,6 +503,8 @@ export type CreateOrderInput = {
   externalOrderId: string | null;
   items: OrderItem[];
   totalAmount: number;
+  netAmount?: number | null;
+  paymentMethod?: string | null;
   status: OrderStatus;
   courier: string | null;
   trackingNumber: string | null;
@@ -649,9 +659,10 @@ export async function createOrder(
       `
         INSERT INTO orders (
           tenant_id, shop_id, customer_id, external_order_id, items,
-          total_amount, status, courier, tracking_number
+          total_amount, net_amount, payment_method, status, courier,
+          tracking_number
         )
-        VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)
+        VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11)
         RETURNING id;
       `,
       [
@@ -661,6 +672,8 @@ export async function createOrder(
         input.externalOrderId,
         JSON.stringify(input.items),
         input.totalAmount,
+        input.netAmount ?? null,
+        input.paymentMethod ?? null,
         input.status,
         input.courier,
         input.trackingNumber,

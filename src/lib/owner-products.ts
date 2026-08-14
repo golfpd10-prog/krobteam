@@ -510,12 +510,18 @@ export type ProductStats = {
 export function computeProductStats(
   products: Product[],
 ): ProductStats {
+  // Soft-deleted products (lifecycleStatus "deleted") are kept in the
+  // table listing (ProductListView shows them via their own lifecycle-
+  // status control) but aren't part of the active catalog anymore, so
+  // every stat card count here excludes them.
+  const active = products.filter((p) => p.lifecycleStatus !== "deleted");
+
   return {
-    total: products.length,
-    onSale: products.filter((p) => p.status === "good").length,
-    offSale: products.filter((p) => p.status === "neutral").length,
-    low: products.filter((p) => p.status === "warning").length,
-    out: products.filter((p) => p.status === "critical").length,
+    total: active.length,
+    onSale: active.filter((p) => p.status === "good").length,
+    offSale: active.filter((p) => p.status === "neutral").length,
+    low: active.filter((p) => p.status === "warning").length,
+    out: active.filter((p) => p.status === "critical").length,
   };
 }
 

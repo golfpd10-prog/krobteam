@@ -207,6 +207,19 @@ export default function StudioCreateWizard({
   // so this is the only honest signal available client-side.
   const [videoElapsedSeconds, setVideoElapsedSeconds] = useState(0);
 
+  // Script-review flow (video only, 2026-08-16) -- optional, off by
+  // default so the one-shot flow above is completely unchanged when this
+  // is off. reviewScriptEnabled is the seller's toggle; pendingScript is
+  // the plan awaiting approval (null = not currently reviewing anything).
+  // Free to generate/revise -- see the chat route's script-review branch,
+  // which never touches credits -- only handleApproveScript below spends
+  // any.
+  const [reviewScriptEnabled, setReviewScriptEnabled] = useState(false);
+  const [pendingScript, setPendingScript] = useState<string | null>(null);
+  const [isPlanning, setIsPlanning] = useState(false);
+  const [isRevisingScript, setIsRevisingScript] = useState(false);
+  const [revisionDraft, setRevisionDraft] = useState("");
+
   useEffect(() => {
     if (!isGenerating || contentType !== "video") {
       return;
@@ -365,7 +378,10 @@ export default function StudioCreateWizard({
     return parts.join(" ");
   }
 
-  async function handleGenerate() {
+  // approvedStoryboard is only ever passed by handleApproveScript below
+  // (the review-on flow, after the seller approves a plan) -- omitted, this
+  // is the exact same one-shot request the review-off flow always sent.
+  async function handleGenerate(approvedStoryboard?: string) {
     if (isGenerating || hasInsufficientCredit) {
       return;
     }
@@ -386,6 +402,8 @@ export default function StudioCreateWizard({
           sessionId,
           mode: contentType,
           videoDuration: contentType === "video" ? videoDuration : undefined,
+          reviewScript: approvedStoryboard ? true : undefined,
+          approvedStoryboard,
           // Only one reference image is supported per generation -- the
           // product is the more important visual anchor (this is
           // fundamentally a product-content tool), falling back to the
@@ -423,6 +441,7 @@ export default function StudioCreateWizard({
       if (body.asset) {
         setResultAssetUrl(body.asset.fileUrl);
         setResultAssetType(contentType);
+        setPendingScript(null);
         onAssetCreated();
       } else if (contentType === "video") {
         setError("สร้างวิดีโอไม่สำเร็จ กรุณาลองใหม่อีกครั้งค่ะ");
@@ -434,6 +453,74 @@ export default function StudioCreateWizard({
     } finally {
       setIsGenerating(false);
     }
+  }
+
+  function handleApproveScript() {
+    if (pendingScript) {
+      void handleGenerate(pendingScript);
+    }
+  }
+
+  // Fresh plan or a revision -- both free (see the chat route's
+  // script-review branch, LLM-only, no credits touched), so this can be
+  // called as many times as the seller wants before ever approving.
+  async function handleRequestScript(revisionNote?: string) {
+    if (isPlanning) {
+      return;
+    }
+
+    setIsPlanning(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/krobstudio/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId,
+          question: buildPrompt(),
+          sessionId,
+          mode: "video",
+          videoDuration,
+          reviewScript: true,
+          previousStoryboard: revisionNote ? pendingScript : undefined,
+          revisionFeedback: revisionNote,
+        }),
+      });
+
+      const body = (await response.json()) as {
+        sessionId?: string;
+        answer?: string;
+        insufficientCredits?: boolean;
+        error?: string;
+        message?: string;
+      };
+
+      if (body.sessionId) {
+        setSessionId(body.sessionId);
+      }
+
+      if (!response.ok) {
+        setError(body.message ?? body.error ?? "วางแผนสคริปต์ไม่สำเร็จ");
+        return;
+      }
+
+      if (body.answer) {
+        setPendingScript(body.answer);
+        setIsRevisingScript(false);
+        setRevisionDraft("");
+      }
+    } catch {
+      setError("เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่อีกครั้งค่ะ");
+    } finally {
+      setIsPlanning(false);
+    }
+  }
+
+  function handleCancelReview() {
+    setPendingScript(null);
+    setIsRevisingScript(false);
+    setRevisionDraft("");
   }
 
   function toggleStep(step: WizardStepKey) {
@@ -499,6 +586,26 @@ export default function StudioCreateWizard({
             สร้างวิดีโอจริงด้วย AI (Veo) ได้แล้วค่ะ — ตอนนี้รองรับความยาว 8 วินาทีเท่านั้น
             ใช้เวลาประมาณ 1-2 นาที ความยาว 15/30 วินาทีอยู่ระหว่างพัฒนา
           </div>
+        )}
+
+        {/* Optional script-review loop (2026-08-16) -- off by default so
+            the one-shot flow is unchanged unless the seller opts in. Free
+            to toggle/iterate: only committing from a pending script (or
+            generating with this off) ever spends credits, see
+            handleRequestScript/handleGenerate's own comments. */}
+        {contentType === "video" && (
+          <label className="mb-4 flex items-center gap-2 text-[12px] font-medium text-[#101936]">
+            <input
+              type="checkbox"
+              checked={reviewScriptEnabled}
+              onChange={(event) => {
+                setReviewScriptEnabled(event.target.checked);
+                handleCancelReview();
+              }}
+              className="h-3.5 w-3.5 rounded border-[#DFE5F3]"
+            />
+            สร้างสคริปต์ให้ตรวจก่อน
+          </label>
         )}
 
         {/* Step 1: เลือกมะลิ (character) */}
@@ -1031,11 +1138,90 @@ export default function StudioCreateWizard({
           )}
         </div>
 
+        {/* Script-review panel (2026-08-16) -- only ever shown for video
+            with the review toggle on, after a plan exists. This IS the
+            call-to-action while a script is pending -- the bottom summary
+            bar's own button is suppressed below so there's only ever one
+            "generate" action visible at a time. */}
+        {contentType === "video" && pendingScript && (
+          <div className="mt-3 rounded-[15px] border border-[#DFE5F3] bg-white p-3.5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+              สคริปต์สำหรับตรวจสอบ
+            </div>
+            <p className="mb-3 whitespace-pre-wrap text-[12.5px] text-[#101936]">
+              {pendingScript}
+            </p>
+
+            {isRevisingScript ? (
+              <div className="flex flex-col gap-2">
+                <textarea
+                  value={revisionDraft}
+                  onChange={(event) => setRevisionDraft(event.target.value)}
+                  rows={3}
+                  placeholder="อยากแก้ไขอะไร เช่น เปลี่ยนบรรยากาศ เปลี่ยนมุมกล้อง..."
+                  className="w-full rounded-[11px] border border-[#DFE5F3] bg-[#FDFCF9] px-3 py-2.5 text-[12.5px] text-[#101936] outline-none placeholder:text-[#9AA5C7] focus:border-[#146BFF]"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRequestScript(revisionDraft)}
+                    disabled={isPlanning || !revisionDraft.trim()}
+                    className="flex min-h-[38px] flex-1 items-center justify-center rounded-[10px] bg-[#101936] text-[12.5px] font-semibold disabled:opacity-50"
+                    style={{ color: "#F3F6FF" }}
+                  >
+                    {isPlanning ? "กำลังแก้ไข..." : "ส่งคำแนะนำ"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsRevisingScript(false)}
+                    className="flex min-h-[38px] items-center justify-center rounded-[10px] border border-[#DFE5F3] px-3 text-[12.5px] font-semibold text-[#687292]"
+                  >
+                    ยกเลิก
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleApproveScript}
+                  disabled={isGenerating || hasInsufficientCredit}
+                  className="flex min-h-[38px] flex-1 items-center justify-center rounded-[10px] bg-[#101936] text-[12.5px] font-semibold disabled:opacity-50"
+                  style={{ color: "#F3F6FF" }}
+                >
+                  {isGenerating
+                    ? `กำลังสร้าง... (${videoElapsedSeconds}s)`
+                    : "ทำคลิปจากสคริปนี้"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsRevisingScript(true)}
+                  disabled={isGenerating}
+                  className="flex min-h-[38px] items-center justify-center rounded-[10px] border border-[#DFE5F3] px-3 text-[12.5px] font-semibold text-[#687292] disabled:opacity-50"
+                >
+                  แก้ไข
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelReview}
+                  disabled={isGenerating}
+                  className="flex min-h-[38px] items-center justify-center rounded-[10px] border border-[#DFE5F3] px-3 text-[12.5px] font-semibold text-[#687292] disabled:opacity-50"
+                >
+                  ยกเลิก
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Bottom summary bar -- product thumbnail, credit cost,
             remainingCredit<0 -> "เติมเครดิต" swap. Shared credit-gating
             logic for both image and video now (2026-08-15) -- video is
             only blocked when the selected duration isn't wired up yet
-            (see VEO_ENABLED_DURATIONS), not unconditionally disabled. */}
+            (see VEO_ENABLED_DURATIONS), not unconditionally disabled.
+            Suppressed entirely while a script-review panel is showing
+            (above) -- only one generate action visible at a time. */}
+        {!(contentType === "video" && pendingScript) && (
         <div className="mt-3 rounded-[15px] border border-[#DFE5F3] bg-white p-3.5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
           <div className="mb-2.5 flex items-center gap-2.5">
             {selectedProduct?.referenceImageUrl ? (
@@ -1079,6 +1265,16 @@ export default function StudioCreateWizard({
             >
               สร้างวิดีโอ (เร็วๆ นี้)
             </button>
+          ) : contentType === "video" && reviewScriptEnabled ? (
+            <button
+              type="button"
+              onClick={() => void handleRequestScript()}
+              disabled={isPlanning || !selectedProduct}
+              className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#101936] text-[13px] font-semibold disabled:opacity-50"
+              style={{ color: "#F3F6FF" }}
+            >
+              {isPlanning ? "กำลังวางแผน..." : "สร้างสคริปต์ให้ตรวจ"}
+            </button>
           ) : (
             <button
               type="button"
@@ -1097,6 +1293,7 @@ export default function StudioCreateWizard({
             </button>
           )}
         </div>
+        )}
       </aside>
     </div>
   );

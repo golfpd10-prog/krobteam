@@ -12,6 +12,7 @@ import {
   TenantScopeError,
 } from "@/lib/owner-scope";
 import { routeChatCompletion } from "@/lib/provider-router";
+import { generateVideoAssetFile } from "@/lib/veo-video-creator";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,12 +26,37 @@ const KROBSTUDIO_CHANNEL = "krobstudio";
 const HISTORY_LIMIT = 10;
 const MAX_QUESTION_LENGTH = 2000;
 const IMAGE_GENERATION_CREDIT_COST = 15;
-// Cheaper than a real image -- this mode only ever produces a text
-// storyboard plan (no video-generation API exists yet, see the
-// Kie.ai/Runway/Veo/Luma/Pika comparison from the earlier research pass),
-// so no studio_assets row and no real file cost is involved.
-const VIDEO_PLAN_CREDIT_COST = 8;
 const VIDEO_PLAN_MODEL = "gpt-4.1-mini";
+// Same model used for image-creator.ts's enhanceImagePromptForPoster --
+// rewriting the Thai storyboard into one concise English Veo prompt is the
+// same kind of single-purpose rewrite task, not the JSON-schema-constrained
+// planning call, so it gets its own plain-text pass through a stronger
+// model rather than fighting the planning model for space.
+const VIDEO_PROMPT_ENHANCER_MODEL = "gpt-4o";
+
+// Mirrors StudioCreateWizard.tsx's own VideoDuration/VIDEO_CREDIT_COST --
+// duplicated rather than imported since that file is a client component
+// bundle and this route is server-only, same split already used for
+// IMAGE_GENERATION_CREDIT_COST/IMAGE_CREDIT_COST above. Keep both in sync
+// by hand if the Owner's pricing ever changes.
+type VideoDuration = "8" | "15" | "30";
+
+const VIDEO_CREDIT_COST: Record<VideoDuration, number> = {
+  "8": 35,
+  "15": 60,
+  "30": 105,
+};
+
+// Only "8" actually generates a real video right now -- Veo 3.1 caps a
+// single generation at 8s (confirmed live, 2026-08-15: durationSeconds=15
+// gets rejected with "Please provide a value between 4 and 8, inclusive").
+// Longer clips need Veo's video-extend chaining, which is unverified
+// against this plain-API setup and not built yet (see
+// veo-video-creator.ts's own comment). 15/30 stay priced (so the UI's
+// existing duration selector and credit math keep working) but rejected
+// here before any credit is touched, same "never charge for what wasn't
+// attempted" rule as the insufficient-credits path below.
+const VEO_ENABLED_DURATIONS: VideoDuration[] = ["8"];
 
 type StudioChatMode = "image" | "video";
 
@@ -40,7 +66,12 @@ type StudioChatRequestBody = {
   sessionId?: unknown;
   mode?: unknown;
   referenceImageUrl?: unknown;
+  videoDuration?: unknown;
 };
+
+function parseVideoDuration(value: unknown): VideoDuration {
+  return value === "15" || value === "30" ? value : "8";
+}
 
 type TenantRow = {
   id: string;
@@ -272,6 +303,7 @@ export async function POST(request: NextRequest) {
   }
 
   const mode: StudioChatMode = body.mode === "video" ? "video" : "image";
+  const videoDuration = parseVideoDuration(body.videoDuration);
 
   const referenceImageUrl =
     typeof body.referenceImageUrl === "string" &&
@@ -357,8 +389,37 @@ export async function POST(request: NextRequest) {
     sessionClient.release();
   }
 
+  // Rejected before any credit is touched -- see VEO_ENABLED_DURATIONS'
+  // own comment on why 15/30 aren't real yet despite being priced/selectable
+  // in the wizard's UI.
+  if (mode === "video" && !VEO_ENABLED_DURATIONS.includes(videoDuration)) {
+    const notYetAnswer = `ตอนนี้ระบบสร้างวิดีโอจริงรองรับเฉพาะความยาว 8 วินาทีค่ะ ความยาว ${videoDuration} วินาทียังอยู่ระหว่างพัฒนา`;
+
+    await appendMessageLog({
+      sessionId,
+      tenantTextId: tenant.tenant_id,
+      question,
+      answer: notYetAnswer,
+      metadata: {
+        type: "krobstudio_video_duration_not_supported",
+        videoDuration,
+      },
+    });
+
+    return NextResponse.json({
+      sessionId,
+      question,
+      answer: notYetAnswer,
+      asset: null,
+      insufficientCredits: false,
+      creditsDeducted: 0,
+      historyCount: history.length,
+      processingTimeMs: Date.now() - startedAt,
+    });
+  }
+
   const creditCost =
-    mode === "video" ? VIDEO_PLAN_CREDIT_COST : IMAGE_GENERATION_CREDIT_COST;
+    mode === "video" ? VIDEO_CREDIT_COST[videoDuration] : IMAGE_GENERATION_CREDIT_COST;
   const creditType = mode === "video" ? "studio_video" : "studio_image";
 
   // Credits are checked/deducted BEFORE the AI call, and never after --
@@ -372,7 +433,7 @@ export async function POST(request: NextRequest) {
   );
 
   if (!creditsGranted) {
-    const insufficientAnswer = `เครดิตไม่พอสำหรับสร้าง${mode === "video" ? "แผนงานคลิป" : "ภาพ"}นี้ค่ะ (ต้องใช้ ${creditCost} เครดิต) กรุณาเติมเครดิตก่อนนะคะ`;
+    const insufficientAnswer = `เครดิตไม่พอสำหรับสร้าง${mode === "video" ? "วิดีโอ" : "ภาพ"}นี้ค่ะ (ต้องใช้ ${creditCost} เครดิต) กรุณาเติมเครดิตก่อนนะคะ`;
 
     await appendMessageLog({
       sessionId,
@@ -401,16 +462,16 @@ export async function POST(request: NextRequest) {
   const title =
     question.length > 80 ? `${question.slice(0, 77)}...` : question;
 
-  // "คลิป" mode never produces a real video file (no video-generation API
-  // is wired up yet) -- it only ever returns a text storyboard plan via a
-  // plain chat-completion call, and never inserts a studio_assets row
-  // (file_url is NOT NULL there, and there is no file). Kept as a
-  // separate, much simpler branch from the image path below rather than
-  // routing through video-creator.ts's runVideoCreator, which requires a
-  // full Marketing Workflow context (managerAnalysis/strategyBrief/
-  // contentWriterOutput) KrobStudio doesn't have -- same reasoning as why
-  // the image path calls generateAndReviewImageAsset directly instead of
-  // runImageCreator.
+  // Plan-then-generate, same two-step shape as the image path's own
+  // enhance-then-generate (image-creator.ts's enhanceImagePromptForPoster
+  // -> client.images.generate) -- first a cheap storyboard plan via plain
+  // chat completion, then a real Veo call whose prompt is built from that
+  // plan's own content. Kept as a separate branch from the image path
+  // below rather than routing through video-creator.ts's runVideoCreator,
+  // which requires a full Marketing Workflow context (managerAnalysis/
+  // strategyBrief/contentWriterOutput) KrobStudio doesn't have -- same
+  // reasoning as why the image path calls generateAndReviewImageAsset
+  // directly instead of runImageCreator.
   if (mode === "video") {
     try {
       const completion = await routeChatCompletion({
@@ -425,7 +486,7 @@ export async function POST(request: NextRequest) {
             content: [
               "คุณช่วยเจ้าของร้านวางแผนคลิปวิดีโอสั้นสำหรับโซเชียลมีเดีย",
               "ตอบเป็น storyboard แบบสั้นกระชับ แบ่งเป็นช็อตๆ (ช็อต 1, ช็อต 2, ...) แต่ละช็อตบอกภาพที่เห็นและความยาวโดยประมาณ",
-              "ตอบเป็นภาษาไทยเท่านั้น ห้ามอ้างว่าได้สร้างวิดีโอจริง เพราะนี่คือแผนงานเท่านั้น",
+              "ตอบเป็นภาษาไทยเท่านั้น",
               "ห้ามแต่งราคาหรือรายละเอียดสินค้าที่ไม่มีในคำอธิบาย",
             ].join("\n"),
           },
@@ -439,13 +500,89 @@ export async function POST(request: NextRequest) {
         throw new Error("AI did not return a storyboard");
       }
 
+      // Veo's own prompt field caps at 480 input tokens (confirmed via
+      // `models.list`, 2026-08-15) -- the Thai storyboard above is written
+      // for a human to read, not sized or worded for that limit, so it
+      // gets rewritten into one concise English prompt first, same
+      // "dedicated rewrite pass through a stronger model" convention as
+      // image-creator.ts's enhanceImagePromptForPoster (its own comment
+      // explains why a single-purpose plain-text call does this better
+      // than asking the JSON-schema planning call to also produce
+      // publish-ready prose).
+      const enhancerCompletion = await routeChatCompletion({
+        tenantId,
+        departmentKey: "krobstudio",
+        employeeKey: "krobstudio_video_plan",
+        model: VIDEO_PROMPT_ENHANCER_MODEL,
+        temperature: 0.6,
+        messages: [
+          {
+            role: "system",
+            content: [
+              "You are an expert AI video prompt engineer for a short-form social media product video generator (Veo).",
+              "You receive a Thai shot-list/storyboard plan and rewrite it into ONE concise English prompt describing subject, scene, action, camera direction, motion, lighting, mood, and pacing for a single short continuous clip.",
+              "Rules:",
+              "- Keep it under 350 words -- the target model has a hard input limit.",
+              "- Describe one continuous shot/scene, not a multi-shot edit -- this call generates a single unbroken clip, so pick the storyboard's strongest opening moment/hook and describe that scene in full detail rather than trying to cram every shot in.",
+              "- Never invent product details, price, or branding not present in the brief below.",
+              "- Never mention any AI model or provider name.",
+              "- Respond with only the rewritten prompt itself, in English, no preamble.",
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: [
+              `Original request: ${question}`,
+              "",
+              "Storyboard plan to rewrite into one video-generation prompt:",
+              storyboard,
+            ].join("\n"),
+          },
+        ],
+      });
+
+      const videoPrompt = enhancerCompletion.content?.trim() || question;
+
+      const generated = await generateVideoAssetFile({
+        prompt: videoPrompt,
+        durationSeconds: Number(videoDuration),
+        model: "fast",
+        mediaSubdirectory: `krobstudio/${tenantId}`,
+        filename: "video.mp4",
+      });
+
+      const assetInsert = await db.query<{
+        id: string;
+        file_url: string;
+        created_at: string;
+      }>(
+        `
+          INSERT INTO studio_assets (
+            tenant_id, type, file_url, source, prompt_used,
+            created_by_session_id
+          )
+          VALUES ($1, 'video', $2, 'chat', $3, $4::uuid)
+          RETURNING id, file_url, created_at;
+        `,
+        [tenantId, generated.url, question, sessionId],
+      );
+
+      const assetRow = assetInsert.rows[0];
+      const answer = `${storyboard}\n\nสร้างวิดีโอให้แล้วค่ะ`;
+
       await appendMessageLog({
         sessionId,
         tenantTextId: tenant.tenant_id,
         question,
-        answer: storyboard,
+        answer,
         metadata: {
-          type: "krobstudio_video_plan",
+          type: "krobstudio_video",
+          asset: {
+            id: Number(assetRow.id),
+            type: "video",
+            fileUrl: assetRow.file_url,
+          },
+          videoDuration,
           creditsDeducted: creditCost,
         },
       });
@@ -453,9 +590,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         sessionId,
         question,
-        answer: storyboard,
-        asset: null,
-        isVideoPlan: true,
+        answer,
+        asset: {
+          id: Number(assetRow.id),
+          type: "video",
+          fileUrl: assetRow.file_url,
+        },
         insufficientCredits: false,
         creditsDeducted: creditCost,
         historyCount: history.length,
@@ -464,10 +604,10 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       await addCredits(tenantId, creditCost, "manual_adjustment");
 
-      console.error("KrobStudio video plan failed:", error);
+      console.error("KrobStudio video generation failed:", error);
 
       const failureAnswer =
-        "ขออภัยค่ะ วางแผนคลิปไม่สำเร็จ ระบบคืนเครดิตให้แล้ว ลองใหม่อีกครั้งได้เลยค่ะ";
+        "ขออภัยค่ะ สร้างวิดีโอไม่สำเร็จ ระบบคืนเครดิตให้แล้ว ลองใหม่อีกครั้งได้เลยค่ะ";
 
       await appendMessageLog({
         sessionId,

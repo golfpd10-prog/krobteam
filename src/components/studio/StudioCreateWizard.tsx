@@ -16,12 +16,14 @@ import StudioEntityModal from "@/components/studio/StudioEntityModal";
 //     manages, and "+ เพิ่ม..." opens the same StudioEntityModal -- one
 //     library, two places it's used from now, not a duplicate.
 //   - Generation itself calls the same /api/krobstudio/chat endpoint
-//     StudioChatTab.tsx used (generateAndReviewImageAsset, real credit
-//     ledger) -- the wizard's structured picks (character/product/
+//     StudioChatTab.tsx used (generateAndReviewImageAsset for image, real
+//     credit ledger) -- the wizard's structured picks (character/product/
 //     composition/background/style/mood/format/extra details) are composed
 //     into the "question" string that endpoint already expects, not a new
-//     generation path. Image-only -- video has no generation call yet, see
-//     the honest stub in the bottom summary bar.
+//     generation path. Video (2026-08-15) calls the same endpoint with
+//     mode: "video" -- a real Veo generation (see veo-video-creator.ts),
+//     but only for the 8s duration tier; 15s/30s stay disabled below,
+//     see VEO_ENABLED_DURATIONS' own comment.
 //   - Credit-cost badge and the remainingCredit<0 -> "เติมเครดิต" button
 //     swap reuse the exact logic from the previous round's fix, unchanged.
 // Composition/background/style/mood/format are fixed presets, not real
@@ -38,16 +40,21 @@ type StudioEntity = {
 
 const IMAGE_CREDIT_COST = 15;
 
-// Round 6 P1-4 (confirmed via mockup): video generation itself still has
-// no backend (see the honest stub in the credit-summary bar below) --
-// these costs exist so the wizard's duration selector and credit display
-// are real/correct once a provider is wired up, not placeholders.
+// Round 6 P1-4 (confirmed via mockup) pricing, now backed by a real Veo
+// generation for "8" only (2026-08-15) -- Veo 3.1 caps a single call at 8s
+// (confirmed live against the real API), so 15/30 stay priced/visible
+// here (Owner's existing pricing decision) but disabled below until
+// video-extend chaining is built and verified for real -- see
+// veo-video-creator.ts's own comment and VEO_ENABLED_DURATIONS in the
+// chat route for the server-side half of this same gate.
 type VideoDuration = "8" | "15" | "30";
+
+const VEO_ENABLED_DURATIONS: VideoDuration[] = ["8"];
 
 const VIDEO_DURATION_OPTIONS: { key: VideoDuration; label: string }[] = [
   { key: "8", label: "8 วินาที" },
-  { key: "15", label: "15 วินาที" },
-  { key: "30", label: "30 วินาที" },
+  { key: "15", label: "15 วินาที (เร็วๆ นี้)" },
+  { key: "30", label: "30 วินาที (เร็วๆ นี้)" },
 ];
 
 const VIDEO_CREDIT_COST: Record<VideoDuration, number> = {
@@ -182,7 +189,35 @@ export default function StudioCreateWizard({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [resultAssetUrl, setResultAssetUrl] = useState<string | null>(null);
+  // Tracks which kind of file resultAssetUrl actually is, independent of
+  // contentType -- contentType can change while a previous result is still
+  // showing (e.g. Owner switches the toggle after generating an image),
+  // so the result preview must remember what it generated, not read the
+  // current toggle state.
+  const [resultAssetType, setResultAssetType] = useState<
+    "image" | "video" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
+  // Real elapsed-time counter, not a fake progress bar -- Veo's own
+  // long-running-operation object only ever reports done: true/false (no
+  // percentage), so a percentage bar here would itself be a lie. Ticks
+  // while a video request is in flight; the single /api/krobstudio/chat
+  // call blocks server-side through the full plan -> generate -> poll ->
+  // download chain (observed 60-100s live, 2026-08-15) before responding,
+  // so this is the only honest signal available client-side.
+  const [videoElapsedSeconds, setVideoElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isGenerating || contentType !== "video") {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      setVideoElapsedSeconds((seconds) => seconds + 1);
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [isGenerating, contentType]);
 
   async function loadCharacters() {
     const response = await fetch(
@@ -292,8 +327,9 @@ export default function StudioCreateWizard({
   // Structured wizard picks -> one natural-language prompt for the
   // existing /api/krobstudio/chat endpoint, which only ever accepted a
   // freeform "question" string -- this is the same generation path
-  // StudioChatTab.tsx used, not a new one. Image-only (video has no
-  // generation call to feed this into yet).
+  // StudioChatTab.tsx used, not a new one. Used for both image and video
+  // (the video branch feeds this same composed prompt into its own
+  // storyboard-plan step first, see the chat route's video branch).
   function buildPrompt(): string {
     const parts: string[] = [];
 
@@ -337,6 +373,8 @@ export default function StudioCreateWizard({
     setIsGenerating(true);
     setError(null);
     setResultAssetUrl(null);
+    setResultAssetType(null);
+    setVideoElapsedSeconds(0);
 
     try {
       const response = await fetch("/api/krobstudio/chat", {
@@ -346,6 +384,8 @@ export default function StudioCreateWizard({
           tenantId,
           question: buildPrompt(),
           sessionId,
+          mode: contentType,
+          videoDuration: contentType === "video" ? videoDuration : undefined,
           // Only one reference image is supported per generation -- the
           // product is the more important visual anchor (this is
           // fundamentally a product-content tool), falling back to the
@@ -371,14 +411,21 @@ export default function StudioCreateWizard({
 
       if (!response.ok || body.insufficientCredits) {
         setError(
-          body.message ?? body.error ?? "เครดิตไม่พอสำหรับสร้างรูปภาพ",
+          body.message ??
+            body.error ??
+            (contentType === "video"
+              ? "เครดิตไม่พอสำหรับสร้างวิดีโอ"
+              : "เครดิตไม่พอสำหรับสร้างรูปภาพ"),
         );
         return;
       }
 
       if (body.asset) {
         setResultAssetUrl(body.asset.fileUrl);
+        setResultAssetType(contentType);
         onAssetCreated();
+      } else if (contentType === "video") {
+        setError("สร้างวิดีโอไม่สำเร็จ กรุณาลองใหม่อีกครั้งค่ะ");
       } else {
         setError("สร้างรูปภาพไม่สำเร็จ กรุณาลองใหม่อีกครั้งค่ะ");
       }
@@ -418,29 +465,39 @@ export default function StudioCreateWizard({
               as its own full accordion step. */}
           {contentType === "video" && (
             <div className="flex items-center gap-1.5 rounded-full bg-[#F3F6FF] p-0.5">
-              {VIDEO_DURATION_OPTIONS.map((option) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  onClick={() => setVideoDuration(option.key)}
-                  className="rounded-full px-3 py-1 text-[11.5px] font-semibold"
-                  style={{
-                    background:
-                      videoDuration === option.key ? "#101936" : "transparent",
-                    color: videoDuration === option.key ? "#FFFFFF" : "#687292",
-                  }}
-                >
-                  {option.label}
-                </button>
-              ))}
+              {VIDEO_DURATION_OPTIONS.map((option) => {
+                const isEnabled = VEO_ENABLED_DURATIONS.includes(option.key);
+
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    disabled={!isEnabled}
+                    title={
+                      isEnabled
+                        ? undefined
+                        : "ความยาวนี้ยังอยู่ระหว่างพัฒนา ตอนนี้รองรับเฉพาะ 8 วินาที"
+                    }
+                    onClick={() => setVideoDuration(option.key)}
+                    className="rounded-full px-3 py-1 text-[11.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                    style={{
+                      background:
+                        videoDuration === option.key ? "#101936" : "transparent",
+                      color: videoDuration === option.key ? "#FFFFFF" : "#687292",
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
 
         {contentType === "video" && (
-          <div className="mb-4 rounded-[12px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-800">
-            ระบบสร้างวิดีโอด้วย AI ยังอยู่ระหว่างพัฒนา — ตั้งค่าและดูตัวอย่างการคำนวณเครดิตได้ตามปกติ
-            แต่ยังกดสร้างวิดีโอจริงไม่ได้จนกว่าระบบจะพร้อมใช้งาน
+          <div className="mb-4 rounded-[12px] border border-[#CBE0FF] bg-[#F0F6FF] px-3.5 py-2.5 text-[12.5px] text-[#284B8C]">
+            สร้างวิดีโอจริงด้วย AI (Veo) ได้แล้วค่ะ — ตอนนี้รองรับความยาว 8 วินาทีเท่านั้น
+            ใช้เวลาประมาณ 1-2 นาที ความยาว 15/30 วินาทีอยู่ระหว่างพัฒนา
           </div>
         )}
 
@@ -927,7 +984,26 @@ export default function StudioCreateWizard({
           </div>
 
           <div className="mx-auto flex aspect-[4/5] w-full max-w-[210px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[#DFE5F3] bg-[#F6F9FF] p-4 text-center">
-            {resultAssetUrl ? (
+            {isGenerating && contentType === "video" ? (
+              // Real elapsed time, not a fake progress bar -- see
+              // videoElapsedSeconds' own comment on why a percentage isn't
+              // available (Veo's operation object has no such field).
+              <>
+                <span className="text-[26px]">🎬</span>
+                <p className="text-[11px] font-semibold text-[#101936]">
+                  กำลังสร้างวิดีโอ...
+                </p>
+                <p className="text-[10px] text-[#687292]">
+                  {videoElapsedSeconds} วินาที (ปกติใช้เวลา 1-2 นาที)
+                </p>
+              </>
+            ) : resultAssetUrl && resultAssetType === "video" ? (
+              <video
+                src={resultAssetUrl}
+                controls
+                className="h-full w-full rounded-[12px] object-cover"
+              />
+            ) : resultAssetUrl ? (
               <img
                 src={resultAssetUrl}
                 alt="ผลงานที่สร้าง"
@@ -956,14 +1032,10 @@ export default function StudioCreateWizard({
         </div>
 
         {/* Bottom summary bar -- product thumbnail, credit cost,
-            remainingCredit<0 -> "เติมเครดิต" swap. Reuses the exact
-            credit-gating logic from the previous chat-based UI, unchanged
-            for the image path. Video shows its real cost (Owner decided:
-            build the full duration/credit UI now) but the button itself is
-            an honest disabled stub -- same convention as
-            StudioAutoEditTab.tsx and the earlier full-panel stub this
-            replaced -- since no video-generation API exists yet (see the
-            earlier Kie.ai/Runway/Veo/Luma/Pika research pass). */}
+            remainingCredit<0 -> "เติมเครดิต" swap. Shared credit-gating
+            logic for both image and video now (2026-08-15) -- video is
+            only blocked when the selected duration isn't wired up yet
+            (see VEO_ENABLED_DURATIONS), not unconditionally disabled. */}
         <div className="mt-3 rounded-[15px] border border-[#DFE5F3] bg-white p-3.5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
           <div className="mb-2.5 flex items-center gap-2.5">
             {selectedProduct?.referenceImageUrl ? (
@@ -988,17 +1060,7 @@ export default function StudioCreateWizard({
             </div>
           </div>
 
-          {contentType === "video" ? (
-            <button
-              type="button"
-              disabled
-              title="ระบบสร้างวิดีโอกำลังอยู่ระหว่างพัฒนา"
-              className="flex min-h-[42px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#DFE5F3] text-[13px] font-semibold opacity-60"
-              style={{ color: "#687292" }}
-            >
-              สร้างวิดีโอ (เร็วๆ นี้)
-            </button>
-          ) : hasInsufficientCredit ? (
+          {hasInsufficientCredit ? (
             <Link
               href="/app/billing"
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#C98500] text-[13px] font-semibold"
@@ -1006,6 +1068,17 @@ export default function StudioCreateWizard({
             >
               เติมเครดิต
             </Link>
+          ) : contentType === "video" &&
+            !VEO_ENABLED_DURATIONS.includes(videoDuration) ? (
+            <button
+              type="button"
+              disabled
+              title="ความยาวนี้ยังอยู่ระหว่างพัฒนา ตอนนี้รองรับเฉพาะ 8 วินาที"
+              className="flex min-h-[42px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#DFE5F3] text-[13px] font-semibold opacity-60"
+              style={{ color: "#687292" }}
+            >
+              สร้างวิดีโอ (เร็วๆ นี้)
+            </button>
           ) : (
             <button
               type="button"
@@ -1014,7 +1087,13 @@ export default function StudioCreateWizard({
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#101936] text-[13px] font-semibold disabled:opacity-50"
               style={{ color: "#F3F6FF" }}
             >
-              {isGenerating ? "กำลังสร้าง..." : "สร้างรูปภาพ"}
+              {isGenerating
+                ? contentType === "video"
+                  ? `กำลังสร้าง... (${videoElapsedSeconds}s)`
+                  : "กำลังสร้าง..."
+                : contentType === "video"
+                  ? "สร้างวิดีโอ"
+                  : "สร้างรูปภาพ"}
             </button>
           )}
         </div>

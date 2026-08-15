@@ -142,9 +142,17 @@ export default function StudioLibraryTab({
                   className="aspect-square w-full object-cover"
                 />
               ) : (
-                <div className="flex aspect-square w-full items-center justify-center px-2 text-center text-[11px] text-[#687292]">
-                  แผนงาน (storyboard) — ยังไม่ใช่ไฟล์วิดีโอจริง
-                </div>
+                // studio_assets.file_url is NOT NULL and the only insert
+                // path for type='video' now goes through
+                // veo-video-creator.ts's real generation (2026-08-15) --
+                // every video row here is a real playable file, never the
+                // old text-only storyboard plan (that path never inserted
+                // a row at all, see the chat route's video branch).
+                <video
+                  src={asset.fileUrl}
+                  controls
+                  className="aspect-square w-full object-cover"
+                />
               )}
 
               {asset.promptUsed && (

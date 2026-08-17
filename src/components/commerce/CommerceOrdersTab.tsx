@@ -644,7 +644,41 @@ function OrderCard({
         </div>
       </div>
 
-      {/* 4. tracking number (courier badge alongside it -- shipping
+      {/* 4. status + shipping -- one control, one field (order.status),
+          not two -- see this component's own header comment. Round 10
+          correction: this belongs right after amount/payment (4th
+          position overall: order+store, customer+products, amount+
+          payment, status+shipping, tracking, documents last) -- Round 9
+          moved it to the very end based on a superseded instruction;
+          the corrected UX audit spec puts documents last, not status.
+          Dropped the separate "สถานะ" field-name label (kept as
+          aria-label -- the colored pill is self-descriptive by
+          position/color, same as every other section here reads without
+          needing the label repeated) and capped the select's width/
+          padding/font so a long status label can't stretch the row. */}
+      <div className="mt-3 flex items-center border-t border-owner-grid pt-3">
+        <select
+          value={order.status}
+          disabled={isUpdatingStatus}
+          onChange={(event) =>
+            onStatusChange(event.target.value as OrderStatus)
+          }
+          aria-label="สถานะคำสั่งซื้อ"
+          className={[
+            "max-w-[150px] truncate rounded-full border-0 px-2 py-0.5 text-[10.5px] font-bold outline-none disabled:opacity-50",
+            style.bg,
+            style.text,
+          ].join(" ")}
+        >
+          {ORDER_STATUS_VALUES.map((status) => (
+            <option key={status} value={status}>
+              {ORDER_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* 5. tracking number (courier badge alongside it -- shipping
           carrier and tracking number are the same "how is this getting
           there" concern). */}
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
@@ -668,15 +702,16 @@ function OrderCard({
         </div>
       </div>
 
-      {/* 5. documents + overflow menu -- grouped in one row per the
-          locked spec. Round 8 density fix: DocumentButtons' 4-button 2x2
-          grid (fine on the desktop table, which this audit didn't flag)
-          was the single bulkiest element in the card -- replaced here
-          with 2 compact icon buttons (the Owner-confirmed primary pair,
-          now with visible short-text labels too, not icon-only -- Round
-          9: aria-label alone isn't visible on a touchscreen) plus the
-          other 2 folded into the same ⋯ menu as หมายเหตุ/ยกเลิก. Nothing
-          lost: all 4 document actions are still reachable, just not all
+      {/* 6. documents + overflow menu -- last, per the corrected UX
+          audit spec (Round 10) -- grouped in one row per the locked
+          spec. Round 8 density fix: DocumentButtons' 4-button 2x2 grid
+          (fine on the desktop table, which this audit didn't flag) was
+          the single bulkiest element in the card -- replaced here with 2
+          compact icon buttons (the Owner-confirmed primary pair, now
+          with visible short-text labels too, not icon-only -- Round 9:
+          aria-label alone isn't visible on a touchscreen) plus the other
+          2 folded into the same ⋯ menu as หมายเหตุ/ยกเลิก. Nothing lost:
+          all 4 document actions are still reachable, just not all
           inline. */}
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
         <div className="flex items-center gap-1.5">
@@ -738,35 +773,6 @@ function OrderCard({
             </div>
           )}
         </div>
-      </div>
-
-      {/* 6. status -- moved here, last, per Round 9 (Owner feedback:
-          status should be the "last word" on the order, once you've seen
-          everything else about it, not sitting in the middle right after
-          amount). Same control, same field (order.status), only the
-          position changed -- see this component's own header comment for
-          why this is one control covering both "status" and "shipping"
-          from the locked spec, not two. */}
-      <div className="mt-3 flex items-center border-t border-owner-grid pt-3">
-        <select
-          value={order.status}
-          disabled={isUpdatingStatus}
-          onChange={(event) =>
-            onStatusChange(event.target.value as OrderStatus)
-          }
-          aria-label="สถานะคำสั่งซื้อ"
-          className={[
-            "max-w-[150px] truncate rounded-full border-0 px-2 py-0.5 text-[10.5px] font-bold outline-none disabled:opacity-50",
-            style.bg,
-            style.text,
-          ].join(" ")}
-        >
-          {ORDER_STATUS_VALUES.map((status) => (
-            <option key={status} value={status}>
-              {ORDER_STATUS_LABEL[status]}
-            </option>
-          ))}
-        </select>
       </div>
 
       {isNotePanelOpen && (

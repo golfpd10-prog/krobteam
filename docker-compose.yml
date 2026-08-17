@@ -71,6 +71,10 @@ services:
       # through to the container" trap as SLIPOK_API/LAZADA_APP_KEY above --
       # added here deliberately, not discovered by a failed generation.
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      # Studio Story mode (Kling video generation) --
+      # src/lib/kling-video-creator.ts. Same "set in .env but never wired
+      # through to the container" trap as GEMINI_API_KEY above.
+      KLING_API_KEY: "${KLING_API_KEY:-}"
     volumes:
       # Chat attachments (images/videos) live on disk outside the image so
       # they survive rebuilds/redeploys -- kept off the main DB-backed API

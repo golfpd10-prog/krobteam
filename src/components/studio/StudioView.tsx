@@ -7,6 +7,7 @@ import StudioCreateWizard from "@/components/studio/StudioCreateWizard";
 import StudioLibraryTab from "@/components/studio/StudioLibraryTab";
 import StudioPostTab from "@/components/studio/StudioPostTab";
 import StudioSidebar from "@/components/studio/StudioSidebar";
+import StudioStoryTab from "@/components/studio/StudioStoryTab";
 
 // See StudioEntityModal.tsx for the full scoped-palette note. This file
 // owns the page-level cream background, the white top bar, and tab chrome;
@@ -15,10 +16,11 @@ import StudioSidebar from "@/components/studio/StudioSidebar";
 // this project) -- text/emoji substitutes stand in for icons instead of
 // adding a new package for this.
 
-type StudioTab = "chat" | "auto-edit" | "library" | "post";
+type StudioTab = "chat" | "story" | "auto-edit" | "library" | "post";
 
 const TABS: { key: StudioTab; label: string }[] = [
   { key: "chat", label: "Create Image/Video" },
+  { key: "story", label: "Story" },
   { key: "auto-edit", label: "Auto Edit" },
   { key: "library", label: "Library" },
   { key: "post", label: "Post" },
@@ -153,6 +155,14 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
           <div className="min-w-0 flex-1">
             {activeTab === "chat" && (
               <StudioCreateWizard
+                tenantId={tenantId}
+                onAssetCreated={handleAssetCreated}
+                balance={balance}
+              />
+            )}
+
+            {activeTab === "story" && (
+              <StudioStoryTab
                 tenantId={tenantId}
                 onAssetCreated={handleAssetCreated}
                 balance={balance}

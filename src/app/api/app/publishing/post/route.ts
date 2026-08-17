@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getAppUrl } from "@/lib/app-url";
 import { getCurrentUser } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import {
@@ -7,6 +8,13 @@ import {
   postPhotoToPage,
   postVideoToPage,
 } from "@/lib/facebook-graph";
+import { convertImageToJpeg } from "@/lib/image-convert";
+import {
+  createMediaContainer,
+  InstagramGraphError,
+  publishMediaContainer,
+  waitForContainerReady,
+} from "@/lib/instagram-graph";
 import { saveMediaFile } from "@/lib/media-storage";
 import {
   assertTenantAccessible,
@@ -37,6 +45,7 @@ const VIDEO_MIME_TYPES = new Set([
 type SocialAccountRow = {
   id: string;
   tenant_id: string;
+  platform: "facebook" | "instagram";
   page_id: string;
   page_name: string;
   access_token_ciphertext: string;
@@ -59,7 +68,7 @@ export async function POST(request: NextRequest) {
     ) {
       return NextResponse.json(
         {
-          error: "ต้องเลือก Facebook Page ที่เชื่อมต่อไว้",
+          error: "ต้องเลือกบัญชีที่เชื่อมต่อไว้",
         },
         { status: 400 },
       );
@@ -69,7 +78,7 @@ export async function POST(request: NextRequest) {
       await db.query<SocialAccountRow>(
         `
           SELECT
-            id, tenant_id, page_id, page_name,
+            id, tenant_id, platform, page_id, page_name,
             access_token_ciphertext, access_token_iv,
             status, expires_at
           FROM social_accounts
@@ -83,7 +92,7 @@ export async function POST(request: NextRequest) {
     if (!account) {
       return NextResponse.json(
         {
-          error: "ไม่พบ Facebook Page ที่เชื่อมต่อไว้",
+          error: "ไม่พบบัญชีที่เชื่อมต่อไว้",
         },
         { status: 404 },
       );
@@ -176,11 +185,29 @@ export async function POST(request: NextRequest) {
         : "";
 
     const arrayBuffer = await fileEntry.arrayBuffer();
-    const fileBuffer = Buffer.from(arrayBuffer);
+    let fileBuffer: Buffer = Buffer.from(arrayBuffer);
+    let fileName = fileEntry.name;
+    let effectiveMimeType = mimeType;
+
+    // Instagram's content-publishing endpoint only accepts JPEG for
+    // image_url (confirmed against Meta's own docs, 2026-08-17) --
+    // Studio's own generated images are PNG (gpt-image-2's output
+    // format), so convert here rather than let every non-JPEG post fail
+    // with an opaque Instagram-side error. Facebook is untouched --
+    // postPhotoToPage already accepts any of IMAGE_MIME_TYPES as-is.
+    if (
+      account.platform === "instagram" &&
+      isImage &&
+      mimeType !== "image/jpeg"
+    ) {
+      fileBuffer = await convertImageToJpeg(fileBuffer);
+      fileName = fileName.replace(/\.[^.]+$/, "") + ".jpg";
+      effectiveMimeType = "image/jpeg";
+    }
 
     const savedMedia = await saveMediaFile({
       subdirectory: `publishing/${account.tenant_id}`,
-      filename: fileEntry.name,
+      filename: fileName,
       data: fileBuffer,
     });
 
@@ -188,6 +215,13 @@ export async function POST(request: NextRequest) {
       account.access_token_ciphertext,
       account.access_token_iv,
     );
+
+    // Instagram fetches media itself from a URL it can reach (unlike
+    // Facebook's direct multipart byte upload) -- must be absolute, see
+    // getAppUrl's own comment for why request.url can't be used directly
+    // in prod (same requirement Kling's Elements feature had building
+    // Story mode, src/lib/kling-video-creator.ts).
+    const absoluteMediaUrl = `${getAppUrl(request)}${savedMedia.url}`;
 
     const jobInsert = await db.query<{ id: string }>(
       `
@@ -211,23 +245,75 @@ export async function POST(request: NextRequest) {
     const jobId = jobInsert.rows[0]?.id;
 
     try {
-      const result = isVideo
-        ? await postVideoToPage({
-            pageId: account.page_id,
-            pageAccessToken,
-            fileBuffer,
-            fileName: fileEntry.name,
-            mimeType,
-            caption,
-          })
-        : await postPhotoToPage({
-            pageId: account.page_id,
-            pageAccessToken,
-            fileBuffer,
-            fileName: fileEntry.name,
-            mimeType,
-            caption,
-          });
+      let externalPostId: string;
+
+      if (account.platform === "instagram") {
+        // container -> poll until FINISHED -> publish. Reverse-
+        // engineering-adjacent territory even though every endpoint here
+        // was confirmed against real (accessible) Meta docs, not
+        // discovered by trial-and-error (see instagram-graph.ts's own
+        // comment) -- still logged loudly on failure, same discipline as
+        // this project's actually-reverse-engineered integrations
+        // (Kling, Lazada).
+        const container = await createMediaContainer(
+          isVideo
+            ? {
+                igUserId: account.page_id,
+                accessToken: pageAccessToken,
+                caption,
+                kind: "video",
+                videoUrl: absoluteMediaUrl,
+              }
+            : {
+                igUserId: account.page_id,
+                accessToken: pageAccessToken,
+                caption,
+                kind: "image",
+                imageUrl: absoluteMediaUrl,
+              },
+        ).catch((error) => {
+          console.error(
+            "publishing post: Instagram container creation failed",
+            JSON.stringify({
+              accountId: account.id,
+              absoluteMediaUrl,
+              isVideo,
+              error: String(error),
+            }),
+          );
+          throw error;
+        });
+
+        await waitForContainerReady(container.id, pageAccessToken);
+
+        const published = await publishMediaContainer({
+          igUserId: account.page_id,
+          accessToken: pageAccessToken,
+          creationId: container.id,
+        });
+
+        externalPostId = published.id;
+      } else {
+        const result = isVideo
+          ? await postVideoToPage({
+              pageId: account.page_id,
+              pageAccessToken,
+              fileBuffer,
+              fileName,
+              mimeType: effectiveMimeType,
+              caption,
+            })
+          : await postPhotoToPage({
+              pageId: account.page_id,
+              pageAccessToken,
+              fileBuffer,
+              fileName,
+              mimeType: effectiveMimeType,
+              caption,
+            });
+
+        externalPostId = result.id;
+      }
 
       await db.query(
         `
@@ -235,13 +321,13 @@ export async function POST(request: NextRequest) {
           SET status = 'posted', facebook_post_id = $1, posted_at = NOW()
           WHERE id = $2;
         `,
-        [result.id, jobId],
+        [externalPostId, jobId],
       );
 
       return NextResponse.json(
         {
           ok: true,
-          facebookPostId: result.id,
+          facebookPostId: externalPostId,
           jobId: Number(jobId),
           mediaUrl: savedMedia.url,
         },
@@ -249,9 +335,10 @@ export async function POST(request: NextRequest) {
       );
     } catch (postError) {
       const message =
-        postError instanceof FacebookGraphError
+        postError instanceof FacebookGraphError ||
+        postError instanceof InstagramGraphError
           ? postError.message
-          : "Failed to post to Facebook";
+          : `Failed to post to ${account.platform === "instagram" ? "Instagram" : "Facebook"}`;
 
       await db.query(
         `

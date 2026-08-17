@@ -17,6 +17,7 @@ type StudioProduct = {
 
 type SocialAccount = {
   id: number;
+  platform: "facebook" | "instagram";
   pageId: string;
   pageName: string;
 };
@@ -364,7 +365,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </select>
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
-        Select Facebook Page
+        Select account to post to
       </p>
 
       <select
@@ -374,10 +375,12 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         }
         className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       >
-        <option value="">-- Select a Page --</option>
+        <option value="">-- Select an account --</option>
         {accounts.map((account) => (
           <option key={account.id} value={account.id}>
-            {account.pageName}
+            {account.platform === "instagram"
+              ? `Instagram: @${account.pageName}`
+              : `Facebook: ${account.pageName}`}
           </option>
         ))}
       </select>

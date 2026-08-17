@@ -18,6 +18,7 @@ import {
   updateOrderStatus,
   updateShopCredentials,
   updateShopLastSyncedAt,
+  updateShopSyncStatus,
   type CreateOrderInput,
 } from "@/lib/commerce";
 import type { OrderItem, OrderStatus } from "@/lib/commerce-types";
@@ -471,9 +472,22 @@ async function runLazadaSync(
   // A full run only advances it when every order succeeded, so a partial
   // failure gets naturally retried (harmlessly -- existing orders just
   // hit the update path again) on the next run instead of silently
-  // losing whatever failed.
-  if (!isTestMode && errors.length === 0) {
-    await updateShopLastSyncedAt(shopId, runStartedAt);
+  // losing whatever failed. last_sync_status mirrors this exact
+  // condition -- it's the "การเชื่อมต่อ" tab's only signal that something
+  // needs the Owner's attention (see 20260817_add_sync_status_to_
+  // connected_shops.sql), so it must track the same success definition
+  // the watermark uses, not just "did the function return."
+  if (!isTestMode) {
+    if (errors.length === 0) {
+      await updateShopLastSyncedAt(shopId, runStartedAt);
+      await updateShopSyncStatus(shopId, "ok", null);
+    } else {
+      await updateShopSyncStatus(
+        shopId,
+        "error",
+        `${errors.length} จาก ${allOrders.length} ออเดอร์ซิงค์ไม่สำเร็จ: ${errors[0].message}`,
+      );
+    }
   }
 
   return {
@@ -491,13 +505,29 @@ export async function syncLazadaOrders(
   shopId: number,
   options?: { maxOrders?: number },
 ): Promise<LazadaSyncOutcome> {
-  const result = await withShopSyncLock(shopId, () => runLazadaSync(shopId, options));
+  try {
+    const result = await withShopSyncLock(shopId, () => runLazadaSync(shopId, options));
 
-  if ("skippedLocked" in result) {
-    return { shopId, skippedLocked: true };
+    if ("skippedLocked" in result) {
+      return { shopId, skippedLocked: true };
+    }
+
+    return result;
+  } catch (error) {
+    // A throw here (bad/expired credentials, a Lazada API error, etc.) is
+    // exactly the "this connection is broken" signal the การเชื่อมต่อ tab
+    // needs -- runLazadaSync's own success/partial-failure branch can't
+    // persist this since the throw skips right past it. Test-mode probes
+    // (isTestMode) never touch last_sync_status, matching the same
+    // exclusion the watermark-advance logic uses -- a bounded manual probe
+    // failing shouldn't flip a real connection's status to "error".
+    if (typeof options?.maxOrders !== "number") {
+      const message = error instanceof Error ? error.message : String(error);
+      await updateShopSyncStatus(shopId, "error", message).catch(() => undefined);
+    }
+
+    throw error;
   }
-
-  return result;
 }
 
 export type LazadaSweepEntry =

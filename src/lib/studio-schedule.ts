@@ -1,5 +1,8 @@
 import { db } from "@/lib/db";
-import type { ScheduledPost } from "@/lib/studio-schedule-types";
+import type {
+  ScheduledPost,
+  ScheduledPostReviewStatus,
+} from "@/lib/studio-schedule-types";
 
 // Server-only (imports db.ts/pg) -- never import this from a "use client"
 // component, same convention as commerce.ts/owner-customers.ts. UI reaches
@@ -17,6 +20,7 @@ type ScheduledPostRow = {
   caption: string | null;
   scheduled_at: string;
   created_at: string;
+  review_status: ScheduledPostReviewStatus;
 };
 
 function mapScheduledPost(row: ScheduledPostRow): ScheduledPost {
@@ -33,6 +37,7 @@ function mapScheduledPost(row: ScheduledPostRow): ScheduledPost {
     caption: row.caption,
     scheduledAt: row.scheduled_at,
     createdAt: row.created_at,
+    reviewStatus: row.review_status,
   };
 }
 
@@ -41,7 +46,7 @@ const SCHEDULED_POST_SELECT = `
     sp.id, sp.tenant_id, sp.social_account_id, sa.page_name,
     sp.studio_asset_id, asset.file_url,
     sp.studio_product_id, sprod.name AS product_name,
-    sp.caption, sp.scheduled_at, sp.created_at
+    sp.caption, sp.scheduled_at, sp.created_at, sp.review_status
   FROM studio_scheduled_posts sp
   JOIN social_accounts sa ON sa.id = sp.social_account_id
   JOIN studio_assets asset ON asset.id = sp.studio_asset_id
@@ -122,6 +127,37 @@ export async function updateScheduledPost(
       RETURNING id;
     `,
     [tenantId, scheduledPostId, input.scheduledAt, input.caption],
+  );
+
+  if (result.rowCount === 0) {
+    return null;
+  }
+
+  const updated = await db.query<ScheduledPostRow>(
+    `${SCHEDULED_POST_SELECT} WHERE sp.id = $1;`,
+    [result.rows[0].id],
+  );
+
+  return mapScheduledPost(updated.rows[0]);
+}
+
+// Agenda CMO's "อนุมัติ" action (รอตรวจ -> อนุมัติแล้ว·ตั้งเวลา tab) -- see
+// 20260817_add_review_status_to_studio_scheduled_posts.sql. Deliberately
+// one-directional here (no "un-approve" endpoint) since nothing in the
+// current UI needs to send an approved post back to pending; add one only
+// if that need shows up for real.
+export async function approveScheduledPost(
+  tenantId: number,
+  scheduledPostId: number,
+): Promise<ScheduledPost | null> {
+  const result = await db.query<{ id: string }>(
+    `
+      UPDATE studio_scheduled_posts
+      SET review_status = 'approved'
+      WHERE tenant_id = $1 AND id = $2
+      RETURNING id;
+    `,
+    [tenantId, scheduledPostId],
   );
 
   if (result.rowCount === 0) {

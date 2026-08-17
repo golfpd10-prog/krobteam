@@ -2,6 +2,8 @@
 // Agenda CMO page that lists what it saved -- same split reasoning as
 // commerce-types.ts/brand-identity-types.ts.
 
+export type ScheduledPostReviewStatus = "pending" | "approved";
+
 export type ScheduledPost = {
   id: number;
   tenantId: number;
@@ -14,4 +16,5 @@ export type ScheduledPost = {
   caption: string | null;
   scheduledAt: string;
   createdAt: string;
+  reviewStatus: ScheduledPostReviewStatus;
 };

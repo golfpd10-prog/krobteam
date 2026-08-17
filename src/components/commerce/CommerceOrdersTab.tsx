@@ -1520,7 +1520,16 @@ export default function CommerceOrdersTab({
             {/* hidden below lg -- see the lg:hidden card list rendered
                 after this block for the tablet/mobile equivalent. */}
             <div className="hidden overflow-x-auto lg:block">
-              <table className="w-full min-w-[920px] border-collapse text-[13px]">
+              {/* Round 9 1024px fix: min-w-[920px] here was the actual
+                  binding constraint at 1024px viewport (measured with
+                  Playwright) -- shrinking individual columns had no
+                  effect on the table's total rendered width since the
+                  browser just redistributed the freed space to
+                  neighboring columns to satisfy this floor. w-full alone
+                  (still fills available container width at 1280/1440)
+                  plus each column's own content/truncation now
+                  determines the minimum, not an artificial floor. */}
+              <table className="w-full min-w-0 border-collapse text-[13px]">
                 <thead>
                   <tr>
                     <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5">
@@ -1612,11 +1621,30 @@ export default function CommerceOrdersTab({
                           </td>
 
                           {visibleColumns.has("customer") && (
-                            <td className="px-2.5 py-3">
-                              <div className="flex items-center gap-1.5 font-semibold text-owner-ink">
-                                {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+                            // Round 9 1024px fix: measured with Playwright
+                            // (real browser, real viewport) that this
+                            // column's actual width driver was the
+                            // platform+order-id sub-line below --
+                            // externalOrderId is a long unbroken digit
+                            // string (e.g. "1113307064007420", ~16
+                            // chars), and with no cap the table's auto
+                            // layout sized the whole column to fit it
+                            // untruncated (measured 233px at 1024px
+                            // viewport, pushing สถานะ and the actions
+                            // column off-screen). max-w-[190px] here
+                            // caps what auto-layout uses as this column's
+                            // preferred width; truncate+title on each
+                            // line below shows "..." instead of
+                            // overflowing, full text still available on
+                            // hover -- no data lost, just not force-
+                            // fit on one line anymore.
+                            <td className="max-w-[150px] px-2 py-3">
+                              <div className="flex items-center gap-1.5 truncate font-semibold text-owner-ink">
+                                <span className="truncate" title={order.customerName ?? undefined}>
+                                  {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+                                </span>
                                 {order.isNewCustomer && (
-                                  <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
+                                  <span className="shrink-0 rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
                                     ใหม่
                                   </span>
                                 )}
@@ -1624,21 +1652,30 @@ export default function CommerceOrdersTab({
                                   <span
                                     title={order.note}
                                     aria-label={`มีหมายเหตุ: ${order.note}`}
-                                    className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
+                                    className="shrink-0 rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
                                   >
                                     📝
                                   </span>
                                 )}
                               </div>
-                              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-owner-muted">
+                              <div
+                                className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-owner-muted"
+                                title={
+                                  order.externalOrderId
+                                    ? `${SHOP_PLATFORM_LABEL[order.shopPlatform]} · #${order.externalOrderId}`
+                                    : SHOP_PLATFORM_LABEL[order.shopPlatform]
+                                }
+                              >
                                 <LogoBadge
                                   abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
                                   bg={PLATFORM_LOGO[order.shopPlatform].bg}
                                   size={16}
                                 />
-                                {SHOP_PLATFORM_LABEL[order.shopPlatform]}
-                                {order.externalOrderId &&
-                                  ` · #${order.externalOrderId}`}
+                                <span className="truncate">
+                                  {SHOP_PLATFORM_LABEL[order.shopPlatform]}
+                                  {order.externalOrderId &&
+                                    ` · #${order.externalOrderId}`}
+                                </span>
                               </div>
                               {/* Round 8 desktop-width fix (Owner's own
                                   DevTools check at 1024/1280px): stacked
@@ -1646,7 +1683,7 @@ export default function CommerceOrdersTab({
                                   column -- frees real column-count width
                                   without dropping the field. */}
                               {visibleColumns.has("customerCode") && (
-                                <div className="mt-0.5 text-[11px] text-owner-ink-2">
+                                <div className="mt-0.5 truncate text-[11px] text-owner-ink-2">
                                   {order.customerCode ?? "—"}
                                 </div>
                               )}
@@ -1654,7 +1691,7 @@ export default function CommerceOrdersTab({
                           )}
 
                           {visibleColumns.has("products") && (
-                          <td className="px-2.5 py-3 text-owner-ink-2">
+                          <td className="max-w-[110px] px-2 py-3 text-owner-ink-2">
                             {order.items.map((item, index) => (
                               <div
                                 key={index}
@@ -1691,8 +1728,10 @@ export default function CommerceOrdersTab({
                                   </div>
                                 )}
 
-                                <div>
-                                  <div>{item.name}</div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate" title={item.name}>
+                                    {item.name}
+                                  </div>
                                   {/* Own line, smaller + muted -- was
                                       "name (variantLabel)" on one line,
                                       which read as one run-on string (2026-08-12
@@ -1700,7 +1739,10 @@ export default function CommerceOrdersTab({
                                       "จำนวน:2 ขวด" blended into the name and
                                       was easy to misread as part of it). */}
                                   {item.variantLabel && (
-                                    <div className="text-[11px] text-owner-muted">
+                                    <div
+                                      className="truncate text-[11px] text-owner-muted"
+                                      title={item.variantLabel}
+                                    >
                                       {item.variantLabel}
                                     </div>
                                   )}
@@ -1727,7 +1769,7 @@ export default function CommerceOrdersTab({
 
                           {visibleColumns.has("amount") && (
                             <td
-                              className="px-2.5 py-3 text-right font-semibold text-owner-ink"
+                              className="px-2 py-3 text-right font-semibold text-owner-ink"
                               style={{ fontFamily: "monospace" }}
                             >
                               {/* netAmount (Lazada's post-voucher paid_price
@@ -1746,7 +1788,7 @@ export default function CommerceOrdersTab({
                           )}
 
                           {visibleColumns.has("courier") && (
-                            <td className="px-2.5 py-3 text-owner-ink-2">
+                            <td className="px-2 py-3 text-owner-ink-2">
                               {order.courier ? (
                                 <div className="flex items-center gap-1.5">
                                   <LogoBadge
@@ -1764,8 +1806,9 @@ export default function CommerceOrdersTab({
 
                           {visibleColumns.has("tracking") && (
                             <td
-                              className="px-2.5 py-3 text-owner-ink-2"
+                              className="max-w-[90px] truncate px-2 py-3 text-owner-ink-2"
                               style={{ fontFamily: "monospace" }}
+                              title={order.trackingNumber ?? undefined}
                             >
                               {order.trackingNumber ?? "—"}
                             </td>
@@ -1784,7 +1827,7 @@ export default function CommerceOrdersTab({
                           )}
 
                           {visibleColumns.has("status") && (
-                          <td className="px-2.5 py-3">
+                          <td className="px-2 py-3">
                             {/* Combines what used to be a separate
                                 read-only badge + plain <select> into one
                                 colored control -- same status info, one
@@ -1799,8 +1842,9 @@ export default function CommerceOrdersTab({
                                   event.target.value as OrderStatus,
                                 )
                               }
+                              title={ORDER_STATUS_LABEL[order.status]}
                               className={[
-                                "rounded-full border-0 px-2.5 py-1 text-[11px] font-bold outline-none disabled:opacity-50",
+                                "max-w-[85px] truncate rounded-full border-0 px-2 py-0.5 text-[10.5px] font-bold outline-none disabled:opacity-50",
                                 style.bg,
                                 style.text,
                               ].join(" ")}

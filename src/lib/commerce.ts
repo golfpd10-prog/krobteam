@@ -27,10 +27,14 @@ type ConnectedShopRow = {
   credentials_ciphertext: string | null;
   connected_at: string;
   updated_at: string;
+  external_account_id: string | null;
+  last_synced_at: string | null;
+  last_sync_status: "ok" | "error" | null;
+  last_sync_error: string | null;
 };
 
 const CONNECTED_SHOP_COLUMNS =
-  "id, tenant_id, platform, shop_name, display_name, credentials_ciphertext, connected_at, updated_at";
+  "id, tenant_id, platform, shop_name, display_name, credentials_ciphertext, connected_at, updated_at, external_account_id, last_synced_at, last_sync_status, last_sync_error";
 
 function mapConnectedShop(row: ConnectedShopRow): ConnectedShop {
   return {
@@ -43,6 +47,10 @@ function mapConnectedShop(row: ConnectedShopRow): ConnectedShop {
     hasCredentials: row.credentials_ciphertext !== null,
     connectedAt: row.connected_at,
     updatedAt: row.updated_at,
+    externalAccountId: row.external_account_id,
+    lastSyncedAt: row.last_synced_at,
+    lastSyncStatus: row.last_sync_status,
+    lastSyncError: row.last_sync_error,
   };
 }
 
@@ -316,6 +324,21 @@ export async function updateShopLastSyncedAt(
   await db.query(
     `UPDATE connected_shops SET last_synced_at = $1 WHERE id = $2;`,
     [lastSyncedAt.toISOString(), shopId],
+  );
+}
+
+// Called from commerce-sync.ts on every real (non-test-mode) sync attempt,
+// success or failure -- see 20260817_add_sync_status_to_connected_shops.sql.
+// error is required alongside "error" and forbidden alongside "ok" by the
+// caller's own logic, not enforced here (this is a plain setter).
+export async function updateShopSyncStatus(
+  shopId: number,
+  status: "ok" | "error",
+  error: string | null,
+): Promise<void> {
+  await db.query(
+    `UPDATE connected_shops SET last_sync_status = $1, last_sync_error = $2 WHERE id = $3;`,
+    [status, error, shopId],
   );
 }
 

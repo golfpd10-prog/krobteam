@@ -26,6 +26,18 @@ export type ConnectedShop = {
   hasCredentials: boolean;
   connectedAt: string;
   updatedAt: string;
+  // Platform-side seller/account id (Lazada's account_id) -- shown to the
+  // Owner as a "store code" on the การเชื่อมต่อ tab. Null for manual shops
+  // and any shop connected before 20260811_add_external_account_id_to_
+  // connected_shops.sql existed.
+  externalAccountId: string | null;
+  // syncLazadaOrders()'s watermark and its outcome -- see
+  // 20260817_add_sync_status_to_connected_shops.sql. All three null =
+  // never synced (e.g. a shopee/manual row, or a lazada shop not yet hit
+  // by the cron).
+  lastSyncedAt: string | null;
+  lastSyncStatus: "ok" | "error" | null;
+  lastSyncError: string | null;
 };
 
 // Per Owner's agreed 10-value enum (2026-08-04). Covers both fulfillment

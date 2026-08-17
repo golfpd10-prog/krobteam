@@ -11,6 +11,7 @@ import {
   ORDER_STATUS_VALUES,
   SHOP_PLATFORM_LABEL,
   type ConnectedShop,
+  type DocType,
   type Order,
   type OrderSlaSummary,
   type OrderStatus,
@@ -198,6 +199,42 @@ function DocumentButtons({ order }: { order: Order }) {
         );
       })}
     </div>
+  );
+}
+
+// Round 8 density fix -- mobile/tablet OrderCard's documents section (the
+// desktop table's DocumentButtons above is untouched; this audit only
+// flagged the card layout). No usage data exists to base a "most common"
+// split on (docsIssued is confirmed always [] in production today, see
+// DocumentButtons' own header comment) -- Owner-confirmed choice
+// (2026-08-17): label + picking stay as compact inline icons, delivery +
+// receipt move into the shared ⋯ overflow menu. All 4 stay reachable,
+// nothing lost -- just placement.
+const PRIMARY_CARD_DOC_TYPES: DocType[] = ["label", "picking"];
+const SECONDARY_CARD_DOC_TYPES: DocType[] = DOC_TYPE_VALUES.filter(
+  (docType) => !PRIMARY_CARD_DOC_TYPES.includes(docType),
+);
+
+function CompactDocumentIcon({ docType, order }: { docType: DocType; order: Order }) {
+  const issued = order.docsIssued.includes(docType);
+  const color = issued ? "#0CA30C" : "#687292";
+
+  return (
+    <button
+      type="button"
+      disabled
+      title={`${DOC_TYPE_LABEL[docType]} (ฟีเจอร์นี้ยังไม่เปิดใช้งาน)`}
+      aria-label={DOC_TYPE_LABEL[docType]}
+      className={[
+        "flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-full border",
+        issued
+          ? "border-[#0CA30C]/30 bg-[#E7F7E6]"
+          : "border-owner-border bg-owner-plane",
+      ].join(" ")}
+      style={{ color }}
+    >
+      <PrinterGlyph size={13} />
+    </button>
   );
 }
 
@@ -589,19 +626,24 @@ function OrderCard({
       </div>
 
       {/* 4. status + shipping -- one control, one field (order.status),
-          not two -- see this component's own header comment. */}
-      <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-          สถานะ
-        </span>
+          not two -- see this component's own header comment. Round 8
+          density fix: dropped the separate "สถานะ" field-name label
+          (kept as aria-label instead -- the colored pill is
+          self-descriptive by position/color, same as every other
+          section here reads without needing the label repeated) and
+          capped the select's width/padding/font so a long status label
+          can no longer stretch the whole row -- was rendering as a
+          full-width control eating disproportionate card height. */}
+      <div className="mt-3 flex items-center border-t border-owner-grid pt-3">
         <select
           value={order.status}
           disabled={isUpdatingStatus}
           onChange={(event) =>
             onStatusChange(event.target.value as OrderStatus)
           }
+          aria-label="สถานะคำสั่งซื้อ"
           className={[
-            "rounded-full border-0 px-2.5 py-1 text-[11px] font-bold outline-none disabled:opacity-50",
+            "max-w-[150px] truncate rounded-full border-0 px-2 py-0.5 text-[10.5px] font-bold outline-none disabled:opacity-50",
             style.bg,
             style.text,
           ].join(" ")}
@@ -639,15 +681,18 @@ function OrderCard({
       </div>
 
       {/* 6. documents + overflow menu -- grouped in one row per the
-          locked spec, ⋯ anchored here rather than up in the header so it
-          visually pairs with the same section the spec named it
-          alongside. */}
-      <div className="mt-3 flex items-start justify-between gap-3 border-t border-owner-grid pt-3">
-        <div className="min-w-0 flex-1">
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-            เอกสาร
-          </div>
-          <DocumentButtons order={order} />
+          locked spec. Round 8 density fix: DocumentButtons' 4-button 2x2
+          grid (fine on the desktop table, which this audit didn't flag)
+          was the single bulkiest element in the card -- replaced here
+          with 2 compact icon buttons (the Owner-confirmed primary pair)
+          plus the other 2 folded into the same ⋯ menu as
+          หมายเหตุ/ยกเลิก. Nothing lost: all 4 document actions are still
+          reachable, just not all inline. */}
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
+        <div className="flex items-center gap-1.5">
+          {PRIMARY_CARD_DOC_TYPES.map((docType) => (
+            <CompactDocumentIcon key={docType} docType={docType} order={order} />
+          ))}
         </div>
 
         <div className="relative shrink-0">
@@ -662,7 +707,29 @@ function OrderCard({
           </button>
 
           {isActionsMenuOpen && (
-            <div className="absolute right-0 top-8 z-10 min-w-[160px] rounded-xl border border-owner-border bg-white p-1 shadow-lg">
+            <div className="absolute right-0 top-8 z-10 min-w-[180px] rounded-xl border border-owner-border bg-white p-1 shadow-lg">
+              {SECONDARY_CARD_DOC_TYPES.map((docType) => {
+                const issued = order.docsIssued.includes(docType);
+
+                return (
+                  <button
+                    key={docType}
+                    type="button"
+                    disabled
+                    title="ฟีเจอร์นี้ยังไม่เปิดใช้งาน"
+                    className={[
+                      "flex w-full cursor-not-allowed items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium disabled:opacity-50",
+                      issued ? "text-[#0CA30C]" : "text-owner-ink-2",
+                    ].join(" ")}
+                  >
+                    <PrinterGlyph size={12} />
+                    {DOC_TYPE_LABEL[docType]}
+                  </button>
+                );
+              })}
+
+              <div className="my-1 border-t border-owner-grid" />
+
               <button
                 type="button"
                 onClick={onOpenNotePanel}

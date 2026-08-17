@@ -124,26 +124,137 @@ const LOGGED_STATUS_CLASS: Record<string, string> = {
   failed: "bg-owner-critical-bg text-owner-critical",
 };
 
+// UX audit Phase 1C (2026-08-17) -- List view's review-workflow tabs.
+// "อนุมัติแล้ว" and "ตั้งเวลา" (the Owner's original 5-state ask) are
+// merged into one tab here, per Owner decision: every studio_scheduled_
+// posts row already gets a scheduled_at at creation time, so nothing in
+// the current data model distinguishes "approved" from "scheduled" --
+// splitting them would mean inventing a distinction that isn't real data.
+type WorkflowTab = "pending" | "approved" | "published" | "issues";
+
+const WORKFLOW_TAB_LABEL: Record<WorkflowTab, string> = {
+  pending: "รอตรวจ",
+  approved: "อนุมัติแล้ว · ตั้งเวลา",
+  published: "เผยแพร่แล้ว",
+  issues: "มีปัญหา",
+};
+
+// No FK exists between studio_scheduled_posts and publishing_jobs (same
+// gap the 2026-08-10 calendar merge hit -- see this file's bottom
+// comment), so "was this scheduled post actually published?" can only be
+// guessed at: same social account, same caption (trimmed, exact), logged
+// within MATCH_WINDOW_MS of the intended scheduled_at. A false match is
+// possible (e.g. two identical captions to the same Page close together)
+// but rare; a MISSED match just leaves a post in "อนุมัติแล้ว · ตั้งเวลา"
+// longer than it should -- the safe failure direction, so this errs
+// toward under- rather than over-matching.
+const MATCH_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+
+function findMatchingLoggedPost(
+  post: ScheduledPost,
+  loggedPosts: LoggedPost[],
+): LoggedPost | null {
+  const scheduledTime = new Date(post.scheduledAt).getTime();
+  const normalizedCaption = (post.caption ?? "").trim();
+
+  const candidates = loggedPosts.filter((logged) => {
+    if (logged.socialAccountId !== post.socialAccountId) {
+      return false;
+    }
+
+    if ((logged.caption ?? "").trim() !== normalizedCaption) {
+      return false;
+    }
+
+    const loggedTime = new Date(logged.dateForCalendar).getTime();
+    return Math.abs(loggedTime - scheduledTime) <= MATCH_WINDOW_MS;
+  });
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  return candidates.reduce((closest, candidate) =>
+    Math.abs(new Date(candidate.dateForCalendar).getTime() - scheduledTime) <
+    Math.abs(new Date(closest.dateForCalendar).getTime() - scheduledTime)
+      ? candidate
+      : closest,
+  );
+}
+
+function getWorkflowTab(
+  post: ScheduledPost,
+  loggedPosts: LoggedPost[],
+): WorkflowTab {
+  if (post.reviewStatus === "pending") {
+    return "pending";
+  }
+
+  const matched = findMatchingLoggedPost(post, loggedPosts);
+
+  if (matched?.status === "posted") {
+    return "published";
+  }
+
+  if (matched?.status === "failed") {
+    return "issues";
+  }
+
+  return "approved";
+}
+
+const WORKFLOW_BADGE_CLASS: Record<"published" | "issues", string> = {
+  published: "bg-owner-good-bg text-owner-good",
+  issues: "bg-owner-critical-bg text-owner-critical",
+};
+
 function PostCard({
   post,
   isOverdue,
   isDeleting,
+  isImageBroken,
+  workflowTab,
+  isApproving,
   onEdit,
   onDelete,
+  onImageError,
+  onApprove,
 }: {
   post: ScheduledPost;
   isOverdue: boolean;
   isDeleting: boolean;
+  isImageBroken: boolean;
+  workflowTab: WorkflowTab;
+  isApproving: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onImageError: () => void;
+  onApprove: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-owner-border bg-owner-surface p-3.5 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
-      <img
-        src={post.assetFileUrl}
-        alt=""
-        className="h-14 w-14 shrink-0 rounded-[10px] object-cover"
-      />
+      {isImageBroken ? (
+        // studio_assets.file_url is never NULL at the DB level, but it
+        // points at a file on local disk (media-storage.ts) with no
+        // guarantee it still exists there by the time a scheduled post
+        // renders -- a redeploy, MEDIA_STORAGE_DIR change, or manual
+        // cleanup can silently break it. Same "onError -> tracked-broken-
+        // id -> placeholder" pattern as ProductListView.tsx's thumbnail,
+        // just with no category/emoji to fall back to here.
+        <span
+          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] bg-owner-plane text-[22px]"
+          aria-hidden
+        >
+          🖼️
+        </span>
+      ) : (
+        <img
+          src={post.assetFileUrl}
+          alt=""
+          onError={onImageError}
+          className="h-14 w-14 shrink-0 rounded-[10px] object-cover"
+        />
+      )}
 
       <div className="min-w-[180px] flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -159,6 +270,13 @@ function PostCard({
               กำลังจะถึง
             </span>
           )}
+          {(workflowTab === "published" || workflowTab === "issues") && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${WORKFLOW_BADGE_CLASS[workflowTab]}`}
+            >
+              {WORKFLOW_TAB_LABEL[workflowTab]}
+            </span>
+          )}
         </div>
         <div className="text-[11.5px] text-owner-ink-2">
           {post.pageName}
@@ -172,6 +290,17 @@ function PostCard({
       </div>
 
       <div className="flex shrink-0 gap-2">
+        {workflowTab === "pending" && (
+          <button
+            type="button"
+            onClick={onApprove}
+            disabled={isApproving}
+            style={{ color: "#FFFFFF" }}
+            className="rounded-full bg-owner-brand px-3.5 py-1.5 text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isApproving ? "กำลังอนุมัติ..." : "อนุมัติ"}
+          </button>
+        )}
         <button
           type="button"
           onClick={onEdit}
@@ -291,6 +420,20 @@ export default function AgendaCmoView({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now] = useState(() => new Date());
+  // List view's review-workflow tabs (see WorkflowTab's own comment).
+  // Defaults to "approved" (อนุมัติแล้ว · ตั้งเวลา), the bucket every
+  // existing row starts in -- "pending" would open on an empty tab for
+  // every tenant today, since nothing yet creates a post with
+  // review_status = 'pending'.
+  const [workflowTab, setWorkflowTab] = useState<WorkflowTab>("approved");
+  const [approvingId, setApprovingId] = useState<number | null>(null);
+  // Same "track which thumbnails 404'd" convention as ProductListView.tsx
+  // -- avoids re-attempting a known-broken file's fetch on every re-render
+  // and lets both PostCard render sites (list view + calendar day panel)
+  // share one set instead of each guessing independently.
+  const [brokenImageIds, setBrokenImageIds] = useState<Set<number>>(
+    new Set(),
+  );
 
   useEffect(() => {
     if (!hasGrowthAccess) {
@@ -442,6 +585,44 @@ export default function AgendaCmoView({
     return { upcoming, overdue };
   }, [posts, pageFilter, now]);
 
+  // Same scoping as listStatusSummary (respects pageFilter, independent of
+  // the other list-only filters) so the tab counts don't collapse to 0
+  // just because a different tab is currently active.
+  const workflowCounts = useMemo(() => {
+    const counts: Record<WorkflowTab, number> = {
+      pending: 0,
+      approved: 0,
+      published: 0,
+      issues: 0,
+    };
+
+    for (const post of posts) {
+      if (
+        pageFilter !== "all" &&
+        String(post.socialAccountId) !== pageFilter
+      ) {
+        continue;
+      }
+
+      counts[getWorkflowTab(post, loggedPosts)] += 1;
+    }
+
+    return counts;
+  }, [posts, loggedPosts, pageFilter]);
+
+  // Built from filteredPosts (list view's own page/product/search/status
+  // filters), NOT used by the calendar view -- the review-workflow tabs
+  // are scoped to the list page only, per the original ask. Calendar's
+  // postsByDay (below) still derives from filteredPosts directly, so it
+  // keeps showing every scheduled post regardless of workflowTab.
+  const workflowFilteredPosts = useMemo(
+    () =>
+      filteredPosts.filter(
+        (post) => getWorkflowTab(post, loggedPosts) === workflowTab,
+      ),
+    [filteredPosts, loggedPosts, workflowTab],
+  );
+
   const filteredLoggedPosts = useMemo(() => {
     return loggedPosts.filter(
       (post) =>
@@ -509,6 +690,41 @@ export default function AgendaCmoView({
       current.map((p) => (p.id === updated.id ? updated : p)),
     );
     setEditingPost(null);
+  }
+
+  async function handleApprove(post: ScheduledPost) {
+    setApprovingId(post.id);
+    setError(null);
+
+    try {
+      const response = await fetch(
+        `/api/app/studio/scheduled-posts/${post.id}/review-status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tenantId, reviewStatus: "approved" }),
+        },
+      );
+
+      const body = (await response.json()) as {
+        post?: ScheduledPost;
+        error?: string;
+      };
+
+      if (!response.ok || !body.post) {
+        throw new Error(body.error || "อนุมัติไม่สำเร็จ");
+      }
+
+      handleSaved(body.post);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "เกิดข้อผิดพลาดระหว่างอนุมัติ",
+      );
+    } finally {
+      setApprovingId(null);
+    }
   }
 
   const grid = buildMonthGrid(cursor.year, cursor.month);
@@ -617,6 +833,25 @@ export default function AgendaCmoView({
       {view === "calendar" && !hasGrowthAccess && <GrowthUpsellNote />}
 
       {view === "list" && posts.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {(Object.keys(WORKFLOW_TAB_LABEL) as WorkflowTab[]).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setWorkflowTab(tab)}
+              className="rounded-full px-3 py-1.5 text-[12px] font-semibold"
+              style={{
+                background: workflowTab === tab ? "#101936" : "#F3F6FF",
+                color: workflowTab === tab ? "#FFFFFF" : "#4C5771",
+              }}
+            >
+              {WORKFLOW_TAB_LABEL[tab]} {workflowCounts[tab]}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === "list" && posts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-owner-plane px-2.5 py-1 text-[12px] font-semibold text-owner-ink-2">
             กำลังจะถึง {listStatusSummary.upcoming}
@@ -633,20 +868,27 @@ export default function AgendaCmoView({
             ยังไม่มีโพสต์ที่ตั้งเวลาไว้ — ไปที่ Studio &gt; โพสต์ แล้วกด
             &quot;ตั้งเวลา&quot; เพื่อเพิ่มรายการที่นี่
           </div>
-        ) : filteredPosts.length === 0 ? (
+        ) : workflowFilteredPosts.length === 0 ? (
           <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane px-5 py-10 text-center text-[13px] text-owner-muted">
             ไม่มีรายการที่ตรงกับตัวกรองที่เลือก
           </div>
         ) : (
           <div className="space-y-2.5">
-            {filteredPosts.map((post) => (
+            {workflowFilteredPosts.map((post) => (
               <PostCard
                 key={post.id}
                 post={post}
                 isOverdue={new Date(post.scheduledAt).getTime() < now.getTime()}
                 isDeleting={deletingId === post.id}
+                isImageBroken={brokenImageIds.has(post.id)}
+                workflowTab={getWorkflowTab(post, loggedPosts)}
+                isApproving={approvingId === post.id}
                 onEdit={() => setEditingPost(post)}
                 onDelete={() => setDeletingPost(post)}
+                onImageError={() =>
+                  setBrokenImageIds((current) => new Set(current).add(post.id))
+                }
+                onApprove={() => void handleApprove(post)}
               />
             ))}
           </div>
@@ -843,8 +1085,17 @@ export default function AgendaCmoView({
                         new Date(post.scheduledAt).getTime() < now.getTime()
                       }
                       isDeleting={deletingId === post.id}
+                      isImageBroken={brokenImageIds.has(post.id)}
+                      workflowTab={getWorkflowTab(post, loggedPosts)}
+                      isApproving={approvingId === post.id}
                       onEdit={() => setEditingPost(post)}
                       onDelete={() => setDeletingPost(post)}
+                      onImageError={() =>
+                        setBrokenImageIds((current) =>
+                          new Set(current).add(post.id),
+                        )
+                      }
+                      onApprove={() => void handleApprove(post)}
                     />
                   ))}
                 </div>

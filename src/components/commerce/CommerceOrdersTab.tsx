@@ -215,6 +215,20 @@ const SECONDARY_CARD_DOC_TYPES: DocType[] = DOC_TYPE_VALUES.filter(
   (docType) => !PRIMARY_CARD_DOC_TYPES.includes(docType),
 );
 
+// Round 9 refinement: the Owner's own screenshot showed these as bare
+// icons with no visible text -- aria-label alone isn't visible on a
+// touchscreen (no hover state to reveal title either), so it wasn't
+// clear what each one does at a glance. Short forms, not the full
+// DOC_TYPE_LABEL text (ฉลากจัดส่ง/ใบจัดเตรียมสินค้า are too long to sit
+// next to a small icon without re-bloating the row this was built to
+// shrink) -- only defined for the 2 primary card doc types, the other 2
+// keep their full DOC_TYPE_LABEL text in the ⋯ menu where space isn't as
+// tight.
+const SHORT_DOC_TYPE_LABEL: Partial<Record<DocType, string>> = {
+  label: "ฉลาก",
+  picking: "เตรียมของ",
+};
+
 function CompactDocumentIcon({ docType, order }: { docType: DocType; order: Order }) {
   const issued = order.docsIssued.includes(docType);
   const color = issued ? "#0CA30C" : "#687292";
@@ -224,16 +238,16 @@ function CompactDocumentIcon({ docType, order }: { docType: DocType; order: Orde
       type="button"
       disabled
       title={`${DOC_TYPE_LABEL[docType]} (ฟีเจอร์นี้ยังไม่เปิดใช้งาน)`}
-      aria-label={DOC_TYPE_LABEL[docType]}
       className={[
-        "flex h-7 w-7 shrink-0 cursor-not-allowed items-center justify-center rounded-full border",
+        "flex shrink-0 cursor-not-allowed items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-medium",
         issued
           ? "border-[#0CA30C]/30 bg-[#E7F7E6]"
           : "border-owner-border bg-owner-plane",
       ].join(" ")}
       style={{ color }}
     >
-      <PrinterGlyph size={13} />
+      <PrinterGlyph size={11} />
+      {SHORT_DOC_TYPE_LABEL[docType] ?? DOC_TYPE_LABEL[docType]}
     </button>
   );
 }
@@ -630,38 +644,7 @@ function OrderCard({
         </div>
       </div>
 
-      {/* 4. status + shipping -- one control, one field (order.status),
-          not two -- see this component's own header comment. Round 8
-          density fix: dropped the separate "สถานะ" field-name label
-          (kept as aria-label instead -- the colored pill is
-          self-descriptive by position/color, same as every other
-          section here reads without needing the label repeated) and
-          capped the select's width/padding/font so a long status label
-          can no longer stretch the whole row -- was rendering as a
-          full-width control eating disproportionate card height. */}
-      <div className="mt-3 flex items-center border-t border-owner-grid pt-3">
-        <select
-          value={order.status}
-          disabled={isUpdatingStatus}
-          onChange={(event) =>
-            onStatusChange(event.target.value as OrderStatus)
-          }
-          aria-label="สถานะคำสั่งซื้อ"
-          className={[
-            "max-w-[150px] truncate rounded-full border-0 px-2 py-0.5 text-[10.5px] font-bold outline-none disabled:opacity-50",
-            style.bg,
-            style.text,
-          ].join(" ")}
-        >
-          {ORDER_STATUS_VALUES.map((status) => (
-            <option key={status} value={status}>
-              {ORDER_STATUS_LABEL[status]}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* 5. tracking number (courier badge alongside it -- shipping
+      {/* 4. tracking number (courier badge alongside it -- shipping
           carrier and tracking number are the same "how is this getting
           there" concern). */}
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
@@ -685,14 +668,16 @@ function OrderCard({
         </div>
       </div>
 
-      {/* 6. documents + overflow menu -- grouped in one row per the
+      {/* 5. documents + overflow menu -- grouped in one row per the
           locked spec. Round 8 density fix: DocumentButtons' 4-button 2x2
           grid (fine on the desktop table, which this audit didn't flag)
           was the single bulkiest element in the card -- replaced here
-          with 2 compact icon buttons (the Owner-confirmed primary pair)
-          plus the other 2 folded into the same ⋯ menu as
-          หมายเหตุ/ยกเลิก. Nothing lost: all 4 document actions are still
-          reachable, just not all inline. */}
+          with 2 compact icon buttons (the Owner-confirmed primary pair,
+          now with visible short-text labels too, not icon-only -- Round
+          9: aria-label alone isn't visible on a touchscreen) plus the
+          other 2 folded into the same ⋯ menu as หมายเหตุ/ยกเลิก. Nothing
+          lost: all 4 document actions are still reachable, just not all
+          inline. */}
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
         <div className="flex items-center gap-1.5">
           {PRIMARY_CARD_DOC_TYPES.map((docType) => (
@@ -753,6 +738,35 @@ function OrderCard({
             </div>
           )}
         </div>
+      </div>
+
+      {/* 6. status -- moved here, last, per Round 9 (Owner feedback:
+          status should be the "last word" on the order, once you've seen
+          everything else about it, not sitting in the middle right after
+          amount). Same control, same field (order.status), only the
+          position changed -- see this component's own header comment for
+          why this is one control covering both "status" and "shipping"
+          from the locked spec, not two. */}
+      <div className="mt-3 flex items-center border-t border-owner-grid pt-3">
+        <select
+          value={order.status}
+          disabled={isUpdatingStatus}
+          onChange={(event) =>
+            onStatusChange(event.target.value as OrderStatus)
+          }
+          aria-label="สถานะคำสั่งซื้อ"
+          className={[
+            "max-w-[150px] truncate rounded-full border-0 px-2 py-0.5 text-[10.5px] font-bold outline-none disabled:opacity-50",
+            style.bg,
+            style.text,
+          ].join(" ")}
+        >
+          {ORDER_STATUS_VALUES.map((status) => (
+            <option key={status} value={status}>
+              {ORDER_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </select>
       </div>
 
       {isNotePanelOpen && (

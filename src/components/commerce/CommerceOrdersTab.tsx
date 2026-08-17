@@ -391,6 +391,11 @@ type ColumnKey =
 
 const COLUMN_LABEL: Record<ColumnKey, string> = {
   customer: "ชื่อลูกค้า",
+  // Round 8 desktop-width fix (Owner's own DevTools check at
+  // 1024/1280px, 2026-08-17): still a real toggle in the picker, but no
+  // longer renders its own <th>/<td> -- stacked as a second line inside
+  // the customer cell instead (see that <td>'s own comment), freeing a
+  // whole column's worth of width without dropping the field.
   customerCode: "รหัสลูกค้า",
   products: "สินค้าที่สั่งซื้อ",
   quantity: "จำนวน",
@@ -1513,14 +1518,16 @@ export default function CommerceOrdersTab({
                         className="h-4 w-4 cursor-pointer accent-owner-brand"
                       />
                     </th>
+                    {/* Round 8 desktop-width fix: customerCode no longer
+                        gets its own <th>/<td> -- folded into this cell as
+                        a stacked second line (see the <td> below) so the
+                        column set doesn't need its own dedicated width
+                        budget. The customerCode toggle in the picker
+                        still exists and still controls whether it shows,
+                        just not as a separate column anymore. */}
                     {visibleColumns.has("customer") && (
                       <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
                         ชื่อลูกค้า
-                      </th>
-                    )}
-                    {visibleColumns.has("customerCode") && (
-                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                        รหัสลูกค้า
                       </th>
                     )}
                     {visibleColumns.has("products") && (
@@ -1619,12 +1626,16 @@ export default function CommerceOrdersTab({
                                 {order.externalOrderId &&
                                   ` · #${order.externalOrderId}`}
                               </div>
-                            </td>
-                          )}
-
-                          {visibleColumns.has("customerCode") && (
-                            <td className="px-2.5 py-3 text-owner-ink-2">
-                              {order.customerCode ?? "—"}
+                              {/* Round 8 desktop-width fix (Owner's own
+                                  DevTools check at 1024/1280px): stacked
+                                  as a 3rd line here instead of its own
+                                  column -- frees real column-count width
+                                  without dropping the field. */}
+                              {visibleColumns.has("customerCode") && (
+                                <div className="mt-0.5 text-[11px] text-owner-ink-2">
+                                  {order.customerCode ?? "—"}
+                                </div>
+                              )}
                             </td>
                           )}
 
@@ -1838,7 +1849,18 @@ export default function CommerceOrdersTab({
                         {notePanelForOrderId === order.id && (
                           <tr className="border-b border-owner-grid last:border-b-0">
                             <td
-                              colSpan={2 + visibleColumns.size}
+                              colSpan={
+                                2 +
+                                // customerCode no longer renders its own
+                                // <td> (folded into the customer cell,
+                                // see that cell's own comment) -- must not
+                                // count toward the colSpan or the note
+                                // panel row would overshoot the real
+                                // number of <td>s in the row above it.
+                                Array.from(visibleColumns).filter(
+                                  (column) => column !== "customerCode",
+                                ).length
+                              }
                               className="bg-owner-plane px-4 py-3"
                             >
                               <div className="mb-2 text-xs font-medium text-owner-muted">

@@ -24,6 +24,12 @@ export type CommerceShopSummary = {
   displayName: string | null;
   connectedAt: string;
   orderCount: number;
+  // "Store code" shown to the Owner -- Lazada's own seller/account id.
+  // Null for shops connected before this was tracked.
+  externalAccountId: string | null;
+  lastSyncedAt: string | null;
+  lastSyncStatus: "ok" | "error" | null;
+  lastSyncError: string | null;
 };
 
 function formatDate(value: string): string {
@@ -68,6 +74,22 @@ function StatusBadge({
     return (
       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
         Expiring soon
+      </span>
+    );
+  }
+
+  return null;
+}
+
+function LazadaSyncBadge({
+  status,
+}: {
+  status: CommerceShopSummary["lastSyncStatus"];
+}) {
+  if (status === "error") {
+    return (
+      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+        Sync error
       </span>
     );
   }
@@ -241,14 +263,18 @@ function LazadaCard({
   shops,
   deletingShopId,
   renamingShopId,
+  syncingShopId,
   onDisconnect,
   onRename,
+  onSyncNow,
 }: {
   shops: CommerceShopSummary[];
   deletingShopId: number | null;
   renamingShopId: number | null;
+  syncingShopId: number | null;
   onDisconnect: (shop: CommerceShopSummary) => void;
   onRename: (shop: CommerceShopSummary, displayName: string) => void;
+  onSyncNow: (shop: CommerceShopSummary) => void;
 }) {
   // Which row's name is being edited, purely local UI state -- the
   // network call itself (renamingShopId/onRename) is owned by the parent,
@@ -319,6 +345,7 @@ function LazadaCard({
                     <span className="text-[13.5px] font-semibold text-owner-ink">
                       {shop.shopName}
                     </span>
+                    <LazadaSyncBadge status={shop.lastSyncStatus} />
                     <button
                       type="button"
                       onClick={() => startEditing(shop)}
@@ -331,7 +358,19 @@ function LazadaCard({
                 <div className="text-[12px] text-owner-ink-2">
                   Connected on {formatDate(shop.connectedAt)} ·{" "}
                   {formatOrderCount(shop.orderCount)}
+                  {shop.externalAccountId ? (
+                    <> · Store code: {shop.externalAccountId}</>
+                  ) : null}
+                  {" · "}
+                  {shop.lastSyncedAt
+                    ? `Last synced ${formatDate(shop.lastSyncedAt)}`
+                    : "Not yet synced"}
                 </div>
+                {shop.lastSyncStatus === "error" && shop.lastSyncError ? (
+                  <div className="mt-1 text-[11.5px] text-red-700">
+                    {shop.lastSyncError}
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex shrink-0 gap-2">
@@ -356,16 +395,47 @@ function LazadaCard({
                     </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => onDisconnect(shop)}
-                    disabled={deletingShopId === shop.id}
-                    className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                  >
-                    {deletingShopId === shop.id
-                      ? "Disconnecting..."
-                      : "Disconnect"}
-                  </button>
+                  <>
+                    {shop.lastSyncStatus === "error" && shop.externalAccountId ? (
+                      // Only safe to offer as a distinct "fix this specific
+                      // shop" action when externalAccountId is set --
+                      // re-authorizing upserts by (tenant, platform,
+                      // external_account_id) (see upsertConnectedShopCredentials,
+                      // commerce.ts), so this genuinely refreshes THIS row
+                      // rather than risking a duplicate. Without it, this
+                      // link would be indistinguishable from "Connect
+                      // another shop" and could create a second row instead
+                      // of fixing this one -- fall back to that generic
+                      // link (already at the top of the card) instead of
+                      // making a promise this can't keep.
+                      <a
+                        href="/api/app/commerce/lazada/connect"
+                        className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
+                      >
+                        Reconnect
+                      </a>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() => onSyncNow(shop)}
+                      disabled={syncingShopId === shop.id}
+                      className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane disabled:opacity-50"
+                    >
+                      {syncingShopId === shop.id ? "Syncing..." : "Sync now"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onDisconnect(shop)}
+                      disabled={deletingShopId === shop.id}
+                      className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      {deletingShopId === shop.id
+                        ? "Disconnecting..."
+                        : "Disconnect"}
+                    </button>
+                  </>
                 )}
               </div>
             </li>
@@ -398,6 +468,7 @@ export default function ConnectionsManager({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deletingShopId, setDeletingShopId] = useState<number | null>(null);
   const [renamingShopId, setRenamingShopId] = useState<number | null>(null);
+  const [syncingShopId, setSyncingShopId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleDisconnect(account: SocialAccountSummary) {
@@ -518,6 +589,44 @@ export default function ConnectionsManager({
     }
   }
 
+  // On-demand counterpart to the every-15-min cron sweep -- calls the same
+  // syncLazadaOrders() the cron uses (see
+  // /api/app/commerce/shops/[id]/sync/route.ts), so a 409 here just means
+  // the cron happened to be mid-run for this shop right now, not a real
+  // failure. router.refresh() picks up last_sync_status/last_synced_at
+  // either way, since syncLazadaOrders persists those before this request
+  // even resolves.
+  async function handleSyncNow(shop: CommerceShopSummary) {
+    setError(null);
+    setSyncingShopId(shop.id);
+
+    try {
+      const response = await fetch(
+        `/api/app/commerce/shops/${shop.id}/sync`,
+        { method: "POST" },
+      );
+
+      const body = (await response.json()) as {
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok && response.status !== 409) {
+        throw new Error(body.error || body.message || "Failed to sync");
+      }
+
+      router.refresh();
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "An error occurred while syncing",
+      );
+    } finally {
+      setSyncingShopId(null);
+    }
+  }
+
   return (
     <div className="space-y-8">
       {error ? (
@@ -558,10 +667,12 @@ export default function ConnectionsManager({
                 shops={initialLazadaShops}
                 deletingShopId={deletingShopId}
                 renamingShopId={renamingShopId}
+                syncingShopId={syncingShopId}
                 onDisconnect={(shop) => void handleDisconnectShop(shop)}
                 onRename={(shop, displayName) =>
                   void handleRenameShop(shop, displayName)
                 }
+                onSyncNow={(shop) => void handleSyncNow(shop)}
               />
 
               <ComingSoonCard meta={SHOPEE_META} />

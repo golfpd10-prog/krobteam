@@ -112,6 +112,10 @@ export default async function OwnerCompanyPage({
       displayName: shop.displayName,
       connectedAt: shop.connectedAt,
       orderCount: await getOrderCountForShop(shop.id),
+      externalAccountId: shop.externalAccountId,
+      lastSyncedAt: shop.lastSyncedAt,
+      lastSyncStatus: shop.lastSyncStatus,
+      lastSyncError: shop.lastSyncError,
     })),
   );
 

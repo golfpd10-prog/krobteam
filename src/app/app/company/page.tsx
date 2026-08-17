@@ -31,6 +31,10 @@ type SocialAccountRow = {
   status: "active" | "expiring_soon" | "inactive";
 };
 
+type InstagramAccountRow = SocialAccountRow & {
+  last_validated_at: string | null;
+};
+
 export default async function OwnerCompanyPage({
   searchParams,
 }: {
@@ -94,6 +98,31 @@ export default async function OwnerCompanyPage({
       };
     }),
   );
+
+  // Self-use Instagram connection (2026-08-17) -- see
+  // InstagramAccountSummary's own comment (ConnectionsManager.tsx) for
+  // why there's no connect/callback flow to reuse here, unlike Facebook.
+  // At most one row per tenant today, but queried the same shape as
+  // Facebook's list in case that changes.
+  const instagramAccountsResult = await db.query<InstagramAccountRow>(
+    `
+      SELECT id, page_id, page_name, connected_at, expires_at, status, last_validated_at
+      FROM social_accounts
+      WHERE tenant_id = $1 AND platform = 'instagram'
+      ORDER BY connected_at DESC;
+    `,
+    [user.tenantId],
+  );
+
+  const instagramAccounts = instagramAccountsResult.rows.map((row) => ({
+    id: Number(row.id),
+    pageId: row.page_id,
+    pageName: row.page_name,
+    connectedAt: row.connected_at,
+    expiresAt: row.expires_at,
+    lastValidatedAt: row.last_validated_at,
+    status: row.status,
+  }));
 
   // Lazada connections for the same "การเชื่อมต่อ" tab -- only platform
   // with a real OAuth backend besides Facebook (see
@@ -183,6 +212,7 @@ export default async function OwnerCompanyPage({
           }
           socialAccounts={socialAccounts}
           lazadaShops={lazadaShops}
+          instagramAccounts={instagramAccounts}
           knowledgeBase={
             knowledgeBase
               ? {

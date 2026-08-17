@@ -9,6 +9,7 @@ import KnowledgeBaseManager, {
 } from "@/components/knowledge-base/KnowledgeBaseManager";
 import ConnectionsManager, {
   type CommerceShopSummary,
+  type InstagramAccountSummary,
   type SocialAccountSummary,
 } from "@/components/publishing/ConnectionsManager";
 import type { BrandIdentity } from "@/lib/brand-identity-types";
@@ -33,6 +34,7 @@ export default function CompanyTabs({
   knowledgeBase,
   socialAccounts,
   lazadaShops,
+  instagramAccounts,
   initialTab = "profile",
 }: {
   tenantId: number;
@@ -41,6 +43,7 @@ export default function CompanyTabs({
   knowledgeBase: KnowledgeBaseDetail | null;
   socialAccounts: SocialAccountSummary[];
   lazadaShops: CommerceShopSummary[];
+  instagramAccounts: InstagramAccountSummary[];
   initialTab?: CompanyTab;
 }) {
   const router = useRouter();
@@ -134,6 +137,7 @@ export default function CompanyTabs({
         <ConnectionsManager
           initialAccounts={socialAccounts}
           initialLazadaShops={lazadaShops}
+          initialInstagramAccounts={instagramAccounts}
         />
       ) : knowledgeBase ? (
         <KnowledgeBaseManager

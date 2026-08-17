@@ -14,6 +14,24 @@ export type SocialAccountSummary = {
   followerCount: number | null;
 };
 
+// Self-use only (Standard Access, Instagram Login, 2026-08-17) -- no
+// connect/callback OAuth flow exists for this yet, deliberately: Advanced
+// Access + a real OAuth dialog would be needed to let other tenants
+// connect their own Instagram account, out of scope here. Reuses the
+// same status enum as Facebook (active/expiring_soon/inactive), but the
+// underlying policy differs -- Instagram's is a real 60-day token that
+// needs proactive refreshing (see the refresh-instagram-token cron), not
+// Facebook's 365-day retention convention.
+export type InstagramAccountSummary = {
+  id: number;
+  pageId: string;
+  pageName: string;
+  connectedAt: string;
+  expiresAt: string | null;
+  lastValidatedAt: string | null;
+  status: "active" | "expiring_soon" | "inactive";
+};
+
 export type CommerceShopSummary = {
   id: number;
   // Effective name (displayName if set, else rawShopName) -- what's shown
@@ -162,6 +180,86 @@ function ComingSoonCard({ meta }: { meta: PlatformMeta }) {
 function CategoryHeading({ children }: { children: React.ReactNode }) {
   return (
     <h3 className="mb-3 text-[13px] font-bold text-owner-ink">{children}</h3>
+  );
+}
+
+// Self-use only -- no "Connect another account" action (no OAuth dialog
+// exists for this yet, see this file's InstagramAccountSummary comment),
+// so unlike FacebookCard/LazadaCard this only ever shows 0 or 1 account.
+// "Refresh now" is the on-demand counterpart to the daily
+// refresh-instagram-token cron -- same "Sync now" pattern LazadaCard
+// already uses for its own token/data refresh.
+function InstagramCard({
+  accounts,
+  refreshingId,
+  onRefresh,
+}: {
+  accounts: InstagramAccountSummary[];
+  refreshingId: number | null;
+  onRefresh: (account: InstagramAccountSummary) => void;
+}) {
+  return (
+    <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="flex flex-wrap items-center justify-between gap-y-2">
+        <div className="flex items-center gap-3">
+          <PlatformLogo meta={INSTAGRAM_META} />
+          <div>
+            <div className="text-[15px] font-bold text-owner-ink">
+              Instagram
+            </div>
+            <div className="text-[12.5px] text-owner-ink-2">
+              Self-use connection only
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {accounts.length === 0 ? (
+        <div className="mt-4 text-[13px] text-owner-ink-2">
+          No Instagram account connected.
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-owner-border">
+          {accounts.map((account) => (
+            <li
+              key={account.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13.5px] font-semibold text-owner-ink">
+                    @{account.pageName}
+                  </span>
+                  <StatusBadge status={account.status} />
+                </div>
+                <div className="text-[12px] text-owner-ink-2">
+                  Connected on {formatDate(account.connectedAt)}
+                  {account.lastValidatedAt ? (
+                    <> · Last refreshed {formatDate(account.lastValidatedAt)}</>
+                  ) : null}
+                  {account.expiresAt ? (
+                    <> · Token expires {formatDate(account.expiresAt)}</>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onRefresh(account)}
+                  disabled={refreshingId === account.id}
+                  className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane disabled:opacity-50"
+                >
+                  {refreshingId === account.id
+                    ? "Refreshing..."
+                    : "Refresh now"}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -449,18 +547,20 @@ function LazadaCard({
 export default function ConnectionsManager({
   initialAccounts,
   initialLazadaShops = [],
+  initialInstagramAccounts = [],
   // /app/publishing (Publishing Department's own page) shows Facebook
   // only, on purpose -- "Duplicated UI/data with /app/company on purpose
   // -- standing rule, kept dual until the Owner says the Facebook App
   // Review period is over" (see that page's own comment). The multi-
   // platform Social Media/E-Commerce breakdown below is specific to
   // Company's "การเชื่อมต่อ" tab, not this narrower Facebook-Page-
-  // management page -- showing Lazada/"เร็วๆ นี้" cards there would be out
-  // of place for what that page is for.
+  // management page -- showing Lazada/Instagram/"เร็วๆ นี้" cards there
+  // would be out of place for what that page is for.
   variant = "full",
 }: {
   initialAccounts: SocialAccountSummary[];
   initialLazadaShops?: CommerceShopSummary[];
+  initialInstagramAccounts?: InstagramAccountSummary[];
   variant?: "full" | "facebookOnly";
 }) {
   const router = useRouter();
@@ -469,6 +569,9 @@ export default function ConnectionsManager({
   const [deletingShopId, setDeletingShopId] = useState<number | null>(null);
   const [renamingShopId, setRenamingShopId] = useState<number | null>(null);
   const [syncingShopId, setSyncingShopId] = useState<number | null>(null);
+  const [refreshingInstagramId, setRefreshingInstagramId] = useState<
+    number | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleDisconnect(account: SocialAccountSummary) {
@@ -627,6 +730,41 @@ export default function ConnectionsManager({
     }
   }
 
+  // On-demand counterpart to the daily refresh-instagram-token cron --
+  // calls the same refreshLongLivedToken() the cron uses (see
+  // /api/app/instagram/accounts/[id]/refresh), same "Sync now" pattern
+  // as handleSyncNow above.
+  async function handleRefreshInstagram(account: InstagramAccountSummary) {
+    setError(null);
+    setRefreshingInstagramId(account.id);
+
+    try {
+      const response = await fetch(
+        `/api/app/instagram/accounts/${account.id}/refresh`,
+        { method: "POST" },
+      );
+
+      const body = (await response.json()) as {
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(body.error || body.message || "Failed to refresh");
+      }
+
+      router.refresh();
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "An error occurred while refreshing",
+      );
+    } finally {
+      setRefreshingInstagramId(null);
+    }
+  }
+
   return (
     <div className="space-y-8">
       {error ? (
@@ -653,7 +791,11 @@ export default function ConnectionsManager({
                 onDisconnect={(account) => void handleDisconnect(account)}
               />
 
-              <ComingSoonCard meta={INSTAGRAM_META} />
+              <InstagramCard
+                accounts={initialInstagramAccounts}
+                refreshingId={refreshingInstagramId}
+                onRefresh={(account) => void handleRefreshInstagram(account)}
+              />
               <ComingSoonCard meta={LINE_META} />
               <ComingSoonCard meta={TIKTOK_META} />
             </div>

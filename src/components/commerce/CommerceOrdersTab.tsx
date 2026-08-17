@@ -334,6 +334,393 @@ function matchesDueBucket(order: Order, bucket: DueBucket): boolean {
 // that same field, not a second source of truth.
 type PaymentFilter = "all" | "unpaid";
 
+// UX audit Phase 1B (2026-08-17): desktop column picker. checkbox/actions
+// (⋯) are never in this list -- always shown, not user-configurable, same
+// as before. No column-picker convention existed anywhere in this
+// codebase to follow (confirmed via investigation) -- this is a
+// first-of-its-kind pattern here, kept deliberately simple (a flat
+// checkbox list, no drag-reorder) rather than over-building.
+type ColumnKey =
+  | "customer"
+  | "customerCode"
+  | "products"
+  | "quantity"
+  | "amount"
+  | "courier"
+  | "tracking"
+  | "createdAt"
+  | "documents"
+  | "status";
+
+const COLUMN_LABEL: Record<ColumnKey, string> = {
+  customer: "ชื่อลูกค้า",
+  customerCode: "รหัสลูกค้า",
+  products: "สินค้าที่สั่งซื้อ",
+  quantity: "จำนวน",
+  amount: "ยอดขาย",
+  courier: "ขนส่ง",
+  tracking: "เลขพัสดุ",
+  createdAt: "วันที่สร้าง",
+  documents: "เอกสาร",
+  status: "สถานะคำสั่งซื้อ",
+};
+
+// Fixed render order -- the picker and the table always list/render
+// columns in this order regardless of toggle state, so turning a column
+// back on doesn't reshuffle the ones already visible.
+const COLUMN_ORDER: ColumnKey[] = [
+  "customer",
+  "customerCode",
+  "products",
+  "quantity",
+  "amount",
+  "courier",
+  "tracking",
+  "createdAt",
+  "documents",
+  "status",
+];
+
+// Chosen to comfortably fit a 1280px viewport (sidebar ~220px + padding
+// leaves roughly 1000-1040px of real content width) -- the two widest
+// columns (products' unbounded item list, documents' 2x2 button grid)
+// stay off only for documents (Owner-confirmed decision: currently inert,
+// see DocumentButtons' own comment, so hiding it by default costs nothing
+// real). products stays on since "what was ordered" isn't optional info.
+// customerCode/quantity/createdAt are the three genuinely skippable-by-
+// default columns -- all narrow individually, but every column adds up,
+// and none of the three is essential to act on an order at a glance.
+const DEFAULT_VISIBLE_COLUMNS: ColumnKey[] = [
+  "customer",
+  "products",
+  "amount",
+  "courier",
+  "tracking",
+  "status",
+];
+
+const ORDERS_COLUMNS_STORAGE_KEY = "commerce-orders-visible-columns";
+
+function isColumnKey(value: unknown): value is ColumnKey {
+  return typeof value === "string" && COLUMN_ORDER.includes(value as ColumnKey);
+}
+
+function loadStoredColumns(): ColumnKey[] | null {
+  try {
+    const raw = window.localStorage.getItem(ORDERS_COLUMNS_STORAGE_KEY);
+
+    if (!raw) {
+      return null;
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!Array.isArray(parsed)) {
+      return null;
+    }
+
+    const filtered = parsed.filter(isColumnKey);
+
+    return filtered.length > 0 ? filtered : null;
+  } catch {
+    // Corrupt/unavailable localStorage (private browsing, quota, hand-
+    // edited value) -- fall back to defaults rather than throw.
+    return null;
+  }
+}
+
+// Tablet/mobile equivalent of the desktop table's <tr> -- not a fixed
+// subset of the column-picker's columns, since the card has its own
+// locked field set (per the audit spec) rather than being user-
+// configurable. Consumes the exact same state/handlers the table row
+// uses (passed down as props, not duplicated) -- selection, status edit,
+// actions menu, and note panel all stay backed by the one set of state
+// CommerceOrdersTab owns, so both layouts always agree.
+//
+// Section order matches the locked spec exactly: order number+store ->
+// customer+products -> amount+payment status -> status+shipping ->
+// tracking number -> documents+overflow menu. "amount+payment status"
+// and "status+shipping" both read from order.status, the single
+// overloaded field (see UNSHIPPED_STATUSES/OrderStatus's own comments) --
+// there's no second payment-status or shipping-status column to pull a
+// distinct value from, so payment status here is only ever the "unpaid"
+// shortcut (same one PaymentFilter already uses), and shipping status is
+// the same select as order status, not a second control.
+function OrderCard({
+  order,
+  isSelected,
+  onToggleSelect,
+  isUpdatingStatus,
+  onStatusChange,
+  isActionsMenuOpen,
+  onToggleActionsMenu,
+  onOpenNotePanel,
+  onCancelOrder,
+  isNotePanelOpen,
+  noteDraft,
+  onNoteDraftChange,
+  onSaveNote,
+  isSavingNote,
+  onCloseNotePanel,
+}: {
+  order: Order;
+  isSelected: boolean;
+  onToggleSelect: (checked: boolean) => void;
+  isUpdatingStatus: boolean;
+  onStatusChange: (status: OrderStatus) => void;
+  isActionsMenuOpen: boolean;
+  onToggleActionsMenu: () => void;
+  onOpenNotePanel: () => void;
+  onCancelOrder: () => void;
+  isNotePanelOpen: boolean;
+  noteDraft: string;
+  onNoteDraftChange: (value: string) => void;
+  onSaveNote: () => void;
+  isSavingNote: boolean;
+  onCloseNotePanel: () => void;
+}) {
+  const style = ORDER_STATUS_STYLE[order.status];
+
+  return (
+    <div className="rounded-2xl border border-[#DFE5F3] bg-white p-3.5">
+      {/* 1. order number + store */}
+      <div className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          aria-label={`เลือกออเดอร์ #${order.id}`}
+          checked={isSelected}
+          onChange={(event) => onToggleSelect(event.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-owner-brand"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 font-semibold text-owner-ink">
+            <LogoBadge
+              abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
+              bg={PLATFORM_LOGO[order.shopPlatform].bg}
+              size={18}
+            />
+            {order.externalOrderId ? `#${order.externalOrderId}` : `#${order.id}`}
+          </div>
+          <div className="mt-0.5 text-[11px] text-owner-muted">
+            {SHOP_PLATFORM_LABEL[order.shopPlatform]}
+            {order.shopName ? ` · ${order.shopName}` : ""}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. customer + products */}
+      <div className="mt-3 border-t border-owner-grid pt-3">
+        <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-owner-ink">
+          {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+          {order.isNewCustomer && (
+            <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
+              ใหม่
+            </span>
+          )}
+          {order.note && (
+            <span
+              title={order.note}
+              aria-label={`มีหมายเหตุ: ${order.note}`}
+              className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
+            >
+              📝
+            </span>
+          )}
+        </div>
+
+        <div className="mt-2 space-y-1.5">
+          {order.items.map((item, index) => (
+            <div
+              key={index}
+              className="flex items-start gap-2 text-[12.5px] text-owner-ink-2"
+            >
+              {item.imageUrl ? (
+                <img
+                  src={item.imageUrl}
+                  alt={item.name}
+                  className="h-8 w-8 shrink-0 rounded-md border border-owner-border object-cover"
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-owner-border bg-owner-plane text-[13px]"
+                >
+                  📦
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate">
+                  {item.name} × {item.quantity}
+                </div>
+                {item.variantLabel && (
+                  <div className="text-[11px] text-owner-muted">
+                    {item.variantLabel}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. amount + payment status */}
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+          ยอดขาย
+        </span>
+        <div className="text-right">
+          <div
+            className="font-semibold text-owner-ink"
+            style={{ fontFamily: "monospace" }}
+          >
+            {formatBaht(order.netAmount ?? order.totalAmount)}
+          </div>
+          <div className="mt-1 flex flex-wrap justify-end gap-1.5">
+            {order.paymentMethod && (
+              <PaymentMethodTag method={order.paymentMethod} />
+            )}
+            {order.status === "unpaid" && (
+              <span className="rounded-full bg-[#FBE7E7] px-2 py-0.5 text-[10.5px] font-medium text-[#D03B3B]">
+                รอชำระเงิน
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. status + shipping -- one control, one field (order.status),
+          not two -- see this component's own header comment. */}
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+          สถานะ
+        </span>
+        <select
+          value={order.status}
+          disabled={isUpdatingStatus}
+          onChange={(event) =>
+            onStatusChange(event.target.value as OrderStatus)
+          }
+          className={[
+            "rounded-full border-0 px-2.5 py-1 text-[11px] font-bold outline-none disabled:opacity-50",
+            style.bg,
+            style.text,
+          ].join(" ")}
+        >
+          {ORDER_STATUS_VALUES.map((status) => (
+            <option key={status} value={status}>
+              {ORDER_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* 5. tracking number (courier badge alongside it -- shipping
+          carrier and tracking number are the same "how is this getting
+          there" concern). */}
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-owner-grid pt-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+          เลขพัสดุ
+        </span>
+        <div className="text-right text-[12.5px] text-owner-ink-2">
+          {order.courier && (
+            <div className="mb-1 flex items-center justify-end gap-1.5">
+              <LogoBadge
+                abbr={getCourierLogo(order.courier).abbr}
+                bg={getCourierLogo(order.courier).bg}
+                size={16}
+              />
+              {order.courier}
+            </div>
+          )}
+          <div style={{ fontFamily: "monospace" }}>
+            {order.trackingNumber ?? "—"}
+          </div>
+        </div>
+      </div>
+
+      {/* 6. documents + overflow menu -- grouped in one row per the
+          locked spec, ⋯ anchored here rather than up in the header so it
+          visually pairs with the same section the spec named it
+          alongside. */}
+      <div className="mt-3 flex items-start justify-between gap-3 border-t border-owner-grid pt-3">
+        <div className="min-w-0 flex-1">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+            เอกสาร
+          </div>
+          <DocumentButtons order={order} />
+        </div>
+
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={onToggleActionsMenu}
+            aria-label={`การดำเนินการเพิ่มเติมสำหรับออเดอร์ #${order.id}`}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold hover:bg-owner-plane"
+            style={{ color: "#687292" }}
+          >
+            ⋯
+          </button>
+
+          {isActionsMenuOpen && (
+            <div className="absolute right-0 top-8 z-10 min-w-[160px] rounded-xl border border-owner-border bg-white p-1 shadow-lg">
+              <button
+                type="button"
+                onClick={onOpenNotePanel}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-owner-ink hover:bg-owner-plane"
+              >
+                📝 หมายเหตุ
+              </button>
+              <button
+                type="button"
+                onClick={onCancelOrder}
+                disabled={order.status === "cancelled"}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#D03B3B] hover:bg-owner-plane disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                ✕ ยกเลิกคำสั่งซื้อ
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isNotePanelOpen && (
+        <div className="mt-3 rounded-xl bg-owner-plane p-3">
+          <div className="mb-2 text-xs font-medium text-owner-muted">
+            หมายเหตุออเดอร์
+          </div>
+
+          <textarea
+            value={noteDraft}
+            onChange={(event) => onNoteDraftChange(event.target.value)}
+            rows={3}
+            placeholder="เพิ่มหมายเหตุสำหรับออเดอร์นี้..."
+            className="w-full rounded-xl border border-owner-border bg-white px-3 py-2 text-xs text-owner-ink outline-none placeholder:text-[#9AA5C7]"
+          />
+
+          <div className="mt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCloseNotePanel}
+              className="rounded-full border border-owner-border px-3 py-1.5 text-xs font-medium"
+              style={{ color: "#687292" }}
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="button"
+              onClick={onSaveNote}
+              disabled={isSavingNote}
+              className="rounded-full bg-owner-brand px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+            >
+              {isSavingNote ? "กำลังบันทึก..." : "บันทึกหมายเหตุ"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CommerceOrdersTab({
   tenantId,
 }: {
@@ -361,6 +748,48 @@ export default function CommerceOrdersTab({
   const [isSavingNote, setIsSavingNote] = useState(false);
 
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
+  // Starts at the hardcoded defaults on every render (server and client
+  // alike) so there's no SSR/client mismatch -- localStorage is only ever
+  // read inside the effect below, which only runs client-side after
+  // mount, same reasoning as every other "read persisted state" effect in
+  // this codebase (e.g. ChatWidgetProvider.tsx's session id).
+  const [visibleColumns, setVisibleColumns] = useState<Set<ColumnKey>>(
+    () => new Set(DEFAULT_VISIBLE_COLUMNS),
+  );
+  const [isColumnPickerOpen, setIsColumnPickerOpen] = useState(false);
+
+  useEffect(() => {
+    const stored = loadStoredColumns();
+
+    if (stored) {
+      setVisibleColumns(new Set(stored));
+    }
+  }, []);
+
+  function toggleColumn(column: ColumnKey) {
+    setVisibleColumns((current) => {
+      const next = new Set(current);
+
+      if (next.has(column)) {
+        next.delete(column);
+      } else {
+        next.add(column);
+      }
+
+      try {
+        window.localStorage.setItem(
+          ORDERS_COLUMNS_STORAGE_KEY,
+          JSON.stringify(Array.from(next)),
+        );
+      } catch {
+        // Persisting is a convenience -- a failed write (quota, private
+        // browsing) just means the choice doesn't survive a reload,
+        // not worth surfacing as an error.
+      }
+
+      return next;
+    });
+  }
   const [channelFilter, setChannelFilter] = useState<ShopPlatform | "all">(
     "all",
   );
@@ -804,6 +1233,43 @@ export default function CommerceOrdersTab({
           ☷ ตัวกรอง {isFilterPanelOpen ? "⌃" : "⌄"}
         </button>
 
+        {/* Desktop-table-only -- the mobile/tablet card layout has a
+            fixed field set per the locked spec, not user-configurable, so
+            this control has no meaning there. hidden below lg to match
+            the table's own hidden lg:block below. */}
+        <div className="relative hidden lg:block">
+          <button
+            type="button"
+            onClick={() => setIsColumnPickerOpen((open) => !open)}
+            className="rounded-full border border-[#DFE5F3] bg-white px-3 py-1.5 text-xs font-medium"
+            style={{
+              color: isColumnPickerOpen ? "#146BFF" : "#101936",
+              borderColor: isColumnPickerOpen ? "#146BFF" : undefined,
+            }}
+          >
+            ⚙ คอลัมน์ {isColumnPickerOpen ? "⌃" : "⌄"}
+          </button>
+
+          {isColumnPickerOpen && (
+            <div className="absolute right-0 top-9 z-20 min-w-[200px] rounded-xl border border-[#DFE5F3] bg-white p-2 shadow-lg">
+              {COLUMN_ORDER.map((column) => (
+                <label
+                  key={column}
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-[#101936] hover:bg-owner-plane"
+                >
+                  <input
+                    type="checkbox"
+                    checked={visibleColumns.has(column)}
+                    onChange={() => toggleColumn(column)}
+                    className="h-3.5 w-3.5 cursor-pointer accent-owner-brand"
+                  />
+                  {COLUMN_LABEL[column]}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Round 6 (reaffirms Round 5 P1-3): for orders coming in via a
             Facebook/LINE chat rather than a connected marketplace --
             ManualOrderForm.tsx never asks for shopId, the API resolves the
@@ -965,7 +1431,9 @@ export default function CommerceOrdersTab({
             {/* Same table pattern as CustomerList.tsx (Round 3): owner-*
                 tokens, select-all checkbox column, uppercase-tracked
                 header, paginated body, "แสดง X–Y จาก Z รายการ" footer. */}
-            <div className="overflow-x-auto">
+            {/* hidden below lg -- see the lg:hidden card list rendered
+                after this block for the tablet/mobile equivalent. */}
+            <div className="hidden overflow-x-auto lg:block">
               <table className="w-full min-w-[920px] border-collapse text-[13px]">
                 <thead>
                   <tr>
@@ -978,36 +1446,56 @@ export default function CommerceOrdersTab({
                         className="h-4 w-4 cursor-pointer accent-owner-brand"
                       />
                     </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      ชื่อลูกค้า
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      รหัสลูกค้า
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      สินค้าที่สั่งซื้อ
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      จำนวน
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      ยอดขาย
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      ขนส่ง
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      เลขพัสดุ
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      วันที่สร้าง
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      เอกสาร
-                    </th>
-                    <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
-                      สถานะคำสั่งซื้อ
-                    </th>
+                    {visibleColumns.has("customer") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        ชื่อลูกค้า
+                      </th>
+                    )}
+                    {visibleColumns.has("customerCode") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        รหัสลูกค้า
+                      </th>
+                    )}
+                    {visibleColumns.has("products") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        สินค้าที่สั่งซื้อ
+                      </th>
+                    )}
+                    {visibleColumns.has("quantity") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        จำนวน
+                      </th>
+                    )}
+                    {visibleColumns.has("amount") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-right text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        ยอดขาย
+                      </th>
+                    )}
+                    {visibleColumns.has("courier") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        ขนส่ง
+                      </th>
+                    )}
+                    {visibleColumns.has("tracking") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        เลขพัสดุ
+                      </th>
+                    )}
+                    {visibleColumns.has("createdAt") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        วันที่สร้าง
+                      </th>
+                    )}
+                    {visibleColumns.has("documents") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        เอกสาร
+                      </th>
+                    )}
+                    {visibleColumns.has("status") && (
+                      <th className="border-b border-owner-grid px-2.5 pb-2.5 text-left text-[11.5px] font-semibold uppercase tracking-[0.03em] text-owner-muted">
+                        สถานะคำสั่งซื้อ
+                      </th>
+                    )}
                     <th className="w-8 border-b border-owner-grid px-2.5 pb-2.5" />
                   </tr>
                 </thead>
@@ -1035,40 +1523,45 @@ export default function CommerceOrdersTab({
                             />
                           </td>
 
-                          <td className="px-2.5 py-3">
-                            <div className="flex items-center gap-1.5 font-semibold text-owner-ink">
-                              {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
-                              {order.isNewCustomer && (
-                                <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
-                                  ใหม่
-                                </span>
-                              )}
-                              {order.note && (
-                                <span
-                                  title={order.note}
-                                  aria-label={`มีหมายเหตุ: ${order.note}`}
-                                  className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
-                                >
-                                  📝
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-owner-muted">
-                              <LogoBadge
-                                abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
-                                bg={PLATFORM_LOGO[order.shopPlatform].bg}
-                                size={16}
-                              />
-                              {SHOP_PLATFORM_LABEL[order.shopPlatform]}
-                              {order.externalOrderId &&
-                                ` · #${order.externalOrderId}`}
-                            </div>
-                          </td>
+                          {visibleColumns.has("customer") && (
+                            <td className="px-2.5 py-3">
+                              <div className="flex items-center gap-1.5 font-semibold text-owner-ink">
+                                {order.customerName ?? "ลูกค้าไม่ระบุชื่อ"}
+                                {order.isNewCustomer && (
+                                  <span className="rounded-full bg-[#E7F7E6] px-1.5 py-0.5 text-[10px] font-bold text-[#0CA30C]">
+                                    ใหม่
+                                  </span>
+                                )}
+                                {order.note && (
+                                  <span
+                                    title={order.note}
+                                    aria-label={`มีหมายเหตุ: ${order.note}`}
+                                    className="rounded-full bg-[#FFF4DD] px-1.5 py-0.5 text-[10px] font-bold text-[#C98500]"
+                                  >
+                                    📝
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-owner-muted">
+                                <LogoBadge
+                                  abbr={PLATFORM_LOGO[order.shopPlatform].abbr}
+                                  bg={PLATFORM_LOGO[order.shopPlatform].bg}
+                                  size={16}
+                                />
+                                {SHOP_PLATFORM_LABEL[order.shopPlatform]}
+                                {order.externalOrderId &&
+                                  ` · #${order.externalOrderId}`}
+                              </div>
+                            </td>
+                          )}
 
-                          <td className="px-2.5 py-3 text-owner-ink-2">
-                            {order.customerCode ?? "—"}
-                          </td>
+                          {visibleColumns.has("customerCode") && (
+                            <td className="px-2.5 py-3 text-owner-ink-2">
+                              {order.customerCode ?? "—"}
+                            </td>
+                          )}
 
+                          {visibleColumns.has("products") && (
                           <td className="px-2.5 py-3 text-owner-ink-2">
                             {order.items.map((item, index) => (
                               <div
@@ -1123,6 +1616,7 @@ export default function CommerceOrdersTab({
                               </div>
                             ))}
                           </td>
+                          )}
 
                           {/* Separate column, not a "× N" suffix on the
                               item name -- a bundle SKU's variantLabel can
@@ -1131,60 +1625,73 @@ export default function CommerceOrdersTab({
                               real quantity), which read as contradictory
                               next to a "× 1" suffix. A dedicated labeled
                               column has no such ambiguity. */}
-                          <td className="px-2.5 py-3 text-right text-owner-ink-2">
-                            {order.items.map((item, index) => (
-                              <div key={index}>{item.quantity}</div>
-                            ))}
-                          </td>
+                          {visibleColumns.has("quantity") && (
+                            <td className="px-2.5 py-3 text-right text-owner-ink-2">
+                              {order.items.map((item, index) => (
+                                <div key={index}>{item.quantity}</div>
+                              ))}
+                            </td>
+                          )}
 
-                          <td
-                            className="px-2.5 py-3 text-right font-semibold text-owner-ink"
-                            style={{ fontFamily: "monospace" }}
-                          >
-                            {/* netAmount (Lazada's post-voucher paid_price
-                                sum) is the real "ยอดขาย" once it exists --
-                                falls back to the gross totalAmount for
-                                manual orders and any Lazada order not yet
-                                backfilled, same convention as the price
-                                fallback in commerce-sync.ts. */}
-                            {formatBaht(order.netAmount ?? order.totalAmount)}
-                            {order.paymentMethod ? (
-                              <div className="mt-1 flex justify-end">
-                                <PaymentMethodTag method={order.paymentMethod} />
-                              </div>
-                            ) : null}
-                          </td>
+                          {visibleColumns.has("amount") && (
+                            <td
+                              className="px-2.5 py-3 text-right font-semibold text-owner-ink"
+                              style={{ fontFamily: "monospace" }}
+                            >
+                              {/* netAmount (Lazada's post-voucher paid_price
+                                  sum) is the real "ยอดขาย" once it exists --
+                                  falls back to the gross totalAmount for
+                                  manual orders and any Lazada order not yet
+                                  backfilled, same convention as the price
+                                  fallback in commerce-sync.ts. */}
+                              {formatBaht(order.netAmount ?? order.totalAmount)}
+                              {order.paymentMethod ? (
+                                <div className="mt-1 flex justify-end">
+                                  <PaymentMethodTag method={order.paymentMethod} />
+                                </div>
+                              ) : null}
+                            </td>
+                          )}
 
-                          <td className="px-2.5 py-3 text-owner-ink-2">
-                            {order.courier ? (
-                              <div className="flex items-center gap-1.5">
-                                <LogoBadge
-                                  abbr={getCourierLogo(order.courier).abbr}
-                                  bg={getCourierLogo(order.courier).bg}
-                                  size={18}
-                                />
-                                {order.courier}
-                              </div>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
+                          {visibleColumns.has("courier") && (
+                            <td className="px-2.5 py-3 text-owner-ink-2">
+                              {order.courier ? (
+                                <div className="flex items-center gap-1.5">
+                                  <LogoBadge
+                                    abbr={getCourierLogo(order.courier).abbr}
+                                    bg={getCourierLogo(order.courier).bg}
+                                    size={18}
+                                  />
+                                  {order.courier}
+                                </div>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          )}
 
-                          <td
-                            className="px-2.5 py-3 text-owner-ink-2"
-                            style={{ fontFamily: "monospace" }}
-                          >
-                            {order.trackingNumber ?? "—"}
-                          </td>
+                          {visibleColumns.has("tracking") && (
+                            <td
+                              className="px-2.5 py-3 text-owner-ink-2"
+                              style={{ fontFamily: "monospace" }}
+                            >
+                              {order.trackingNumber ?? "—"}
+                            </td>
+                          )}
 
-                          <td className="px-2.5 py-3 text-owner-ink-2">
-                            {formatDate(order.createdAt)}
-                          </td>
+                          {visibleColumns.has("createdAt") && (
+                            <td className="px-2.5 py-3 text-owner-ink-2">
+                              {formatDate(order.createdAt)}
+                            </td>
+                          )}
 
-                          <td className="px-2.5 py-3">
-                            <DocumentButtons order={order} />
-                          </td>
+                          {visibleColumns.has("documents") && (
+                            <td className="px-2.5 py-3">
+                              <DocumentButtons order={order} />
+                            </td>
+                          )}
 
+                          {visibleColumns.has("status") && (
                           <td className="px-2.5 py-3">
                             {/* Combines what used to be a separate
                                 read-only badge + plain <select> into one
@@ -1213,6 +1720,7 @@ export default function CommerceOrdersTab({
                               ))}
                             </select>
                           </td>
+                          )}
 
                           <td
                             className="px-2.5 py-3"
@@ -1262,7 +1770,10 @@ export default function CommerceOrdersTab({
 
                         {notePanelForOrderId === order.id && (
                           <tr className="border-b border-owner-grid last:border-b-0">
-                            <td colSpan={12} className="bg-owner-plane px-4 py-3">
+                            <td
+                              colSpan={2 + visibleColumns.size}
+                              className="bg-owner-plane px-4 py-3"
+                            >
                               <div className="mb-2 text-xs font-medium text-owner-muted">
                                 หมายเหตุออเดอร์
                               </div>
@@ -1308,6 +1819,60 @@ export default function CommerceOrdersTab({
                   })}
                 </tbody>
               </table>
+            </div>
+
+            {/* Tablet/mobile equivalent of the table above -- same
+                pagedOrders slice, same selectedOrderIds/handlers, just a
+                different shape. "เลือกทั้งหมด" here means the exact same
+                thing the table header checkbox means: every order
+                currently matching the filters (visibleOrders, all pages),
+                not just the cards on this page -- same
+                allVisibleSelected/toggleSelectAllVisible the table uses,
+                not a separate notion. */}
+            <div className="space-y-2.5 p-4 lg:hidden">
+              <label className="flex items-center gap-2 text-[12px] font-medium text-owner-ink-2">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                  aria-label="เลือกออเดอร์ทั้งหมด"
+                  className="h-4 w-4 cursor-pointer accent-owner-brand"
+                />
+                เลือกทั้งหมด
+              </label>
+
+              {pagedOrders.map((order) => (
+                <OrderCard
+                  key={order.id}
+                  order={order}
+                  isSelected={selectedOrderIds.includes(order.id)}
+                  onToggleSelect={(checked) =>
+                    setSelectedOrderIds((current) =>
+                      checked
+                        ? [...current, order.id]
+                        : current.filter((id) => id !== order.id),
+                    )
+                  }
+                  isUpdatingStatus={updatingOrderId === order.id}
+                  onStatusChange={(status) =>
+                    handleStatusChange(order.id, status)
+                  }
+                  isActionsMenuOpen={actionsMenuForOrderId === order.id}
+                  onToggleActionsMenu={() =>
+                    setActionsMenuForOrderId((current) =>
+                      current === order.id ? null : order.id,
+                    )
+                  }
+                  onOpenNotePanel={() => openNotePanel(order)}
+                  onCancelOrder={() => void handleCancelOrder(order)}
+                  isNotePanelOpen={notePanelForOrderId === order.id}
+                  noteDraft={noteDraft}
+                  onNoteDraftChange={setNoteDraft}
+                  onSaveNote={() => void handleSaveNote(order.id)}
+                  isSavingNote={isSavingNote}
+                  onCloseNotePanel={() => setNotePanelForOrderId(null)}
+                />
+              ))}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-4 pb-4 text-[12.5px] text-owner-muted">

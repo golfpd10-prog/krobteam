@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import StudioEntityModal from "@/components/studio/StudioEntityModal";
+import StudioProductCatalogModal from "@/components/studio/StudioProductCatalogModal";
 
 // Full rebuild of the แชท tab (Round 6: relabeled "สร้างรูป/วิดีโอ") into
 // the mockup's step-wizard UX (Owner decision, Round 4 C2, 2026-08-08;
@@ -186,6 +187,12 @@ export default function StudioCreateWizard({
   const [addEntityType, setAddEntityType] = useState<
     "character" | "product" | null
   >(null);
+  // Separate from addEntityType -- this opens the real-catalog browse/
+  // search modal (StudioProductCatalogModal), not StudioEntityModal's
+  // manual-entry form. See this feature's own investigation, 2026-08-17:
+  // the two were previously conflated behind one button that only ever
+  // did the manual-entry half.
+  const [isProductCatalogOpen, setIsProductCatalogOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [resultAssetUrl, setResultAssetUrl] = useState<string | null>(null);
@@ -737,13 +744,24 @@ export default function StudioCreateWizard({
               </button>
             ))}
 
-            <button
-              type="button"
-              onClick={() => setAddEntityType("product")}
-              className="flex min-h-[42px] items-center justify-center gap-2 rounded-[11px] border border-dashed border-[#96afea] text-[12px] font-semibold text-[#3158d7]"
-            >
-              <span aria-hidden>＋</span> เลือกจากสินค้าในระบบ หรือเพิ่มสินค้าชั่วคราว
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setIsProductCatalogOpen(true)}
+                className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-[11px] border border-dashed border-[#96afea] text-[12px] font-semibold"
+                style={{ color: "#3158d7" }}
+              >
+                <span aria-hidden>＋</span> เลือกจากสินค้าในระบบ
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddEntityType("product")}
+                className="flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-[11px] border border-dashed border-[#DFE5F3] text-[12px] font-semibold"
+                style={{ color: "#687292" }}
+              >
+                <span aria-hidden>＋</span> เพิ่มสินค้าชั่วคราว
+              </button>
+            </div>
           </div>
         )}
 
@@ -1073,6 +1091,24 @@ export default function StudioCreateWizard({
               }
 
               setAddEntityType(null);
+            }}
+          />
+        )}
+
+        {isProductCatalogOpen && (
+          <StudioProductCatalogModal
+            tenantId={tenantId}
+            onClose={() => setIsProductCatalogOpen(false)}
+            onSelect={(product) => {
+              setProducts((current) => {
+                const withoutExisting = current.filter(
+                  (existing) => existing.id !== product.id,
+                );
+                return [product, ...withoutExisting];
+              });
+              setProductId(product.id);
+              setOpenStep(3);
+              setIsProductCatalogOpen(false);
             }}
           />
         )}

@@ -10,6 +10,11 @@ import {
   VIDEO_GENERATION_CREDIT_COST,
   type VideoDuration,
 } from "@/lib/studio-generation-costs";
+import {
+  describeEnabledVideoDurations,
+  ENABLED_VIDEO_DURATIONS,
+  VIDEO_DURATION_CAPABILITIES,
+} from "@/lib/studio-video-capabilities";
 
 // Full rebuild of the แชท tab (Round 6: relabeled "สร้างรูป/วิดีโอ") into
 // the mockup's step-wizard UX (Owner decision, Round 4 C2, 2026-08-08;
@@ -27,9 +32,9 @@ import {
 //     composition/background/style/mood/format/extra details) are composed
 //     into the "question" string that endpoint already expects, not a new
 //     generation path. Video (2026-08-15) calls the same endpoint with
-//     mode: "video" -- a real Veo generation (see veo-video-creator.ts),
-//     but only for the 8s duration tier; 15s/30s stay disabled below,
-//     see VEO_ENABLED_DURATIONS' own comment.
+//     mode: "video" -- a real generation against whichever provider is
+//     currently wired up (see veo-video-creator.ts), but only for the
+//     tiers marked enabled in studio-video-capabilities.ts.
 //   - Credit-cost badge and the remainingCredit<0 -> "เติมเครดิต" button
 //     swap reuse the exact logic from the previous round's fix, unchanged.
 // Composition/background/style/mood/format are fixed presets, not real
@@ -44,20 +49,11 @@ type StudioEntity = {
   referenceImageUrl: string | null;
 };
 
-// Round 6 P1-4 (confirmed via mockup) pricing, now backed by a real Veo
-// generation for "8" only (2026-08-15) -- Veo 3.1 caps a single call at 8s
-// (confirmed live against the real API), so 15/30 stay priced/visible
-// here (Owner's existing pricing decision) but disabled below until
-// video-extend chaining is built and verified for real -- see
-// veo-video-creator.ts's own comment and VEO_ENABLED_DURATIONS in the
-// chat route for the server-side half of this same gate.
-const VEO_ENABLED_DURATIONS: VideoDuration[] = ["8"];
-
-const VIDEO_DURATION_OPTIONS: { key: VideoDuration; label: string }[] = [
-  { key: "8", label: "8 วินาที" },
-  { key: "15", label: "15 วินาที (เร็วๆ นี้)" },
-  { key: "30", label: "30 วินาที (เร็วๆ นี้)" },
-];
+// Duration options/pricing/availability now all come from
+// studio-video-capabilities.ts (item #8, 2026-08-19 Studio fix pass) --
+// this file used to hardcode "8 วินาทีเท่านั้น" as a literal string in
+// three separate places with no shared source, and named the provider
+// (Veo) directly in user-facing copy.
 
 const COMPOSITION_OPTIONS: { key: string; label: string; hint: string }[] = [
   {
@@ -556,39 +552,37 @@ export default function StudioCreateWizard({
               as its own full accordion step. */}
           {contentType === "video" && (
             <div className="flex items-center gap-1.5 rounded-full bg-[#F3F6FF] p-0.5">
-              {VIDEO_DURATION_OPTIONS.map((option) => {
-                const isEnabled = VEO_ENABLED_DURATIONS.includes(option.key);
-
-                return (
-                  <button
-                    key={option.key}
-                    type="button"
-                    disabled={!isEnabled}
-                    title={
-                      isEnabled
-                        ? undefined
-                        : "ความยาวนี้ยังอยู่ระหว่างพัฒนา ตอนนี้รองรับเฉพาะ 8 วินาที"
-                    }
-                    onClick={() => setVideoDuration(option.key)}
-                    className="rounded-full px-3 py-1 text-[11.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-                    style={{
-                      background:
-                        videoDuration === option.key ? "#101936" : "transparent",
-                      color: videoDuration === option.key ? "#FFFFFF" : "#687292",
-                    }}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
+              {VIDEO_DURATION_CAPABILITIES.map((capability) => (
+                <button
+                  key={capability.key}
+                  type="button"
+                  disabled={!capability.enabled}
+                  title={
+                    capability.enabled
+                      ? undefined
+                      : `ความยาวนี้ยังอยู่ระหว่างพัฒนา ตอนนี้รองรับเฉพาะ ${describeEnabledVideoDurations()}`
+                  }
+                  onClick={() => setVideoDuration(capability.key)}
+                  className="rounded-full px-3 py-1 text-[11.5px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                  style={{
+                    background:
+                      videoDuration === capability.key ? "#101936" : "transparent",
+                    color:
+                      videoDuration === capability.key ? "#FFFFFF" : "#687292",
+                  }}
+                >
+                  {capability.label}
+                </button>
+              ))}
             </div>
           )}
         </div>
 
         {contentType === "video" && (
           <div className="mb-4 rounded-[12px] border border-[#CBE0FF] bg-[#F0F6FF] px-3.5 py-2.5 text-[12.5px] text-[#284B8C]">
-            สร้างวิดีโอจริงด้วย AI (Veo) ได้แล้วค่ะ — ตอนนี้รองรับความยาว 8 วินาทีเท่านั้น
-            ใช้เวลาประมาณ 1-2 นาที ความยาว 15/30 วินาทีอยู่ระหว่างพัฒนา
+            สร้างวิดีโอด้วย AI ได้แล้วค่ะ — ตอนนี้รองรับความยาว{" "}
+            {describeEnabledVideoDurations()}เท่านั้น ใช้เวลาประมาณ 1-2 นาที
+            ความยาวอื่นอยู่ระหว่างพัฒนา
           </div>
         )}
 
@@ -1253,8 +1247,8 @@ export default function StudioCreateWizard({
         {/* Bottom summary bar -- product thumbnail, credit cost,
             remainingCredit<0 -> "เติมเครดิต" swap. Shared credit-gating
             logic for both image and video now (2026-08-15) -- video is
-            only blocked when the selected duration isn't wired up yet
-            (see VEO_ENABLED_DURATIONS), not unconditionally disabled.
+            only blocked when the selected duration isn't enabled yet (see
+            studio-video-capabilities.ts), not unconditionally disabled.
             Suppressed entirely while a script-review panel is showing
             (above) -- only one generate action visible at a time. */}
         {!(contentType === "video" && pendingScript) && (
@@ -1291,11 +1285,11 @@ export default function StudioCreateWizard({
               เติมเครดิต
             </Link>
           ) : contentType === "video" &&
-            !VEO_ENABLED_DURATIONS.includes(videoDuration) ? (
+            !ENABLED_VIDEO_DURATIONS.includes(videoDuration) ? (
             <button
               type="button"
               disabled
-              title="ความยาวนี้ยังอยู่ระหว่างพัฒนา ตอนนี้รองรับเฉพาะ 8 วินาที"
+              title={`ความยาวนี้ยังอยู่ระหว่างพัฒนา ตอนนี้รองรับเฉพาะ ${describeEnabledVideoDurations()}`}
               className="flex min-h-[42px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#DFE5F3] text-[13px] font-semibold opacity-60"
               style={{ color: "#687292" }}
             >

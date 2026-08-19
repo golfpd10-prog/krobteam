@@ -17,6 +17,10 @@ import {
   VIDEO_GENERATION_CREDIT_COST,
   type VideoDuration,
 } from "@/lib/studio-generation-costs";
+import {
+  describeEnabledVideoDurations,
+  ENABLED_VIDEO_DURATIONS,
+} from "@/lib/studio-video-capabilities";
 import { generateVideoAssetFile } from "@/lib/veo-video-creator";
 
 export const runtime = "nodejs";
@@ -37,17 +41,6 @@ const VIDEO_PLAN_MODEL = "gpt-4.1-mini";
 // planning call, so it gets its own plain-text pass through a stronger
 // model rather than fighting the planning model for space.
 const VIDEO_PROMPT_ENHANCER_MODEL = "gpt-4o";
-
-// Only "8" actually generates a real video right now -- Veo 3.1 caps a
-// single generation at 8s (confirmed live, 2026-08-15: durationSeconds=15
-// gets rejected with "Please provide a value between 4 and 8, inclusive").
-// Longer clips need Veo's video-extend chaining, which is unverified
-// against this plain-API setup and not built yet (see
-// veo-video-creator.ts's own comment). 15/30 stay priced (so the UI's
-// existing duration selector and credit math keep working) but rejected
-// here before any credit is touched, same "never charge for what wasn't
-// attempted" rule as the insufficient-credits path below.
-const VEO_ENABLED_DURATIONS: VideoDuration[] = ["8"];
 
 type StudioChatMode = "image" | "video";
 
@@ -605,11 +598,11 @@ export async function POST(request: NextRequest) {
     // Commit-to-generate path: review is off (approvedStoryboard/
     // reviewScript both absent, same request shape as before this
     // feature existed), or the seller approved a reviewed script.
-    // Rejected before any credit is touched -- see VEO_ENABLED_DURATIONS'
-    // own comment on why 15/30 aren't real yet despite being
-    // priced/selectable in the wizard's UI.
-    if (!VEO_ENABLED_DURATIONS.includes(videoDuration)) {
-      const notYetAnswer = `ตอนนี้ระบบสร้างวิดีโอจริงรองรับเฉพาะความยาว 8 วินาทีค่ะ ความยาว ${videoDuration} วินาทียังอยู่ระหว่างพัฒนา`;
+    // Rejected before any credit is touched -- see
+    // studio-video-capabilities.ts's own comment on why 15/30 aren't real
+    // yet despite being priced/selectable in the wizard's UI.
+    if (!ENABLED_VIDEO_DURATIONS.includes(videoDuration)) {
+      const notYetAnswer = `ตอนนี้ระบบสร้างวิดีโอจริงรองรับเฉพาะความยาว ${describeEnabledVideoDurations()}ค่ะ ความยาว ${videoDuration} วินาทียังอยู่ระหว่างพัฒนา`;
 
       await appendMessageLog({
         sessionId,

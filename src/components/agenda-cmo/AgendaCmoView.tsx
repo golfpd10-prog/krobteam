@@ -110,19 +110,115 @@ type LoggedPost = {
   status: string;
   facebookPostId: string | null;
   dateForCalendar: string;
+  // 2026-08-20 audit pass, decision #1: null for a job created before
+  // post_groups existed (or whose group was hard-deleted) -- grouped as a
+  // singleton of one, see groupLoggedPosts below.
+  postGroupId: number | null;
+  groupStatus: string | null;
 };
 
+// Per-channel status (one publishing_jobs row).
 const LOGGED_STATUS_LABEL: Record<string, string> = {
   pending: "กำลังโพสต์",
+  retrying: "กำลังลองใหม่",
   posted: "โพสต์แล้ว",
   failed: "ล้มเหลว",
 };
 
 const LOGGED_STATUS_CLASS: Record<string, string> = {
   pending: "bg-owner-warning-bg text-owner-warning",
+  retrying: "bg-owner-warning-bg text-owner-warning",
   posted: "bg-owner-good-bg text-owner-good",
   failed: "bg-owner-critical-bg text-owner-critical",
 };
+
+// Aggregate (whole post_group) status -- see marketing/calendar/route.ts's
+// group_status CTE for the precedence this mirrors. Deliberately a
+// separate vocabulary from LOGGED_STATUS_LABEL/CLASS above: 'published'
+// and 'posted' mean the same thing at different levels (group vs single
+// channel) but are never interchanged, so a reader can't misread a
+// group-level "published" as if every job independently used that exact
+// string.
+const GROUP_STATUS_LABEL: Record<string, string> = {
+  queued: "รอคิว",
+  publishing: "กำลังโพสต์",
+  published: "โพสต์แล้วทุกช่องทาง",
+  partially_failed: "สำเร็จบางส่วน",
+  failed: "ล้มเหลวทุกช่องทาง",
+};
+
+const GROUP_STATUS_CLASS: Record<string, string> = {
+  queued: "bg-owner-plane text-owner-ink-2",
+  publishing: "bg-owner-warning-bg text-owner-warning",
+  published: "bg-owner-good-bg text-owner-good",
+  partially_failed: "bg-amber-100 text-amber-800",
+  failed: "bg-owner-critical-bg text-owner-critical",
+};
+
+// A single post_group's channels, plus its aggregate status -- the unit
+// the calendar's "โพสต์ไปแล้ว" views render one card per, instead of one
+// card per publishing_jobs row (2026-08-20 audit pass, decision #1: "must
+// not show a multi-channel post as several apparently-unrelated separate
+// cards").
+type LoggedPostGroup = {
+  // postGroupId as a string, or `single-<jobId>` for a null-group job --
+  // stable across re-renders so the expand/collapse Set below keeps
+  // working after a refetch.
+  key: string;
+  postGroupId: number | null;
+  dateForCalendar: string;
+  aggregateStatus: string;
+  channels: LoggedPost[];
+};
+
+// pending/retrying collapse onto the group vocabulary the same way the
+// calendar route's own CTE does, for the singleton (ungrouped) case where
+// there's no SQL aggregate to read groupStatus from.
+function singleJobAggregateStatus(status: string): string {
+  if (status === "posted") return "published";
+  if (status === "failed") return "failed";
+  if (status === "retrying") return "publishing";
+  return "queued";
+}
+
+function groupLoggedPosts(posts: LoggedPost[]): LoggedPostGroup[] {
+  const groups = new Map<string, LoggedPostGroup>();
+
+  for (const post of posts) {
+    const key =
+      post.postGroupId !== null ? `group-${post.postGroupId}` : `single-${post.id}`;
+
+    const existing = groups.get(key);
+
+    if (existing) {
+      existing.channels.push(post);
+      // Earliest attempt is the representative time/day for the whole
+      // card -- matches how a single job's own dateForCalendar already
+      // worked before grouping existed.
+      if (
+        new Date(post.dateForCalendar).getTime() <
+        new Date(existing.dateForCalendar).getTime()
+      ) {
+        existing.dateForCalendar = post.dateForCalendar;
+      }
+
+      continue;
+    }
+
+    groups.set(key, {
+      key,
+      postGroupId: post.postGroupId,
+      dateForCalendar: post.dateForCalendar,
+      aggregateStatus:
+        post.postGroupId !== null && post.groupStatus
+          ? post.groupStatus
+          : singleJobAggregateStatus(post.status),
+      channels: [post],
+    });
+  }
+
+  return Array.from(groups.values());
+}
 
 // UX audit Phase 1C (2026-08-17) -- List view's review-workflow tabs.
 // "อนุมัติแล้ว" and "ตั้งเวลา" (the Owner's original 5-state ask) are
@@ -326,31 +422,91 @@ function PostCard({
 // Read-only -- past attempts are a historical record (publishing_jobs),
 // there's nothing here to edit or reschedule, same reasoning as why
 // Marketing's old calendar tab never had an edit action on these either.
-function LoggedPostCard({ post }: { post: LoggedPost }) {
+// One card per post_group (2026-08-20 audit pass, decision #1) -- a
+// single-channel post still renders through here (channels.length === 1),
+// just with the per-channel breakdown collapsed by default and nothing
+// odd-looking about it (the expand toggle only appears once there's
+// actually more than one channel to break down).
+function LoggedPostGroupCard({
+  group,
+  isExpanded,
+  onToggleExpanded,
+}: {
+  group: LoggedPostGroup;
+  isExpanded: boolean;
+  onToggleExpanded: () => void;
+}) {
+  const isMultiChannel = group.channels.length > 1;
+  const first = group.channels[0];
+
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-dashed border-owner-border bg-owner-plane p-3.5">
-      <div className="min-w-[180px] flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[13px] font-semibold text-owner-ink">
-            {formatScheduledAt(post.dateForCalendar)}
-          </span>
-          <span
-            className={[
-              "rounded-full px-2 py-0.5 text-[10.5px] font-semibold",
-              LOGGED_STATUS_CLASS[post.status] ??
-                "bg-owner-plane text-owner-ink-2",
-            ].join(" ")}
-          >
-            {LOGGED_STATUS_LABEL[post.status] ?? post.status}
-          </span>
-        </div>
-        <div className="text-[11.5px] text-owner-ink-2">{post.pageName}</div>
-        {post.caption && (
-          <div className="mt-0.5 truncate text-[11.5px] text-owner-muted">
-            {post.caption}
+    <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane p-3.5">
+      <button
+        type="button"
+        onClick={isMultiChannel ? onToggleExpanded : undefined}
+        aria-expanded={isMultiChannel ? isExpanded : undefined}
+        className="flex w-full flex-wrap items-center gap-3 text-left"
+        style={{ cursor: isMultiChannel ? "pointer" : "default" }}
+      >
+        <div className="min-w-[180px] flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[13px] font-semibold text-owner-ink">
+              {formatScheduledAt(group.dateForCalendar)}
+            </span>
+            <span
+              className={[
+                "rounded-full px-2 py-0.5 text-[10.5px] font-semibold",
+                GROUP_STATUS_CLASS[group.aggregateStatus] ??
+                  "bg-owner-plane text-owner-ink-2",
+              ].join(" ")}
+            >
+              {GROUP_STATUS_LABEL[group.aggregateStatus] ?? group.aggregateStatus}
+            </span>
           </div>
+          <div className="text-[11.5px] text-owner-ink-2">
+            {isMultiChannel
+              ? `${group.channels.length} ช่องทาง: ${group.channels
+                  .map((c) => c.pageName)
+                  .join(", ")}`
+              : first.pageName}
+          </div>
+          {first.caption && (
+            <div className="mt-0.5 truncate text-[11.5px] text-owner-muted">
+              {first.caption}
+            </div>
+          )}
+        </div>
+        {isMultiChannel && (
+          <span
+            className="shrink-0 text-[11px] font-semibold text-owner-brand"
+            aria-hidden="true"
+          >
+            {isExpanded ? "ซ่อนรายละเอียด" : "ดูแยกช่องทาง"}
+          </span>
         )}
-      </div>
+      </button>
+
+      {isMultiChannel && isExpanded && (
+        <div className="mt-2.5 space-y-1.5 border-t border-owner-border pt-2.5">
+          {group.channels.map((channel) => (
+            <div
+              key={channel.id}
+              className="flex flex-wrap items-center gap-1.5 text-[11.5px]"
+            >
+              <span
+                className={[
+                  "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                  LOGGED_STATUS_CLASS[channel.status] ??
+                    "bg-owner-plane text-owner-ink-2",
+                ].join(" ")}
+              >
+                {LOGGED_STATUS_LABEL[channel.status] ?? channel.status}
+              </span>
+              <span className="text-owner-ink-2">{channel.pageName}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -432,6 +588,13 @@ export default function AgendaCmoView({
   // and lets both PostCard render sites (list view + calendar day panel)
   // share one set instead of each guessing independently.
   const [brokenImageIds, setBrokenImageIds] = useState<Set<number>>(
+    new Set(),
+  );
+  // Which LoggedPostGroup.key values currently show their per-channel
+  // breakdown -- a plain Set works fine here since day-panel and (if the
+  // same group ever appeared twice, which it can't) any other render site
+  // would want independent expand state anyway.
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(
     new Set(),
   );
 
@@ -643,13 +806,20 @@ export default function AgendaCmoView({
     return map;
   }, [filteredPosts]);
 
-  const loggedByDay = useMemo(() => {
-    const map = new Map<string, LoggedPost[]>();
+  // Grouped BEFORE bucketing by day (2026-08-20 audit pass, decision #1)
+  // -- a multi-channel post's jobs always share the same post_group_id
+  // regardless of which day each channel's individual posted_at/
+  // created_at falls on, so grouping first and then bucketing by the
+  // group's (earliest) representative date is what keeps every channel
+  // of one submission on the same day cell/panel entry together.
+  const loggedGroupsByDay = useMemo(() => {
+    const groups = groupLoggedPosts(filteredLoggedPosts);
+    const map = new Map<string, LoggedPostGroup[]>();
 
-    for (const post of filteredLoggedPosts) {
-      const key = dateKey(post.dateForCalendar);
+    for (const group of groups) {
+      const key = dateKey(group.dateForCalendar);
       const existing = map.get(key) ?? [];
-      existing.push(post);
+      existing.push(group);
       map.set(key, existing);
     }
 
@@ -735,7 +905,9 @@ export default function AgendaCmoView({
   const selectedScheduled = selectedDay
     ? postsByDay.get(selectedDay) ?? []
     : [];
-  const selectedLogged = selectedDay ? loggedByDay.get(selectedDay) ?? [] : [];
+  const selectedLogged = selectedDay
+    ? loggedGroupsByDay.get(selectedDay) ?? []
+    : [];
 
   return (
     <div className="mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-7 sm:py-8">
@@ -954,7 +1126,7 @@ export default function AgendaCmoView({
 
                 const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
                 const dayScheduled = postsByDay.get(key) ?? [];
-                const dayLogged = loggedByDay.get(key) ?? [];
+                const dayLogged = loggedGroupsByDay.get(key) ?? [];
                 const isSelected = selectedDay === key;
 
                 return (
@@ -992,18 +1164,25 @@ export default function AgendaCmoView({
                             }}
                           />
                         ))}
-                        {dayLogged.slice(0, 3).map((post) => (
+                        {/* One dot per post_group now, not per channel job
+                            -- a 3-channel post used to draw 3 indistinct
+                            ringed dots on the same day; now it's exactly
+                            one, colored by the group's own aggregate
+                            status. */}
+                        {dayLogged.slice(0, 3).map((group) => (
                           <span
-                            key={`l-${post.id}`}
+                            key={`l-${group.key}`}
                             className="h-1.5 w-1.5 rounded-full"
                             style={{
                               background: "transparent",
                               border: `1.5px solid ${
-                                post.status === "posted"
+                                group.aggregateStatus === "published"
                                   ? "#0CA30C"
-                                  : post.status === "failed"
+                                  : group.aggregateStatus === "failed"
                                     ? "#D03B3B"
-                                    : "#C98500"
+                                    : group.aggregateStatus === "partially_failed"
+                                      ? "#C98500"
+                                      : "#687292"
                               }`,
                             }}
                           />
@@ -1108,8 +1287,23 @@ export default function AgendaCmoView({
                   โพสต์ไปแล้ว
                 </div>
                 <div className="space-y-2.5">
-                  {selectedLogged.map((post) => (
-                    <LoggedPostCard key={post.id} post={post} />
+                  {selectedLogged.map((group) => (
+                    <LoggedPostGroupCard
+                      key={group.key}
+                      group={group}
+                      isExpanded={expandedGroupKeys.has(group.key)}
+                      onToggleExpanded={() =>
+                        setExpandedGroupKeys((current) => {
+                          const next = new Set(current);
+                          if (next.has(group.key)) {
+                            next.delete(group.key);
+                          } else {
+                            next.add(group.key);
+                          }
+                          return next;
+                        })
+                      }
+                    />
                   ))}
                 </div>
               </div>

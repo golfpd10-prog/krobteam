@@ -72,6 +72,260 @@ async function fileFromMediaUrl(
   });
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDuration(seconds: number): string {
+  const whole = Math.round(seconds);
+  const minutes = Math.floor(whole / 60);
+  const remainingSeconds = whole % 60;
+  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+// Item #3 (2026-08-20 audit pass): the exact IANA zone name alone
+// ("Asia/Bangkok") doesn't tell a non-technical reader the actual UTC
+// offset -- this pairs it with a "+7"/"-4:30"-style offset computed FROM
+// the specific instant being scheduled (not just "now"), so a zone that
+// does observe DST (Thailand doesn't, but the code makes no
+// Thailand-only assumption) shows the correct offset for that particular
+// date rather than whatever offset happens to be in effect today.
+function formatTimezoneLabel(atDate: Date): string {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "shortOffset",
+  }).formatToParts(atDate);
+  const offsetPart = parts.find((part) => part.type === "timeZoneName");
+  const offset = offsetPart ? offsetPart.value.replace("GMT", "UTC") : "";
+  return offset ? `${timeZone} (${offset})` : timeZone;
+}
+
+// datetime-local's value/min/max attributes are local wall-clock strings
+// with no timezone info attached (the browser interprets them in the
+// user's own OS timezone) -- Date's own toISOString() would wrongly
+// convert to UTC first, silently shifting what shows in the field. This
+// formats the LOCAL wall-clock time instead, which is what the input
+// element actually expects.
+function toDatetimeLocalValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// "validate times too soon to realistically process" -- there's no
+// auto-publish worker yet (explicitly out of scope this round, see the
+// Schedule confirm dialog's own description text), so nothing actually
+// processes a scheduled post automatically today; this lead time exists
+// so the UI doesn't accept a nonsensical "in the past" or "30 seconds
+// from now" value ahead of that future worker, not because anything
+// currently races against it.
+const MIN_SCHEDULE_LEAD_MINUTES = 5;
+
+function validateScheduledAt(
+  scheduledAtValue: string,
+  now: Date,
+): string | null {
+  if (!scheduledAtValue) {
+    return null;
+  }
+
+  const target = new Date(scheduledAtValue);
+
+  if (Number.isNaN(target.getTime())) {
+    return "รูปแบบวันเวลาไม่ถูกต้อง";
+  }
+
+  if (target.getTime() < now.getTime()) {
+    return "เลือกเวลาที่ยังไม่ผ่านไปแล้ว";
+  }
+
+  const minutesFromNow = (target.getTime() - now.getTime()) / 60000;
+
+  if (minutesFromNow < MIN_SCHEDULE_LEAD_MINUTES) {
+    return `เลือกเวลาที่ห่างจากตอนนี้อย่างน้อย ${MIN_SCHEDULE_LEAD_MINUTES} นาที`;
+  }
+
+  return null;
+}
+
+function simplifyAspectRatio(width: number, height: number): string {
+  function gcd(a: number, b: number): number {
+    return b === 0 ? a : gcd(b, a % b);
+  }
+  const divisor = gcd(width, height) || 1;
+  return `${width / divisor}:${height / divisor}`;
+}
+
+// Item #2 of the Studio -> Post audit (2026-08-20): a single, larger
+// preview that works for either a picked library asset OR a freshly
+// uploaded file, replacing the old tiny (w-32) upload-only thumbnail --
+// so the Owner can actually verify the right file was chosen before
+// posting/scheduling, regardless of which of the two selection paths they
+// used. Deliberately reads dimensions/duration/file size off the media
+// element itself (onLoadedMetadata / a same-origin HEAD request) instead
+// of a new DB column -- studio_assets has no width/height/duration/size
+// columns today, and this needs none: the browser already has to load
+// the media to show it.
+function SelectedAssetPreview({
+  fileUrl,
+  fileName,
+  mediaType,
+  fileSizeBytes,
+  posted,
+  scheduled,
+  onRemove,
+}: {
+  fileUrl: string;
+  fileName: string;
+  mediaType: "image" | "video";
+  fileSizeBytes: number | null;
+  posted?: boolean;
+  scheduled?: boolean;
+  onRemove: () => void;
+}) {
+  const [dimensions, setDimensions] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+
+  // A new fileUrl (different file picked) means the old dimensions/
+  // duration no longer apply -- without this, briefly showing the
+  // PREVIOUS file's metadata under the new file's thumbnail would be
+  // actively misleading, worse than showing nothing.
+  useEffect(() => {
+    setDimensions(null);
+    setDurationSeconds(null);
+  }, [fileUrl]);
+
+  const metadataParts: string[] = [fileName];
+  if (fileSizeBytes !== null) metadataParts.push(formatFileSize(fileSizeBytes));
+  if (dimensions) {
+    metadataParts.push(`${dimensions.width}×${dimensions.height}`);
+    metadataParts.push(simplifyAspectRatio(dimensions.width, dimensions.height));
+  }
+  if (durationSeconds !== null) metadataParts.push(formatDuration(durationSeconds));
+
+  return (
+    <div className="mb-4 flex flex-wrap items-start gap-3 rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] p-3">
+      <button
+        type="button"
+        onClick={() => setIsLightboxOpen(true)}
+        aria-label={`Enlarge preview of ${fileName}`}
+        className="flex h-40 w-40 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[#DFE5F3] bg-white sm:h-56 sm:w-56"
+      >
+        {mediaType === "video" ? (
+          <video
+            src={fileUrl}
+            preload="metadata"
+            muted
+            className="h-full w-full object-contain"
+            onLoadedMetadata={(event) => {
+              const video = event.currentTarget;
+              setDurationSeconds(video.duration);
+              setDimensions({
+                width: video.videoWidth,
+                height: video.videoHeight,
+              });
+            }}
+          />
+        ) : (
+          <img
+            src={fileUrl}
+            alt={`Preview of ${fileName}`}
+            className="h-full w-full object-contain"
+            onLoad={(event) => {
+              const img = event.currentTarget;
+              setDimensions({
+                width: img.naturalWidth,
+                height: img.naturalHeight,
+              });
+            }}
+          />
+        )}
+      </button>
+
+      <div className="min-w-[160px] flex-1">
+        <div className="mb-1 flex flex-wrap items-center gap-1.5">
+          {posted && (
+            <span className="rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              โพสแล้ว
+            </span>
+          )}
+          {scheduled && (
+            <span className="rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              ตั้งเวลาแล้ว
+            </span>
+          )}
+        </div>
+
+        <p className="break-all text-[12.5px] text-[#101936]">
+          {metadataParts.join(" · ")}
+        </p>
+
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setIsLightboxOpen(true)}
+            className="min-h-11 rounded-[10px] border border-[#DFE5F3] px-3 text-[12px] font-semibold text-[#146BFF]"
+          >
+            ดูขนาดเต็ม
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            className="min-h-11 rounded-[10px] border border-[#DFE5F3] px-3 text-[12px] font-semibold text-[#D03B3B]"
+          >
+            ลบตัวเลือกนี้
+          </button>
+        </div>
+      </div>
+
+      {isLightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Full-size preview of ${fileName}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setIsLightboxOpen(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setIsLightboxOpen(false);
+          }}
+        >
+          {mediaType === "video" ? (
+            <video
+              src={fileUrl}
+              controls
+              autoPlay
+              className="max-h-full max-w-full"
+              onClick={(event) => event.stopPropagation()}
+            />
+          ) : (
+            <img
+              src={fileUrl}
+              alt={`Full-size preview of ${fileName}`}
+              className="max-h-full max-w-full object-contain"
+              onClick={(event) => event.stopPropagation()}
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsLightboxOpen(false)}
+            aria-label="Close full-size preview"
+            className="absolute right-4 top-4 min-h-11 min-w-11 rounded-full bg-white/90 text-[13px] font-semibold text-[#101936]"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [assets, setAssets] = useState<StudioAsset[]>([]);
   const [products, setProducts] = useState<StudioProduct[]>([]);
@@ -143,6 +397,10 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     };
   }, [uploadedFilePreviewUrl]);
 
+  const [selectedAssetFileSize, setSelectedAssetFileSize] = useState<
+    number | null
+  >(null);
+
   function toggleAccountSelected(accountId: number) {
     setSelectedAccountIds((current) =>
       current.includes(accountId)
@@ -203,6 +461,47 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
   const selectedProduct =
     products.find((product) => product.id === selectedProductId) ?? null;
+
+  // Recomputed on every render (cheap, no useMemo needed) -- re-evaluates
+  // against the current wall-clock time each time scheduledAt or anything
+  // else changes, so a value that was valid when typed but has since
+  // slipped into the past/too-soon window is caught before Schedule is
+  // clicked, not only at that click.
+  const scheduledAtValidationMessage = scheduledAt
+    ? validateScheduledAt(scheduledAt, new Date())
+    : null;
+
+  // Library assets have no stored file-size column (see
+  // SelectedAssetPreview's own comment) -- a same-origin HEAD request
+  // reads it off the actual file being served, same URL the <img>/<video>
+  // preview already trusts. Cancelled/ignored if the selection changes
+  // again before it resolves, so a slow HEAD for a previously-selected
+  // asset can never overwrite the size shown for whatever is selected now.
+  useEffect(() => {
+    if (!selectedAsset) {
+      setSelectedAssetFileSize(null);
+      return;
+    }
+
+    let isCancelled = false;
+    setSelectedAssetFileSize(null);
+
+    fetch(selectedAsset.fileUrl, { method: "HEAD" })
+      .then((response) => {
+        if (isCancelled) return;
+        const contentLength = response.headers.get("content-length");
+        setSelectedAssetFileSize(
+          contentLength ? Number(contentLength) : null,
+        );
+      })
+      .catch(() => {
+        if (!isCancelled) setSelectedAssetFileSize(null);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedAsset]);
 
   async function handleSuggestCaption() {
     // Product context (ชื่อ/คำอธิบายสินค้าที่เลือกไว้) takes priority when
@@ -445,6 +744,16 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       return;
     }
 
+    const scheduleValidationError = validateScheduledAt(
+      scheduledAt,
+      new Date(),
+    );
+
+    if (scheduleValidationError) {
+      setScheduleResult({ status: "error", message: scheduleValidationError });
+      return;
+    }
+
     setScheduleResult({ status: "idle" });
     setScheduleIdempotencyKey(crypto.randomUUID());
     setPendingAction("schedule");
@@ -481,6 +790,16 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         status: "error",
         message: "Please specify the date and time to schedule",
       });
+      return;
+    }
+
+    const scheduleValidationError = validateScheduledAt(
+      scheduledAt,
+      new Date(),
+    );
+
+    if (scheduleValidationError) {
+      setScheduleResult({ status: "error", message: scheduleValidationError });
       return;
     }
 
@@ -646,24 +965,31 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         className="sr-only"
       />
 
-      {/* Preview of the just-picked file, before it's ever uploaded --
-          confirms the right file was chosen before hitting Post/Schedule. */}
+      {/* Item #2 (2026-08-20 audit pass): one unified, larger preview
+          covering whichever selection method was used (library pick or
+          fresh upload) -- confirms the right file was chosen before
+          hitting Post/Schedule, with real metadata instead of a tiny
+          unlabeled thumbnail. */}
+      {selectedAsset && (
+        <SelectedAssetPreview
+          fileUrl={selectedAsset.fileUrl}
+          fileName={selectedAsset.fileUrl.split("/").pop() ?? "asset"}
+          mediaType={selectedAsset.type}
+          fileSizeBytes={selectedAssetFileSize}
+          posted={selectedAsset.posted}
+          scheduled={selectedAsset.scheduled}
+          onRemove={() => setSelectedAssetId(null)}
+        />
+      )}
+
       {uploadedFile && uploadedFilePreviewUrl && (
-        <div className="mb-4 w-32 overflow-hidden rounded-[10px] border border-[#DFE5F3]">
-          {uploadedFile.type.startsWith("video/") ? (
-            <video
-              src={uploadedFilePreviewUrl}
-              controls
-              className="aspect-square w-full object-cover"
-            />
-          ) : (
-            <img
-              src={uploadedFilePreviewUrl}
-              alt="Preview of the selected file"
-              className="aspect-square w-full object-cover"
-            />
-          )}
-        </div>
+        <SelectedAssetPreview
+          fileUrl={uploadedFilePreviewUrl}
+          fileName={uploadedFile.name}
+          mediaType={uploadedFile.type.startsWith("video/") ? "video" : "image"}
+          fileSizeBytes={uploadedFile.size}
+          onRemove={() => setUploadedFile(null)}
+        />
       )}
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
@@ -757,13 +1083,46 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             handleSchedule's comment) -- shows up on the Agenda CMO page,
             nothing auto-publishes. min-h-11 (44px) matches the standard
             minimum accessible touch-target size -- the old py-2.5 sizing
-            was too small to hit reliably, especially on mobile. */}
-        <input
-          type="datetime-local"
-          value={scheduledAt}
-          onChange={(event) => setScheduledAt(event.target.value)}
-          className="min-h-11 min-w-[200px] rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-3 text-[14px] text-[#101936]"
-        />
+            was too small to hit reliably, especially on mobile.
+            Item #3 (2026-08-20 audit pass): explicit label (was
+            previously unlabeled -- only distinguishable by position next
+            to the Post/Schedule buttons), explicit timezone text next to
+            it (Intl.DateTimeFormat, not a hardcoded "Asia/Bangkok" --
+            correct if this admin panel is ever used from another
+            timezone), a `min` that disables picking a past date/time, and
+            inline validation text for "too soon" -- all client-side UX
+            only; the backend is the actual source of truth (stores UTC,
+            never trusts this field's validity on its own). */}
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="studio-post-scheduled-at"
+            className="text-[11.5px] font-semibold text-[#687292]"
+          >
+            วันเวลาที่ต้องการตั้งเวลา ({formatTimezoneLabel(new Date())})
+          </label>
+          <input
+            id="studio-post-scheduled-at"
+            type="datetime-local"
+            value={scheduledAt}
+            min={toDatetimeLocalValue(new Date())}
+            aria-describedby={
+              scheduledAtValidationMessage
+                ? "studio-post-scheduled-at-error"
+                : undefined
+            }
+            aria-invalid={scheduledAtValidationMessage ? true : undefined}
+            onChange={(event) => setScheduledAt(event.target.value)}
+            className="min-h-11 min-w-[200px] rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-3 text-[14px] text-[#101936]"
+          />
+          {scheduledAtValidationMessage && (
+            <p
+              id="studio-post-scheduled-at-error"
+              className="text-[11.5px] font-semibold text-[#D03B3B]"
+            >
+              {scheduledAtValidationMessage}
+            </p>
+          )}
+        </div>
 
         <button
           type="button"
@@ -910,13 +1269,21 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         >
           <div className="space-y-3">
             <div className="flex items-center gap-3 rounded-[12px] border border-[#DFE5F3] bg-[#F6F9FF] p-2.5">
-              {(selectedAsset?.fileUrl ?? uploadedFilePreviewUrl) && (
-                <img
-                  src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
-                  alt=""
-                  className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
-                />
-              )}
+              {(selectedAsset?.fileUrl ?? uploadedFilePreviewUrl) &&
+                (selectedAsset?.type === "video" ||
+                uploadedFile?.type.startsWith("video/") ? (
+                  <video
+                    src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
+                    muted
+                    className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
+                  />
+                ) : (
+                  <img
+                    src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
+                  />
+                ))}
               <div className="min-w-0 flex-1 text-[12px] text-[#101936]">
                 <div className="truncate font-semibold">
                   {selectedAsset
@@ -968,7 +1335,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                     ? `ตั้งเวลา: ${new Date(scheduledAt).toLocaleString("th-TH", {
                         dateStyle: "medium",
                         timeStyle: "short",
-                      })} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
+                      })} (${formatTimezoneLabel(new Date(scheduledAt))})`
                     : "ตั้งเวลา"}
               </p>
             </div>

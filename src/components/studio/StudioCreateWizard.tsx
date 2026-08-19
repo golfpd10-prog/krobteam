@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import ConfirmDialog from "@/components/studio/ConfirmDialog";
 import StudioEntityModal from "@/components/studio/StudioEntityModal";
 import StudioProductCatalogModal from "@/components/studio/StudioProductCatalogModal";
 import {
@@ -175,6 +176,12 @@ export default function StudioCreateWizard({
   const [extraDetails, setExtraDetails] = useState("");
   const [videoDuration, setVideoDuration] = useState<VideoDuration>("8");
   const [openStep, setOpenStep] = useState<WizardStepKey | null>(1);
+  // Item #5 (2026-08-19): "generate" opens this confirmation instead of
+  // generating immediately -- cost is shown again here before the credit
+  // is actually spent. Kept open for the full handleGenerate() duration
+  // (isConfirming={isGenerating} below) rather than closing right away,
+  // so the confirm button's loading state is real, not a one-frame flash.
+  const [isGenerateConfirmOpen, setIsGenerateConfirmOpen] = useState(false);
   const [addEntityType, setAddEntityType] = useState<
     "character" | "product" | null
   >(null);
@@ -342,6 +349,50 @@ export default function StudioCreateWizard({
   const remainingCredit = balance === null ? null : balance - creditCost;
   const hasInsufficientCredit =
     remainingCredit !== null && remainingCredit < 0;
+  // Item #5 (2026-08-19): balance hasn't loaded yet -- distinct from
+  // hasInsufficientCredit (which was previously false in this state too,
+  // since remainingCredit was also null -- silently NOT blocking the
+  // generate button while the real balance was still unknown).
+  const isCreditBalanceLoading = balance === null;
+
+  // Item #4/#5 (2026-08-19): "สรุปก่อนสร้าง" -- shown both in the right-hand
+  // panel (replacing the old bare emoji+product placeholder, which was
+  // mislabeled "ตัวอย่าง"/"Preview" despite never having rendered anything
+  // real) and again inside the generate-confirmation dialog, from this one
+  // computed list so the two can never drift out of sync.
+  const summaryFields: { label: string; value: string }[] = [
+    { label: "ประเภทงาน", value: contentType === "video" ? "วิดีโอ" : "รูปภาพ" },
+    ...(contentType === "video"
+      ? [
+          {
+            label: "ความยาววิดีโอ",
+            value:
+              VIDEO_DURATION_CAPABILITIES.find((c) => c.key === videoDuration)
+                ?.label ?? videoDuration,
+          },
+        ]
+      : []),
+    { label: "คาแรกเตอร์", value: selectedCharacter?.name ?? "ไม่ใช้คาแรกเตอร์" },
+    { label: "สินค้า", value: selectedProduct?.name ?? "ไม่ใช้สินค้า" },
+    { label: "องค์ประกอบภาพ", value: selectedComposition.label },
+    { label: "พื้นหลัง", value: selectedBackground.label },
+    { label: "สไตล์", value: selectedStyle.label },
+    { label: "การพูดและมูดอารมณ์", value: selectedMood.label },
+    {
+      label: "ขนาด",
+      value: format
+        ? (FORMAT_OPTIONS.find((f) => f.key === format)?.label ?? "ยังไม่ได้ระบุ")
+        : "ยังไม่ได้ระบุ",
+    },
+    { label: "เครดิตที่ต้องใช้", value: `${creditCost.toLocaleString("th-TH")} เครดิต` },
+    {
+      label: "เครดิตคงเหลือหลังสร้าง",
+      value:
+        remainingCredit === null
+          ? "…"
+          : `${remainingCredit.toLocaleString("th-TH")} เครดิต`,
+    },
+  ];
 
   // Structured wizard picks -> one natural-language prompt for the
   // existing /api/krobstudio/chat endpoint, which only ever accepted a
@@ -388,7 +439,7 @@ export default function StudioCreateWizard({
   // (the review-on flow, after the seller approves a plan) -- omitted, this
   // is the exact same one-shot request the review-off flow always sent.
   async function handleGenerate(approvedStoryboard?: string) {
-    if (isGenerating || hasInsufficientCredit) {
+    if (isGenerating || hasInsufficientCredit || isCreditBalanceLoading) {
       return;
     }
 
@@ -461,10 +512,16 @@ export default function StudioCreateWizard({
     }
   }
 
-  function handleApproveScript() {
-    if (pendingScript) {
-      void handleGenerate(pendingScript);
-    }
+  // Item #5 (2026-08-19): the shared confirm dialog's onConfirm -- covers
+  // both trigger points (the bottom summary bar's direct generate button,
+  // and the script-review panel's "ทำคลิปจากสคริปนี้" button). pendingScript
+  // being set is exactly how the review flow was already distinguished
+  // from the one-shot flow (see handleGenerate's own comment on
+  // approvedStoryboard), so checking it here correctly routes either
+  // path without needing to track which button opened the dialog.
+  async function handleConfirmGenerate() {
+    await handleGenerate(pendingScript ?? undefined);
+    setIsGenerateConfirmOpen(false);
   }
 
   // Fresh plan or a revision -- both free (see the chat route's
@@ -1172,58 +1229,70 @@ export default function StudioCreateWizard({
         )}
       </section>
 
-      {/* Live preview -- a text/graphic summary of the current selections,
-          not a per-keystroke rendered image (that would mean calling the
-          paid generation API on every change). Once a real generation
-          succeeds, the actual generated image replaces this placeholder --
-          that part is real, not mocked. */}
+      {/* Item #4 (2026-08-19): "ตัวอย่าง"/"Preview" is reserved for when
+          resultAssetUrl holds an actual rendered image/video -- before
+          that (including while a generation is in flight), this panel is
+          "สรุปก่อนสร้าง", a structured summary of the current selections
+          and cost, not a preview of anything that doesn't exist yet. */}
       <aside className="w-full shrink-0 lg:w-[300px]">
         <div className="rounded-[18px] border border-[#DFE5F3] bg-white p-4 shadow-[0_10px_30px_rgba(16,25,54,0.04)]">
           <div className="mb-3 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#e79a5e]" />
-            ตัวอย่าง
+            {resultAssetUrl ? "ตัวอย่าง" : "สรุปก่อนสร้าง"}
           </div>
 
-          <div className="mx-auto flex aspect-[4/5] w-full max-w-[210px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[#DFE5F3] bg-[#F6F9FF] p-4 text-center">
-            {isGenerating && contentType === "video" ? (
-              // Real elapsed time, not a fake progress bar -- see
-              // videoElapsedSeconds' own comment on why a percentage isn't
-              // available (Veo's operation object has no such field).
-              <>
-                <span className="text-[26px]">🎬</span>
-                <p className="text-[11px] font-semibold text-[#101936]">
-                  กำลังสร้างวิดีโอ...
-                </p>
-                <p className="text-[10px] text-[#687292]">
-                  {videoElapsedSeconds} วินาที (ปกติใช้เวลา 1-2 นาที)
-                </p>
-              </>
-            ) : resultAssetUrl && resultAssetType === "video" ? (
-              <video
-                src={resultAssetUrl}
-                controls
-                className="h-full w-full rounded-[12px] object-cover"
-              />
-            ) : resultAssetUrl ? (
-              <img
-                src={resultAssetUrl}
-                alt="ผลงานที่สร้าง"
-                className="h-full w-full rounded-[12px] object-cover"
-              />
-            ) : (
-              <>
-                <span className="text-[26px]">
-                  {selectedCharacter ? "🙂" : "✦"}
-                </span>
-                <p className="text-[11px] font-semibold text-[#101936]">
-                  {selectedProduct?.name ?? "ไม่ใช้สินค้า"}
-                </p>
-                <p className="text-[10px] text-[#687292]">
-                  {selectedComposition.label} · {selectedStyle.label}
-                </p>
-              </>
-            )}
-          </div>
+          {isGenerating || resultAssetUrl ? (
+            <div className="mx-auto flex aspect-[4/5] w-full max-w-[210px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[#DFE5F3] bg-[#F6F9FF] p-4 text-center">
+              {isGenerating && contentType === "video" ? (
+                // Real elapsed time, not a fake progress bar -- see
+                // videoElapsedSeconds' own comment on why a percentage
+                // isn't available (Veo's operation object has no such
+                // field).
+                <>
+                  <span className="text-[26px]">🎬</span>
+                  <p className="text-[11px] font-semibold text-[#101936]">
+                    กำลังสร้างวิดีโอ...
+                  </p>
+                  <p className="text-[10px] text-[#687292]">
+                    {videoElapsedSeconds} วินาที (ปกติใช้เวลา 1-2 นาที)
+                  </p>
+                </>
+              ) : isGenerating ? (
+                <>
+                  <span className="text-[26px]">🎨</span>
+                  <p className="text-[11px] font-semibold text-[#101936]">
+                    กำลังสร้างรูปภาพ...
+                  </p>
+                </>
+              ) : resultAssetUrl && resultAssetType === "video" ? (
+                <video
+                  src={resultAssetUrl}
+                  controls
+                  className="h-full w-full rounded-[12px] object-cover"
+                />
+              ) : (
+                <img
+                  src={resultAssetUrl!}
+                  alt="ผลงานที่สร้าง"
+                  className="h-full w-full rounded-[12px] object-cover"
+                />
+              )}
+            </div>
+          ) : (
+            <ul className="space-y-1.5">
+              {summaryFields.map((field) => (
+                <li
+                  key={field.label}
+                  className="flex items-center justify-between gap-2 text-[11.5px]"
+                >
+                  <span className="text-[#687292]">{field.label}</span>
+                  <span className="max-w-[55%] truncate text-right font-semibold text-[#101936]">
+                    {field.value}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           {error && (
             <p className="mt-3 text-[11.5px] font-semibold text-[#D03B3B]">
@@ -1278,8 +1347,10 @@ export default function StudioCreateWizard({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={handleApproveScript}
-                  disabled={isGenerating || hasInsufficientCredit}
+                  onClick={() => setIsGenerateConfirmOpen(true)}
+                  disabled={
+                    isGenerating || hasInsufficientCredit || isCreditBalanceLoading
+                  }
                   className="flex min-h-[38px] flex-1 items-center justify-center rounded-[10px] bg-[#101936] text-[12.5px] font-semibold disabled:opacity-50"
                   style={{ color: "#F3F6FF" }}
                 >
@@ -1340,7 +1411,19 @@ export default function StudioCreateWizard({
             </div>
           </div>
 
-          {hasInsufficientCredit ? (
+          {isCreditBalanceLoading ? (
+            // Item #5 (2026-08-19): distinct from hasInsufficientCredit --
+            // don't let the seller generate before we actually know their
+            // real balance.
+            <button
+              type="button"
+              disabled
+              className="flex min-h-[42px] w-full cursor-not-allowed items-center justify-center rounded-[10px] border border-[#DFE5F3] text-[13px] font-semibold opacity-60"
+              style={{ color: "#687292" }}
+            >
+              กำลังโหลดเครดิต...
+            </button>
+          ) : hasInsufficientCredit ? (
             <Link
               href="/app/billing"
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#C98500] text-[13px] font-semibold"
@@ -1375,7 +1458,7 @@ export default function StudioCreateWizard({
             // content generation (no product, no character, or neither).
             <button
               type="button"
-              onClick={() => void handleGenerate()}
+              onClick={() => setIsGenerateConfirmOpen(true)}
               disabled={isGenerating}
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#101936] text-[13px] font-semibold disabled:opacity-50"
               style={{ color: "#F3F6FF" }}
@@ -1392,6 +1475,53 @@ export default function StudioCreateWizard({
         </div>
         )}
       </aside>
+
+      {/* Item #5 (2026-08-19): re-shows the cost (and every other
+          selection) one more time before the credit is actually spent --
+          see handleConfirmGenerate's own comment. Stays open through the
+          full generation (isConfirming={isGenerating}), not just a
+          one-frame flash, so the confirm button's loading state is real. */}
+      {isGenerateConfirmOpen && (
+        <ConfirmDialog
+          title="ยืนยันการสร้างผลงาน"
+          description="ตรวจสอบรายละเอียดและเครดิตที่จะใช้ก่อนสร้างจริง"
+          confirmLabel={
+            isGenerating
+              ? contentType === "video"
+                ? `กำลังสร้าง... (${videoElapsedSeconds}s)`
+                : "กำลังสร้าง..."
+              : "ยืนยันสร้าง"
+          }
+          isConfirming={isGenerating}
+          confirmDisabled={hasInsufficientCredit || isCreditBalanceLoading}
+          onConfirm={() => void handleConfirmGenerate()}
+          onCancel={() => {
+            if (!isGenerating) {
+              setIsGenerateConfirmOpen(false);
+            }
+          }}
+        >
+          <ul className="space-y-1.5 rounded-[12px] border border-[#DFE5F3] bg-[#F6F9FF] p-3">
+            {summaryFields.map((field) => (
+              <li
+                key={field.label}
+                className="flex items-center justify-between gap-2 text-[12px]"
+              >
+                <span className="text-[#687292]">{field.label}</span>
+                <span className="max-w-[60%] truncate text-right font-semibold text-[#101936]">
+                  {field.value}
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          {hasInsufficientCredit && (
+            <p className="mt-3 text-[12px] font-semibold text-[#D03B3B]">
+              เครดิตไม่พอสำหรับงานนี้ กรุณาเติมเครดิตก่อนนะคะ
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

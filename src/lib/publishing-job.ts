@@ -31,7 +31,40 @@ export type PublishJobTarget = {
 
 export { FacebookGraphError, InstagramGraphError };
 
-export async function publishToChannel(
+export type PublishToChannelFn = (
+  target: PublishJobTarget,
+) => Promise<{ externalPostId: string }>;
+
+// Agenda CMO auto-publish worker, Round 1 testability seam (2026-08-22) --
+// no worker code exists yet to use this; this exists so the worker's own
+// tests (a later round) can swap in a mock and assert on call counts/
+// arguments without ever reaching Meta's real API, matching the "mock
+// provider only, everywhere" testing requirement. `publishToChannel`
+// itself is untouched as far as every EXISTING caller (publishing/post/
+// route.ts, publishing/jobs/[id]/retry/route.ts) is concerned -- it's
+// still the same named export, same signature, same real behavior by
+// default. Only `__setPublishToChannelForTesting` (below) can change
+// what it does, and only a test would ever call that.
+let activePublishToChannel: PublishToChannelFn = realPublishToChannel;
+
+export function publishToChannel(
+  target: PublishJobTarget,
+): Promise<{ externalPostId: string }> {
+  return activePublishToChannel(target);
+}
+
+// Test-only escape hatch. Pass a mock implementation to redirect every
+// subsequent publishToChannel() call to it; pass null/undefined to
+// restore the real implementation. Deliberately named with a `__` prefix
+// and `ForTesting` suffix so it's unmistakable in a diff/review that this
+// is not part of the real publish path.
+export function __setPublishToChannelForTesting(
+  fn: PublishToChannelFn | null | undefined,
+): void {
+  activePublishToChannel = fn ?? realPublishToChannel;
+}
+
+async function realPublishToChannel(
   target: PublishJobTarget,
 ): Promise<{ externalPostId: string }> {
   if (target.platform === "instagram") {

@@ -32,8 +32,15 @@ function isPublicPath(pathname: string): boolean {
     // exact bug discovered 2026-08-12: retry-failed-workflows was missing
     // here and had been silently failing its entire hourly run history as
     // a result, and sync-lazada-orders hit the same thing on its very
-    // first real cron firing).
+    // first real cron firing). refresh-instagram-token hit the identical
+    // bug a third time (found 2026-08-21 while surveying for the Agenda
+    // CMO auto-publish worker plan): every single run since the route was
+    // added on 2026-08-17 had 401'd, confirmed live via
+    // /var/log/instagram-token-refresh-cron.log -- Instagram tokens have
+    // never actually been auto-refreshed. Any new /api/system/* cron
+    // route MUST be added here, or it silently never runs.
     pathname === "/api/system/publishing/check-token-expiry" ||
+    pathname === "/api/system/publishing/refresh-instagram-token" ||
     pathname === "/api/system/marketing/retry-failed-workflows" ||
     pathname === "/api/system/commerce/sync-lazada-orders"
   );

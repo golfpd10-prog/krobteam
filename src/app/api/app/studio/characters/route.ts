@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { NextRequest, NextResponse } from "next/server";
 
 import { addCredits, deductCredits } from "@/lib/credits";
@@ -7,16 +9,9 @@ import {
   TenantScopeError,
 } from "@/lib/owner-scope";
 import { generateCharacterSheet } from "@/lib/story-creator";
+import { CHARACTER_SHEET_CREDIT_COST } from "@/lib/studio-generation-costs";
 
 export const dynamic = "force-dynamic";
-
-// Story mode (2026-08-17) -- one-time charge when a character sheet is
-// auto-generated at creation time, separate from the per-generation Story
-// video price (STORY_GENERATION_CREDIT_COST in the story route). Matches
-// the flat image-generation price (IMAGE_GENERATION_CREDIT_COST in
-// krobstudio/chat/route.ts) since it's the same gpt-image-2 call class,
-// just a different prompt shape.
-const CHARACTER_SHEET_CREDIT_COST = 18;
 
 type StudioCharacterRow = {
   id: string;
@@ -195,11 +190,20 @@ export async function POST(request: NextRequest) {
   // uploading your own image (referenceImageUrl or characterSheetUrl
   // passed directly) stays free, same as it always was.
   if (generateSheet) {
+    // See krobstudio/chat/route.ts's own comment on generationAttemptId --
+    // same request-scoped charge/refund correlation id, no generation-job
+    // table yet (deferred, Owner decision 2026-08-19).
+    const generationAttemptId = randomUUID();
+
     const creditsGranted = await deductCredits(
       tenantId,
       CHARACTER_SHEET_CREDIT_COST,
       "studio_character_sheet",
       null,
+      {
+        reason: "KrobStudio character sheet generation",
+        idempotencyKey: `${generationAttemptId}:charge`,
+      },
     );
 
     if (!creditsGranted) {
@@ -221,7 +225,12 @@ export async function POST(request: NextRequest) {
 
       characterSheetUrl = generated.url;
     } catch (error) {
-      await addCredits(tenantId, CHARACTER_SHEET_CREDIT_COST, "manual_adjustment");
+      // Policy A (Owner decision, 2026-08-19) -- full refund on failure,
+      // tagged 'generation_refund' now instead of 'manual_adjustment'.
+      await addCredits(tenantId, CHARACTER_SHEET_CREDIT_COST, "generation_refund", {
+        reason: `KrobStudio character sheet generation failed: ${error instanceof Error ? error.message : String(error)}`,
+        idempotencyKey: `${generationAttemptId}:refund`,
+      });
 
       console.error("studio characters: character sheet generation failed", error);
 

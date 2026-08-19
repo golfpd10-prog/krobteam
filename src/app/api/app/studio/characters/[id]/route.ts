@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { NextRequest, NextResponse } from "next/server";
 
 import { addCredits, deductCredits } from "@/lib/credits";
@@ -7,13 +9,9 @@ import {
   TenantScopeError,
 } from "@/lib/owner-scope";
 import { generateCharacterSheet } from "@/lib/story-creator";
+import { CHARACTER_SHEET_CREDIT_COST } from "@/lib/studio-generation-costs";
 
 export const dynamic = "force-dynamic";
-
-// Mirrors CHARACTER_SHEET_CREDIT_COST in ../route.ts's POST handler --
-// same one-time price whether the sheet is generated at character-
-// creation time or added later to an existing character.
-const CHARACTER_SHEET_CREDIT_COST = 18;
 
 type StudioCharacterRow = {
   id: string;
@@ -145,11 +143,20 @@ export async function PATCH(
       );
     }
 
+    // See krobstudio/chat/route.ts's own comment on generationAttemptId --
+    // same request-scoped charge/refund correlation id, no generation-job
+    // table yet (deferred, Owner decision 2026-08-19).
+    const generationAttemptId = randomUUID();
+
     const creditsGranted = await deductCredits(
       Number(character.tenant_id),
       CHARACTER_SHEET_CREDIT_COST,
       "studio_character_sheet",
       null,
+      {
+        reason: "KrobStudio character sheet generation",
+        idempotencyKey: `${generationAttemptId}:charge`,
+      },
     );
 
     if (!creditsGranted) {
@@ -171,10 +178,16 @@ export async function PATCH(
 
       characterSheetUrl = generated.url;
     } catch (error) {
+      // Policy A (Owner decision, 2026-08-19) -- full refund on failure,
+      // tagged 'generation_refund' now instead of 'manual_adjustment'.
       await addCredits(
         Number(character.tenant_id),
         CHARACTER_SHEET_CREDIT_COST,
-        "manual_adjustment",
+        "generation_refund",
+        {
+          reason: `KrobStudio character sheet generation failed: ${error instanceof Error ? error.message : String(error)}`,
+          idempotencyKey: `${generationAttemptId}:refund`,
+        },
       );
 
       console.error("studio characters: character sheet generation failed", error);

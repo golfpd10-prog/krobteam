@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from "react";
 
+import {
+  CHARACTER_SHEET_CREDIT_COST,
+  STORY_GENERATION_CREDIT_COST,
+} from "@/lib/studio-generation-costs";
+
 // See StudioEntityModal.tsx's palette note for the full scoped-palette
 // convention this file follows (inline color on <button> elements only --
 // globals.css's unlayered `button { color: inherit }` beats any Tailwind
@@ -35,11 +40,6 @@ type Storyboard = {
 // Studio). Only 1-2 characters have been tested for real against the
 // live Kling API -- raise this only after a verified 3-character test.
 const MAX_STORY_CHARACTERS = 2;
-// 80 credits/generation, matches the story route's own
-// STORY_GENERATION_CREDIT_COST -- see this feature's cost-estimate plan,
-// 2026-08-17 (Kling list price ~$1.27/generation, ~1.9x markup).
-const STORY_GENERATION_CREDIT_COST = 80;
-const CHARACTER_SHEET_CREDIT_COST = 18;
 
 export default function StudioStoryTab({
   tenantId,

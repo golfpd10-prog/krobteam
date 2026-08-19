@@ -5,6 +5,11 @@ import { useEffect, useState } from "react";
 
 import StudioEntityModal from "@/components/studio/StudioEntityModal";
 import StudioProductCatalogModal from "@/components/studio/StudioProductCatalogModal";
+import {
+  IMAGE_GENERATION_CREDIT_COST,
+  VIDEO_GENERATION_CREDIT_COST,
+  type VideoDuration,
+} from "@/lib/studio-generation-costs";
 
 // Full rebuild of the แชท tab (Round 6: relabeled "สร้างรูป/วิดีโอ") into
 // the mockup's step-wizard UX (Owner decision, Round 4 C2, 2026-08-08;
@@ -39,8 +44,6 @@ type StudioEntity = {
   referenceImageUrl: string | null;
 };
 
-const IMAGE_CREDIT_COST = 15;
-
 // Round 6 P1-4 (confirmed via mockup) pricing, now backed by a real Veo
 // generation for "8" only (2026-08-15) -- Veo 3.1 caps a single call at 8s
 // (confirmed live against the real API), so 15/30 stay priced/visible
@@ -48,8 +51,6 @@ const IMAGE_CREDIT_COST = 15;
 // video-extend chaining is built and verified for real -- see
 // veo-video-creator.ts's own comment and VEO_ENABLED_DURATIONS in the
 // chat route for the server-side half of this same gate.
-type VideoDuration = "8" | "15" | "30";
-
 const VEO_ENABLED_DURATIONS: VideoDuration[] = ["8"];
 
 const VIDEO_DURATION_OPTIONS: { key: VideoDuration; label: string }[] = [
@@ -57,12 +58,6 @@ const VIDEO_DURATION_OPTIONS: { key: VideoDuration; label: string }[] = [
   { key: "15", label: "15 วินาที (เร็วๆ นี้)" },
   { key: "30", label: "30 วินาที (เร็วๆ นี้)" },
 ];
-
-const VIDEO_CREDIT_COST: Record<VideoDuration, number> = {
-  "8": 35,
-  "15": 60,
-  "30": 105,
-};
 
 const COMPOSITION_OPTIONS: { key: string; label: string; hint: string }[] = [
   {
@@ -339,7 +334,9 @@ export default function StudioCreateWizard({
   // credit-summary bar below, which is what actually prevents a video
   // "generate" click from charging anything.
   const creditCost =
-    contentType === "image" ? IMAGE_CREDIT_COST : VIDEO_CREDIT_COST[videoDuration];
+    contentType === "image"
+      ? IMAGE_GENERATION_CREDIT_COST
+      : VIDEO_GENERATION_CREDIT_COST[videoDuration];
   const remainingCredit = balance === null ? null : balance - creditCost;
   const hasInsufficientCredit =
     remainingCredit !== null && remainingCredit < 0;

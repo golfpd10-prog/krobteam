@@ -23,6 +23,7 @@ import {
   type StoryboardOutput,
   type StoryCharacter,
 } from "@/lib/story-creator";
+import { STORY_GENERATION_CREDIT_COST } from "@/lib/studio-generation-costs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,8 +41,7 @@ const MAX_PROMPT_LENGTH = 2000;
 // Real cost ~$1.27/generation (9 units x $0.14/unit Kling list price,
 // negligible GPT+TTS) -- see this feature's own cost-estimate plan,
 // 2026-08-17. ~1.9x markup, consistent with the existing video/image
-// features' margin.
-const STORY_GENERATION_CREDIT_COST = 80;
+// features' margin. Value itself lives in studio-generation-costs.ts now.
 
 // Only 15s tested end-to-end -- Kling's own docs claim 3-15s, but nothing
 // shorter than 15 has been verified against this app's actual prompt/
@@ -381,12 +381,21 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Commit-to-generate path.
+  // Commit-to-generate path. See krobstudio/chat/route.ts's own comment
+  // on generationAttemptId -- same request-scoped charge/refund
+  // correlation id, no generation-job table yet (deferred, Owner decision
+  // 2026-08-19).
+  const generationAttemptId = randomUUID();
+
   const creditsGranted = await deductCredits(
     tenantId,
     STORY_GENERATION_CREDIT_COST,
     "studio_story",
     null,
+    {
+      reason: "KrobStudio story video generation",
+      idempotencyKey: `${generationAttemptId}:charge`,
+    },
   );
 
   if (!creditsGranted) {
@@ -523,7 +532,12 @@ export async function POST(request: NextRequest) {
       processingTimeMs: Date.now() - startedAt,
     });
   } catch (error) {
-    await addCredits(tenantId, STORY_GENERATION_CREDIT_COST, "manual_adjustment");
+    // Policy A (Owner decision, 2026-08-19) -- full refund on failure,
+    // tagged 'generation_refund' now instead of 'manual_adjustment'.
+    await addCredits(tenantId, STORY_GENERATION_CREDIT_COST, "generation_refund", {
+      reason: `KrobStudio story generation failed: ${error instanceof Error ? error.message : String(error)}`,
+      idempotencyKey: `${generationAttemptId}:refund`,
+    });
 
     console.error("krobstudio story: generation failed", error);
 

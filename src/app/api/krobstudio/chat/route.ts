@@ -12,6 +12,11 @@ import {
   TenantScopeError,
 } from "@/lib/owner-scope";
 import { routeChatCompletion } from "@/lib/provider-router";
+import {
+  IMAGE_GENERATION_CREDIT_COST,
+  VIDEO_GENERATION_CREDIT_COST,
+  type VideoDuration,
+} from "@/lib/studio-generation-costs";
 import { generateVideoAssetFile } from "@/lib/veo-video-creator";
 
 export const runtime = "nodejs";
@@ -25,7 +30,6 @@ const KROBSTUDIO_USER_ID = "krobstudio-owner";
 const KROBSTUDIO_CHANNEL = "krobstudio";
 const HISTORY_LIMIT = 10;
 const MAX_QUESTION_LENGTH = 2000;
-const IMAGE_GENERATION_CREDIT_COST = 15;
 const VIDEO_PLAN_MODEL = "gpt-4.1-mini";
 // Same model used for image-creator.ts's enhanceImagePromptForPoster --
 // rewriting the Thai storyboard into one concise English Veo prompt is the
@@ -33,19 +37,6 @@ const VIDEO_PLAN_MODEL = "gpt-4.1-mini";
 // planning call, so it gets its own plain-text pass through a stronger
 // model rather than fighting the planning model for space.
 const VIDEO_PROMPT_ENHANCER_MODEL = "gpt-4o";
-
-// Mirrors StudioCreateWizard.tsx's own VideoDuration/VIDEO_CREDIT_COST --
-// duplicated rather than imported since that file is a client component
-// bundle and this route is server-only, same split already used for
-// IMAGE_GENERATION_CREDIT_COST/IMAGE_CREDIT_COST above. Keep both in sync
-// by hand if the Owner's pricing ever changes.
-type VideoDuration = "8" | "15" | "30";
-
-const VIDEO_CREDIT_COST: Record<VideoDuration, number> = {
-  "8": 35,
-  "15": 60,
-  "30": 105,
-};
 
 // Only "8" actually generates a real video right now -- Veo 3.1 caps a
 // single generation at 8s (confirmed live, 2026-08-15: durationSeconds=15
@@ -643,7 +634,17 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const creditCost = VIDEO_CREDIT_COST[videoDuration];
+    const creditCost = VIDEO_GENERATION_CREDIT_COST[videoDuration];
+
+    // One id per generation attempt -- ties this charge to its refund (if
+    // the Veo call below fails) in the credit_transactions ledger, and
+    // makes each half individually idempotent (retrying with the same
+    // suffix can never double-charge/double-refund, see
+    // DuplicateCreditTransactionError). Not a persisted job id -- no
+    // generation-job table exists yet (deferred to a separate follow-up,
+    // Owner decision 2026-08-19); this is a request-scoped correlation id
+    // only.
+    const generationAttemptId = randomUUID();
 
     // Credits are checked/deducted BEFORE the Veo call, and never after --
     // an Owner who can't afford the generation must never be charged for
@@ -655,6 +656,10 @@ export async function POST(request: NextRequest) {
       creditCost,
       "studio_video",
       null,
+      {
+        reason: `KrobStudio video generation (${videoDuration}s)`,
+        idempotencyKey: `${generationAttemptId}:charge`,
+      },
     );
 
     if (!creditsGranted) {
@@ -766,7 +771,16 @@ export async function POST(request: NextRequest) {
         processingTimeMs: Date.now() - startedAt,
       });
     } catch (error) {
-      await addCredits(tenantId, creditCost, "manual_adjustment");
+      // Policy A (Owner decision, 2026-08-19): the Veo call threw --
+      // full refund, no partial/provider-accepted-vs-not distinction
+      // (that would need real job state this pass deliberately doesn't
+      // build). Tagged 'generation_refund' now, not 'manual_adjustment'
+      // -- see credit_transactions.type's own comment for why that
+      // distinction matters for the ledger's audit trail.
+      await addCredits(tenantId, creditCost, "generation_refund", {
+        reason: `KrobStudio video generation failed: ${error instanceof Error ? error.message : String(error)}`,
+        idempotencyKey: `${generationAttemptId}:refund`,
+      });
 
       console.error("KrobStudio video generation failed:", error);
 
@@ -804,6 +818,9 @@ export async function POST(request: NextRequest) {
 
   const creditCost = IMAGE_GENERATION_CREDIT_COST;
   const creditType = "studio_image";
+  // See the video branch's own comment on generationAttemptId -- same
+  // request-scoped charge/refund correlation id, no job table yet.
+  const generationAttemptId = randomUUID();
 
   // Credits are checked/deducted BEFORE the AI call, and never after --
   // an Owner who can't afford the generation must never be charged for one
@@ -813,6 +830,10 @@ export async function POST(request: NextRequest) {
     creditCost,
     creditType,
     null,
+    {
+      reason: "KrobStudio image generation",
+      idempotencyKey: `${generationAttemptId}:charge`,
+    },
   );
 
   if (!creditsGranted) {
@@ -936,8 +957,13 @@ export async function POST(request: NextRequest) {
     // the credit rather than charging for nothing. A QA-flagged-but-
     // generated image (the `if (!generated...)` path above) is NOT
     // refunded: a real image was produced and the real OpenAI cost was
-    // already incurred either way.
-    await addCredits(tenantId, creditCost, "manual_adjustment");
+    // already incurred either way. Policy A (Owner decision, 2026-08-19)
+    // -- see the video branch's own comment on generation_refund/
+    // generationAttemptId.
+    await addCredits(tenantId, creditCost, "generation_refund", {
+      reason: `KrobStudio image generation failed: ${error instanceof Error ? error.message : String(error)}`,
+      idempotencyKey: `${generationAttemptId}:refund`,
+    });
 
     console.error("KrobStudio chat generation failed:", error);
 

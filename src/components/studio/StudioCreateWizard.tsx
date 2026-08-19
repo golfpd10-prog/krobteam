@@ -147,7 +147,7 @@ type WizardStepKey = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 // earlier conversation) is last, a catch-all for anything the presets
 // above don't cover.
 const STEP_LABELS: Record<WizardStepKey, string> = {
-  1: "เลือกมะลิ",
+  1: "เลือกคาแรกเตอร์",
   2: "เลือกสินค้า",
   3: "องค์ประกอบภาพที่ต้องการ",
   4: "พื้นหลัง",
@@ -612,7 +612,10 @@ export default function StudioCreateWizard({
           </label>
         )}
 
-        {/* Step 1: เลือกมะลิ (character) */}
+        {/* Step 1: เลือกคาแรกเตอร์ -- unrelated to the floating Mali chat
+            assistant elsewhere in the app; this picks a studio_characters
+            row. Label used to say "เลือกมะลิ" (a copy bug, item #2 of the
+            2026-08-19 Studio fix pass), not a reference to Mali. */}
         <button
           type="button"
           onClick={() => toggleStep(1)}

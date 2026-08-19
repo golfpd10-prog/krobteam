@@ -40,6 +40,12 @@ export default function ConfirmDialog({
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  // isConfirming read inside the keydown handler via a ref, not a
+  // useEffect dependency -- re-subscribing the listener on every
+  // isConfirming flip would risk a stale closure mid-keystroke; a ref
+  // read always sees the latest value without that churn.
+  const isConfirmingRef = useRef(isConfirming);
+  isConfirmingRef.current = isConfirming;
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -47,6 +53,13 @@ export default function ConfirmDialog({
     if (!panel) {
       return;
     }
+
+    // Focus-return-on-close (2026-08-20 audit pass): whatever had focus
+    // right before this dialog mounted -- almost always the "Post"/
+    // "Schedule"/"Generate" button that opened it -- gets focus back once
+    // the dialog unmounts, so a keyboard user isn't dropped back at the
+    // top of the page. Captured once, not re-read on every render.
+    const triggerElement = document.activeElement as HTMLElement | null;
 
     // Initial focus lands inside the dialog, not left on whatever
     // triggered it -- required for the "Focus ต้องอยู่ภายใน dialog ขณะเปิด"
@@ -60,6 +73,14 @@ export default function ConfirmDialog({
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // "Escape closes it only before sending starts" (2026-08-20 audit
+        // pass, item #4) -- once isConfirming is true, a stray Escape
+        // must not abandon an in-flight post/schedule/generate call that
+        // has no way to actually be cancelled server-side.
+        if (isConfirmingRef.current) {
+          return;
+        }
+
         event.preventDefault();
         onCancel();
         return;
@@ -91,7 +112,22 @@ export default function ConfirmDialog({
 
     document.addEventListener("keydown", handleKeyDown);
 
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      // Only steal focus back if it's still where the dialog put it (or
+      // nowhere/body) -- if something else already moved focus elsewhere
+      // (e.g. the page navigated), forcing it back onto a
+      // possibly-removed trigger element would be more surprising than
+      // helpful.
+      if (
+        triggerElement &&
+        document.body.contains(triggerElement) &&
+        (document.activeElement === document.body ||
+          panel.contains(document.activeElement))
+      ) {
+        triggerElement.focus();
+      }
+    };
   }, [onCancel]);
 
   return (

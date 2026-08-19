@@ -94,12 +94,27 @@ async function buildReplayResponse(postGroupId: number) {
   return {
     postGroupId,
     mediaUrl: groupResult.rows[0]?.media_url ?? null,
+    // 2026-08-20 corrective audit fix: unlike the synchronous fan-out
+    // path below (which only ever reports a job as "posted" or "failed",
+    // since publishToAccount always resolves to a terminal state before
+    // this route responds), a REPLAY can observe a job mid-flight --
+    // e.g. a crash orphaned it at 'pending', or a concurrent retry has it
+    // at 'retrying'. Previously this collapsed anything non-'posted'
+    // into "failed", which would show a Retry button for a job that was
+    // never actually attempted or is already being retried right now.
+    // "in_progress" is a client-facing label distinct from both; it
+    // carries no retry button (see StudioPostTab.tsx's rendering).
     jobs: jobsResult.rows.map((row) => ({
       socialAccountId: Number(row.social_account_id),
       jobId: Number(row.id),
       platform: row.platform,
       pageName: row.page_name,
-      status: row.status === "posted" ? ("posted" as const) : ("failed" as const),
+      status:
+        row.status === "posted"
+          ? ("posted" as const)
+          : row.status === "failed"
+            ? ("failed" as const)
+            : ("in_progress" as const),
       externalPostId: row.facebook_post_id ?? undefined,
       error: row.error_message ?? undefined,
     })),

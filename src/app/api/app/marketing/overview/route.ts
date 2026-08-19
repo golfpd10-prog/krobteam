@@ -112,13 +112,23 @@ export async function GET(request: NextRequest) {
     }),
   );
 
+  // 2026-08-20 corrective audit: 'retrying' (added for the retry
+  // endpoint's atomic-claim guard) is folded into `pending` here rather
+  // than given its own bucket -- `pending` was never rendered by
+  // MarketingOverviewTab.tsx to begin with (only total/posted/failed/
+  // successRate are shown), and both statuses mean the same thing from
+  // this dashboard's point of view: "not yet resolved to posted or
+  // failed." Before this fix, 'retrying' counted toward the unfiltered
+  // `total` but matched none of the three FILTER branches, so
+  // posted+failed+pending < total and successRate (posted/total) was
+  // silently deflated for as long as any job was mid-retry.
   const jobStatsResult = await db.query<JobStatsRow>(
     `
       SELECT
         COUNT(*)::text AS total,
         COUNT(*) FILTER (WHERE status = 'posted')::text AS posted,
         COUNT(*) FILTER (WHERE status = 'failed')::text AS failed,
-        COUNT(*) FILTER (WHERE status = 'pending')::text AS pending
+        COUNT(*) FILTER (WHERE status IN ('pending', 'retrying'))::text AS pending
       FROM publishing_jobs
       WHERE tenant_id = $1;
     `,

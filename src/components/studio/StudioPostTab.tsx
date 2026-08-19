@@ -40,7 +40,14 @@ type JobResult = {
   jobId: number | null;
   platform: "facebook" | "instagram" | null;
   pageName: string | null;
-  status: "posted" | "failed";
+  // "in_progress" (2026-08-20 corrective audit fix): only ever appears on
+  // a REPLAY response (see publishing/post/route.ts's buildReplayResponse)
+  // -- a job the server found still 'pending' (never actually attempted,
+  // most often a crash-orphaned row) or 'retrying' (a concurrent retry is
+  // already in flight for it). The normal synchronous fan-out never
+  // produces this value, since publishToAccount always resolves to a
+  // terminal state before the route responds.
+  status: "posted" | "failed" | "in_progress";
   externalPostId?: string;
   error?: string;
 };
@@ -356,6 +363,187 @@ function SelectedAssetPreview({
   );
 }
 
+// Idempotency key lifecycle (2026-08-20 corrective audit): a key is no
+// longer minted fresh on every confirm-dialog open. It's tied to a
+// "pending operation" -- created the first time a given payload is ready
+// to send, reused across a dialog close/reopen with the SAME payload
+// (covers the "ambiguous timeout -> reopen -> confirm again" gap: no
+// response received means we genuinely don't know if the server already
+// processed it, so resending under a NEW key could double-post), and only
+// replaced once the payload actually changes (different asset, caption,
+// channels, mode, or -- for Schedule -- product/time) or the prior
+// operation reached a DEFINITIVE outcome (any real HTTP response,
+// success or failure) or expired.
+//
+// Persisted to sessionStorage, not React state alone, specifically so a
+// same-tab page refresh during an ambiguous window doesn't hand out a
+// fresh key -- reopening the dialog with the identical payload after a
+// refresh still recovers and reuses the same key. sessionStorage (not
+// localStorage) because a pending operation should never outlive the
+// browser tab/session. Never holds a token, caption text, or file bytes
+// -- only the key itself (a random UUID, meaningless without the backend
+// row it maps to) and a signature derived from field identities
+// (sorted account ids, asset id or file name+size, product id,
+// scheduled time) purely to detect "is this still the same action."
+type PendingOperationType = "post" | "schedule";
+
+type PendingOperation = {
+  key: string;
+  payloadSignature: string;
+  expiresAt: number;
+};
+
+// 15 minutes: long enough to cover a realistic "dialog closed, browser
+// hiccuped, user comes back and reopens it" window, short enough that a
+// truly abandoned pending operation doesn't linger indefinitely. A known,
+// disclosed tradeoff: an ambiguous request that the server actually
+// finishes processing AFTER this window has elapsed, followed by the
+// user retrying past the expiry, could in theory still double-post --
+// the same tradeoff every idempotency-key TTL design makes.
+const PENDING_OPERATION_TTL_MS = 15 * 60 * 1000;
+
+function pendingOperationStorageKey(
+  tenantId: number,
+  operationType: PendingOperationType,
+): string {
+  return `studio-post-pending-op:${tenantId}:${operationType}`;
+}
+
+function readPendingOperation(
+  tenantId: number,
+  operationType: PendingOperationType,
+): PendingOperation | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const raw = window.sessionStorage.getItem(
+      pendingOperationStorageKey(tenantId, operationType),
+    );
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as Partial<PendingOperation>;
+    if (
+      typeof parsed.key !== "string" ||
+      typeof parsed.payloadSignature !== "string" ||
+      typeof parsed.expiresAt !== "number"
+    ) {
+      return null;
+    }
+
+    if (parsed.expiresAt <= Date.now()) {
+      window.sessionStorage.removeItem(
+        pendingOperationStorageKey(tenantId, operationType),
+      );
+      return null;
+    }
+
+    return parsed as PendingOperation;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingOperation(
+  tenantId: number,
+  operationType: PendingOperationType,
+  operation: PendingOperation,
+): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.sessionStorage.setItem(
+      pendingOperationStorageKey(tenantId, operationType),
+      JSON.stringify(operation),
+    );
+  } catch {
+    // sessionStorage can throw (quota, Safari private-browsing) -- the
+    // key returned to the caller still works for THIS attempt via React
+    // state, it just won't survive a refresh. Never worth failing the
+    // actual post/schedule action over.
+  }
+}
+
+function clearPendingOperation(
+  tenantId: number,
+  operationType: PendingOperationType,
+): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.sessionStorage.removeItem(
+      pendingOperationStorageKey(tenantId, operationType),
+    );
+  } catch {
+    // ignore
+  }
+}
+
+// Reuses a stored pending operation's key only when it's unexpired AND
+// was created for this EXACT payload signature; otherwise mints a fresh
+// key/operation. Called at dialog-open time (the moment the payload is
+// first "ready to send"), not on every render.
+function resolveIdempotencyKey(
+  tenantId: number,
+  operationType: PendingOperationType,
+  payloadSignature: string,
+): string {
+  const existing = readPendingOperation(tenantId, operationType);
+
+  if (existing && existing.payloadSignature === payloadSignature) {
+    return existing.key;
+  }
+
+  const key = crypto.randomUUID();
+  writePendingOperation(tenantId, operationType, {
+    key,
+    payloadSignature,
+    expiresAt: Date.now() + PENDING_OPERATION_TTL_MS,
+  });
+  return key;
+}
+
+function buildPostPayloadSignature(input: {
+  selectedAccountIds: number[];
+  caption: string;
+  studioAssetId: number | null;
+  uploadedFile: File | null;
+}): string {
+  return JSON.stringify({
+    mode: "post",
+    accountIds: [...input.selectedAccountIds].sort((a, b) => a - b),
+    caption: input.caption,
+    studioAssetId: input.studioAssetId,
+    // A freshly uploaded File object can't survive a page refresh -- name
+    // + size is the same proxy the BACKEND already uses for its own
+    // payload_hash (see publishing/post/route.ts), so re-picking the
+    // identical file after a refresh still produces a matching signature.
+    uploadedFile: input.uploadedFile
+      ? { name: input.uploadedFile.name, size: input.uploadedFile.size }
+      : null,
+  });
+}
+
+function buildSchedulePayloadSignature(input: {
+  selectedAccountIds: number[];
+  caption: string;
+  studioAssetId: number | null;
+  uploadedFile: File | null;
+  studioProductId: number | null;
+  scheduledAt: string;
+}): string {
+  return JSON.stringify({
+    mode: "schedule",
+    accountIds: [...input.selectedAccountIds].sort((a, b) => a - b),
+    caption: input.caption,
+    studioAssetId: input.studioAssetId,
+    uploadedFile: input.uploadedFile
+      ? { name: input.uploadedFile.name, size: input.uploadedFile.size }
+      : null,
+    studioProductId: input.studioProductId,
+    scheduledAt: input.scheduledAt,
+  });
+}
+
 export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [assets, setAssets] = useState<StudioAsset[]>([]);
   const [products, setProducts] = useState<StudioProduct[]>([]);
@@ -389,17 +577,13 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [pendingAction, setPendingAction] = useState<
     "post" | "schedule" | null
   >(null);
-  // Idempotency (2026-08-20 audit pass): generated once per confirm-
-  // dialog open, held in state (not recreated on every render), and sent
-  // with the resulting network request. Covers a double-click on Confirm
-  // (the button disables itself while sending, but the key is what the
-  // BACKEND actually relies on, never the disabled state alone) and a
-  // client-side timeout/retry of that same fetch. handleConfirmPost/
-  // handleConfirmSchedule always close the dialog after one attempt
-  // (success or error, see below) -- a manual re-click of "Post"/
-  // "Schedule" to try again opens a fresh dialog and gets a fresh key,
-  // which is correct: that's a new user-initiated action, not a retry of
-  // the same network request.
+  // Idempotency (2026-08-20 corrective audit): resolved via
+  // resolveIdempotencyKey at dialog-open time -- reused across a
+  // close/reopen with the identical payload (see that function's own
+  // comment for the full lifecycle), NOT simply regenerated on every
+  // open. React state here just mirrors whatever resolveIdempotencyKey
+  // returned so the actual fetch can read it; sessionStorage (via
+  // resolveIdempotencyKey) is the durable source that survives a refresh.
   const [postIdempotencyKey, setPostIdempotencyKey] = useState<string | null>(
     null,
   );
@@ -558,7 +742,18 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     }
 
     setPostResult({ status: "idle" });
-    setPostIdempotencyKey(crypto.randomUUID());
+    setPostIdempotencyKey(
+      resolveIdempotencyKey(
+        tenantId,
+        "post",
+        buildPostPayloadSignature({
+          selectedAccountIds,
+          caption,
+          studioAssetId: selectedAsset?.id ?? null,
+          uploadedFile,
+        }),
+      ),
+    );
     setPendingAction("post");
   }
 
@@ -608,15 +803,40 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       // Falls back to a fresh key only if this somehow ran without going
       // through openPostConfirm first (defensive -- the button that calls
       // handleConfirmPost is only reachable via that path today).
-      formData.append(
-        "idempotencyKey",
-        postIdempotencyKey ?? crypto.randomUUID(),
-      );
+      const idempotencyKeyToSend = postIdempotencyKey ?? crypto.randomUUID();
+      formData.append("idempotencyKey", idempotencyKeyToSend);
 
-      const response = await fetch("/api/app/publishing/post", {
-        method: "POST",
-        body: formData,
-      });
+      let response: Response;
+
+      try {
+        response = await fetch("/api/app/publishing/post", {
+          method: "POST",
+          body: formData,
+        });
+      } catch {
+        // Ambiguous (2026-08-20 corrective audit): fetch() itself threw,
+        // meaning no HTTP response was ever received -- the server may
+        // have processed and even posted successfully before the network
+        // failed on the way back. Deliberately do NOT clear the pending
+        // operation here: it stays in sessionStorage under
+        // idempotencyKeyToSend, so reopening this dialog with the same
+        // payload reuses the same key instead of risking a real duplicate
+        // post under a fresh one.
+        setPostResult({
+          status: "error",
+          message:
+            "ไม่ได้รับการตอบกลับจากเซิร์ฟเวอร์ (เครือข่ายขัดข้องหรือหมดเวลา) ระบบยังไม่ยืนยันผลลัพธ์ -- เปิดยืนยันใหม่ด้วยเนื้อหาเดิมได้โดยไม่โพสต์ซ้ำ",
+        });
+        return;
+      }
+
+      // A real HTTP response -- success OR failure -- is a definitive
+      // answer: the server finished processing this attempt, so nothing
+      // about it is ambiguous anymore. The pending operation is done
+      // either way, clearing it lets the NEXT open mint a fresh key
+      // (matters for the 409/definitive-failure case, and for a
+      // deliberate future repost of the same asset after success).
+      clearPendingOperation(tenantId, "post");
 
       const body = (await response.json()) as {
         jobs?: JobResult[];
@@ -749,7 +969,20 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     }
 
     setScheduleResult({ status: "idle" });
-    setScheduleIdempotencyKey(crypto.randomUUID());
+    setScheduleIdempotencyKey(
+      resolveIdempotencyKey(
+        tenantId,
+        "schedule",
+        buildSchedulePayloadSignature({
+          selectedAccountIds,
+          caption,
+          studioAssetId: selectedAsset?.id ?? null,
+          uploadedFile,
+          studioProductId: selectedProductId,
+          scheduledAt,
+        }),
+      ),
+    );
     setPendingAction("schedule");
   }
 
@@ -828,27 +1061,53 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         }
 
         studioAssetId = uploadBody.asset.id;
-        // The newly-created asset is now real library content -- reflect
-        // that in state so it shows up selected/highlighted rather than
-        // silently vanishing from the "Or upload a new file" slot.
+        // Reflecting this in component state (setSelectedAssetId /
+        // setUploadedFile) is deliberately DEFERRED until after the
+        // scheduled-posts call below also succeeds -- see that fetch's
+        // own comment on why: doing it here would silently change what
+        // buildSchedulePayloadSignature computes on a reopen after an
+        // ambiguous failure of the NEXT call, breaking key reuse for the
+        // one case (a fresh upload) that actually needs it most.
         setAssets((current) => [uploadBody.asset!, ...current]);
-        setSelectedAssetId(uploadBody.asset.id);
-        setUploadedFile(null);
       }
 
-      const response = await fetch("/api/app/studio/scheduled-posts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tenantId,
-          socialAccountIds: selectedAccountIds,
-          studioAssetId,
-          studioProductId: selectedProductId,
-          caption: caption || null,
-          scheduledAt: new Date(scheduledAt).toISOString(),
-          idempotencyKey: scheduleIdempotencyKey ?? crypto.randomUUID(),
-        }),
-      });
+      const idempotencyKeyToSend =
+        scheduleIdempotencyKey ?? crypto.randomUUID();
+
+      let response: Response;
+
+      try {
+        response = await fetch("/api/app/studio/scheduled-posts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tenantId,
+            socialAccountIds: selectedAccountIds,
+            studioAssetId,
+            studioProductId: selectedProductId,
+            caption: caption || null,
+            scheduledAt: new Date(scheduledAt).toISOString(),
+            idempotencyKey: idempotencyKeyToSend,
+          }),
+        });
+      } catch {
+        // Ambiguous (2026-08-20 corrective audit): no HTTP response was
+        // ever received. The pending operation stays in sessionStorage
+        // (not cleared) so reopening this dialog with the same payload
+        // reuses idempotencyKeyToSend instead of risking a duplicate
+        // schedule row under a fresh key. Component state (selectedAsset/
+        // uploadedFile) is also untouched above for the same reason --
+        // the reopen recomputes the identical signature.
+        setScheduleResult({
+          status: "error",
+          message:
+            "ไม่ได้รับการตอบกลับจากเซิร์ฟเวอร์ (เครือข่ายขัดข้องหรือหมดเวลา) ระบบยังไม่ยืนยันผลลัพธ์ -- เปิดยืนยันใหม่ด้วยเนื้อหาเดิมได้โดยไม่สร้างรายการซ้ำ",
+        });
+        return;
+      }
+
+      // A real HTTP response -- success or failure -- is definitive.
+      clearPendingOperation(tenantId, "schedule");
 
       const body = (await response.json()) as { error?: string };
 
@@ -859,6 +1118,13 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                 "This action was already submitted with different content. Please refresh and try again.")
             : body.error || "Failed to schedule",
         );
+      }
+
+      // Only now that the schedule row is confirmed created do we adopt
+      // the promoted asset as the selection -- see the comment above.
+      if (uploadedFile) {
+        setSelectedAssetId(studioAssetId!);
+        setUploadedFile(null);
       }
 
       setScheduleResult({ status: "success" });
@@ -1158,6 +1424,16 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
               {job.status === "posted" ? (
                 <span className="font-semibold text-[#0CA30C]">
                   ✅ Posted{job.externalPostId ? ` (ID: ${job.externalPostId})` : ""}
+                </span>
+              ) : job.status === "in_progress" ? (
+                // Only reachable via a replayed response -- no Retry
+                // button here on purpose: this job isn't actually failed
+                // (retrying it would just 409 against the retry
+                // endpoint's own atomic claim, since it requires
+                // status='failed'), it's either still being attempted for
+                // the first time or already mid-retry from elsewhere.
+                <span className="font-semibold text-[#C98500]">
+                  ⏳ กำลังดำเนินการ
                 </span>
               ) : (
                 <span className="flex items-center gap-2">

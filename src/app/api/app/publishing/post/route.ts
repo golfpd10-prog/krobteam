@@ -124,16 +124,184 @@ async function buildReplayResponse(postGroupId: number) {
 
 function parsePositiveIntegerList(values: FormDataEntryValue[]): number[] {
   const ids: number[] = [];
+  // 2026-08-21 corrective audit: deduplicated here, at the one place
+  // every caller of this function already goes through, rather than
+  // leaving it to whoever consumes the list -- a repeated id (a client
+  // bug, or a checkbox handler firing twice) must produce exactly one
+  // job per account, never two, and must not appear twice in the
+  // unknown-id failure list either.
+  const seen = new Set<number>();
 
   for (const value of values) {
     const parsed = Number(value);
 
-    if (Number.isInteger(parsed) && parsed > 0) {
+    if (Number.isInteger(parsed) && parsed > 0 && !seen.has(parsed)) {
+      seen.add(parsed);
       ids.push(parsed);
     }
   }
 
   return ids;
+}
+
+type PreparePostGroupResult =
+  | {
+      kind: "created";
+      postGroupId: number;
+      jobIdByAccountId: Map<number, number>;
+    }
+  | { kind: "replay"; postGroupId: number }
+  | { kind: "conflict" };
+
+// 2026-08-21 corrective audit: the post_groups row and every one of its
+// publishing_jobs rows are now created inside ONE explicit transaction on
+// a SINGLE checked-out client -- previously each INSERT was its own
+// auto-committed statement (db.query() against the pool has no implicit
+// transaction), so a crash between the group insert and the per-account
+// job inserts could leave an empty group, or a group missing some
+// accounts' jobs, permanently claiming its idempotency key with no way
+// to ever complete or resubmit that exact payload.
+//
+// Deliberately stops here -- the external provider call happens AFTER
+// this function returns and the transaction has already committed (see
+// the caller below). Holding a transaction open across an outbound
+// Facebook/Instagram API call would mean a slow/hanging provider request
+// holds a Postgres connection (and its row locks) the entire time, which
+// is a far worse operational risk than the narrow database-preparation
+// gap this closes.
+async function preparePostGroupAndJobs(params: {
+  tenantId: string;
+  caption: string;
+  mediaUrl: string;
+  mediaType: "image" | "video";
+  userId: number;
+  studioAssetId: number | null;
+  idempotencyKey: string | null;
+  payloadHash: string | null;
+  accounts: SocialAccountRow[];
+}): Promise<PreparePostGroupResult> {
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    let postGroupId: number;
+
+    try {
+      const groupResult = await client.query<{ id: string }>(
+        `
+          INSERT INTO post_groups (
+            tenant_id, caption, media_url, media_type, created_by,
+            studio_asset_id, idempotency_key, payload_hash
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          RETURNING id;
+        `,
+        [
+          params.tenantId,
+          params.caption || null,
+          params.mediaUrl,
+          params.mediaType,
+          params.userId,
+          params.studioAssetId,
+          params.idempotencyKey,
+          params.payloadHash,
+        ],
+      );
+
+      postGroupId = Number(groupResult.rows[0].id);
+    } catch (insertError) {
+      // Two simultaneous requests with the identical idempotency key: the
+      // loser's INSERT hits UNIQUE(tenant_id, idempotency_key) instead of
+      // racing to create a second post_groups row. Postgres's own
+      // row/constraint locking is what actually prevents the duplicate --
+      // this catch only decides how to respond once that's already true.
+      // ROLLBACK first (a failed statement aborts the transaction; any
+      // further statement on this client would error until it's rolled
+      // back), THEN read the winning row on this SAME client -- we never
+      // touch/delete/recreate whatever the winner already committed.
+      await client.query("ROLLBACK");
+
+      if (
+        params.idempotencyKey &&
+        isUniqueViolationOn(
+          insertError,
+          "post_groups_tenant_idempotency_key_unique",
+        )
+      ) {
+        const existingGroup = await client.query<{
+          id: string;
+          payload_hash: string | null;
+        }>(
+          `SELECT id, payload_hash FROM post_groups WHERE tenant_id = $1 AND idempotency_key = $2;`,
+          [params.tenantId, params.idempotencyKey],
+        );
+
+        const existing = existingGroup.rows[0];
+
+        if (existing && existing.payload_hash === params.payloadHash) {
+          return { kind: "replay", postGroupId: Number(existing.id) };
+        }
+
+        return { kind: "conflict" };
+      }
+
+      throw insertError;
+    }
+
+    // Every selected account becomes its own publishing_jobs row, status
+    // 'pending' -- all within the same still-open transaction as the
+    // group insert above, so a failure partway through (a bad FK, a
+    // dropped connection) rolls back the group too instead of leaving it
+    // orphaned with only some of its channels represented.
+    const jobIdByAccountId = new Map<number, number>();
+
+    for (const account of params.accounts) {
+      const jobInsert = await client.query<{ id: string }>(
+        `
+          INSERT INTO publishing_jobs (
+            tenant_id, social_account_id, post_group_id, caption, media_url,
+            media_type, status, created_by
+          )
+          VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
+          RETURNING id;
+        `,
+        [
+          params.tenantId,
+          account.id,
+          postGroupId,
+          params.caption || null,
+          params.mediaUrl,
+          params.mediaType,
+          params.userId,
+        ],
+      );
+
+      jobIdByAccountId.set(Number(account.id), Number(jobInsert.rows[0].id));
+    }
+
+    // Defense-in-depth, not the primary guarantee -- params.accounts is
+    // already deduplicated (foundAccounts is derived from a WHERE id =
+    // ANY($1) query, which can't return the same row twice regardless of
+    // duplicate ids in the input array), and any single INSERT failure
+    // above already throws and rolls back everything via the outer
+    // catch. This just makes the "one job per account, no exceptions"
+    // invariant an explicit, checked fact rather than an implicit one.
+    if (jobIdByAccountId.size !== params.accounts.length) {
+      throw new Error(
+        `publishing_jobs row count (${jobIdByAccountId.size}) did not match account count (${params.accounts.length}) -- rolling back`,
+      );
+    }
+
+    await client.query("COMMIT");
+
+    return { kind: "created", postGroupId, jobIdByAccountId };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -356,72 +524,42 @@ export async function POST(request: NextRequest) {
     // in prod.
     const absoluteMediaUrl = `${getAppUrl(request)}${savedMedia.url}`;
 
-    let postGroupId: number;
+    // Database preparation phase (2026-08-21 corrective audit): the
+    // post_groups row and every publishing_jobs row for it are created
+    // atomically -- either the whole group commits with a job for every
+    // selected account, or none of it exists at all. The external
+    // provider call happens strictly AFTER this returns/commits (see
+    // preparePostGroupAndJobs's own comment for why the transaction
+    // can't span the outbound API call too).
+    const prepared = await preparePostGroupAndJobs({
+      tenantId,
+      caption,
+      mediaUrl: savedMedia.url,
+      mediaType: isVideo ? "video" : "image",
+      userId: user.id,
+      studioAssetId,
+      idempotencyKey,
+      payloadHash,
+      accounts: foundAccounts,
+    });
 
-    try {
-      const groupResult = await db.query<{ id: string }>(
-        `
-          INSERT INTO post_groups (
-            tenant_id, caption, media_url, media_type, created_by,
-            studio_asset_id, idempotency_key, payload_hash
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-          RETURNING id;
-        `,
-        [
-          tenantId,
-          caption || null,
-          savedMedia.url,
-          isVideo ? "video" : "image",
-          user.id,
-          studioAssetId,
-          idempotencyKey,
-          payloadHash,
-        ],
+    if (prepared.kind === "conflict") {
+      return NextResponse.json(
+        {
+          error:
+            "This action was already submitted with different content. Please refresh and try again.",
+        },
+        { status: 409 },
       );
-
-      postGroupId = Number(groupResult.rows[0].id);
-    } catch (insertError) {
-      // Two simultaneous requests with the identical idempotency key: the
-      // loser's INSERT hits the UNIQUE(tenant_id, idempotency_key)
-      // constraint (post_groups_tenant_idempotency_key_unique) instead of
-      // silently racing to create a second post_groups row. Postgres's own
-      // row/constraint locking is what actually prevents the duplicate --
-      // this catch only decides how to respond once that's already true.
-      if (
-        idempotencyKey &&
-        isUniqueViolationOn(
-          insertError,
-          "post_groups_tenant_idempotency_key_unique",
-        )
-      ) {
-        const existingGroup = await db.query<{
-          id: string;
-          payload_hash: string | null;
-        }>(
-          `SELECT id, payload_hash FROM post_groups WHERE tenant_id = $1 AND idempotency_key = $2;`,
-          [tenantId, idempotencyKey],
-        );
-
-        const existing = existingGroup.rows[0];
-
-        if (existing && existing.payload_hash === payloadHash) {
-          return NextResponse.json(await buildReplayResponse(Number(existing.id)), {
-            status: 200,
-          });
-        }
-
-        return NextResponse.json(
-          {
-            error:
-              "This action was already submitted with different content. Please refresh and try again.",
-          },
-          { status: 409 },
-        );
-      }
-
-      throw insertError;
     }
+
+    if (prepared.kind === "replay") {
+      return NextResponse.json(await buildReplayResponse(prepared.postGroupId), {
+        status: 200,
+      });
+    }
+
+    const { postGroupId, jobIdByAccountId } = prepared;
 
     const results: JobResult[] = [];
 
@@ -440,37 +578,6 @@ export async function POST(request: NextRequest) {
           error: "ไม่พบบัญชีนี้",
         });
       }
-    }
-
-    // Each account becomes its own publishing_jobs row up front (status
-    // 'pending'), THEN every account's platform API call runs
-    // independently via Promise.allSettled -- one channel's Graph API
-    // failure must never stop another channel's job from being created
-    // or attempted (the whole point of the fan-out).
-    const jobIdByAccountId = new Map<number, number>();
-
-    for (const account of foundAccounts) {
-      const jobInsert = await db.query<{ id: string }>(
-        `
-          INSERT INTO publishing_jobs (
-            tenant_id, social_account_id, post_group_id, caption, media_url,
-            media_type, status, created_by
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
-          RETURNING id;
-        `,
-        [
-          tenantId,
-          account.id,
-          postGroupId,
-          caption || null,
-          savedMedia.url,
-          isVideo ? "video" : "image",
-          user.id,
-        ],
-      );
-
-      jobIdByAccountId.set(Number(account.id), Number(jobInsert.rows[0].id));
     }
 
     async function publishToAccount(account: SocialAccountRow): Promise<void> {

@@ -393,14 +393,46 @@ type PendingOperation = {
   expiresAt: number;
 };
 
-// 15 minutes: long enough to cover a realistic "dialog closed, browser
-// hiccuped, user comes back and reopens it" window, short enough that a
-// truly abandoned pending operation doesn't linger indefinitely. A known,
-// disclosed tradeoff: an ambiguous request that the server actually
-// finishes processing AFTER this window has elapsed, followed by the
-// user retrying past the expiry, could in theory still double-post --
-// the same tradeoff every idempotency-key TTL design makes.
-const PENDING_OPERATION_TTL_MS = 15 * 60 * 1000;
+// 2026-08-21 corrective audit: raised from 15 minutes to 24 hours. The
+// single named constant below is the one place this value is ever
+// defined -- every read of a pending operation goes through
+// readPendingOperation()'s own expiry check, so there is nothing else to
+// keep in sync. Not sourced from an env var: this is a pure client-side
+// UX timing value with no server-side counterpart to stay consistent
+// with, so a runtime-configurable env/DB setting would be infrastructure
+// out of proportion to what it's for -- if that changes (e.g. a product
+// need to tune it per-tenant), moving this one constant to a config
+// source is a small, isolated change.
+//
+// Why 24h and not something shorter: the backend UNIQUE constraint is
+// what actually enforces correctness (see preparePostGroupAndJobs) --
+// this TTL only decides how long the CLIENT keeps offering to reuse a
+// key for an operation whose outcome it never learned. Reusing a stale
+// key is always safe (worst case: a correct replay, or a 409 the user
+// already knows how to react to); the risk profile is entirely on the
+// other side -- expiring too soon and minting a fresh key while the
+// original request is still genuinely in flight at the provider. Given
+// this route's own crash-window analysis (silent-loss, not duplication,
+// is the dominant risk -- see the transaction-boundary writeup), a long
+// TTL costs nothing here. In practice sessionStorage itself is cleared
+// the moment the tab closes, so 24h is a ceiling for "tab stays open
+// across a long outage," not a typical lifetime.
+const PENDING_OPERATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+// HTTP status codes that mean "the server could not give a definitive
+// answer right now" -- a real response WAS received (so this is distinct
+// from the network-throw/no-response case handled separately below), but
+// none of these confirm whether the operation was actually carried out:
+// 408 (server gave up waiting mid-request), 425 (kept for
+// forward-compatibility -- nothing in this codebase emits it today), 429
+// (rejected before or during processing, ambiguous which), and
+// 500/502/503/504 (the server or a gateway in front of it failed, quite
+// possibly AFTER the database work already committed -- see
+// preparePostGroupAndJobs's transaction boundary). Every other status
+// (2xx, and every other 4xx: 400 validation, 401/403 auth, 404 not
+// found, 409 idempotency conflict) is treated as definitive -- the
+// server finished processing and is telling us the real outcome.
+const RETRIABLE_HTTP_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 function pendingOperationStorageKey(
   tenantId: number,
@@ -830,18 +862,45 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         return;
       }
 
-      // A real HTTP response -- success OR failure -- is a definitive
-      // answer: the server finished processing this attempt, so nothing
-      // about it is ambiguous anymore. The pending operation is done
-      // either way, clearing it lets the NEXT open mint a fresh key
-      // (matters for the 409/definitive-failure case, and for a
-      // deliberate future repost of the same asset after success).
-      clearPendingOperation(tenantId, "post");
+      if (RETRIABLE_HTTP_STATUS_CODES.has(response.status)) {
+        // Ambiguous (2026-08-21 corrective audit): a response WAS
+        // received, but this status means the server itself couldn't
+        // give a definitive answer -- a 5xx may have happened AFTER the
+        // database work already committed (see preparePostGroupAndJobs's
+        // transaction boundary), a 429 could be pre- or mid-processing,
+        // a 408 means the server gave up waiting. The pending operation
+        // stays, same as the network-throw case above.
+        setPostResult({
+          status: "error",
+          message: `เซิร์ฟเวอร์ไม่พร้อมชั่วคราว (รหัส ${response.status}) ระบบยังไม่ยืนยันผลลัพธ์ -- เปิดยืนยันใหม่ด้วยเนื้อหาเดิมได้โดยไม่โพสต์ซ้ำ`,
+        });
+        return;
+      }
 
-      const body = (await response.json()) as {
-        jobs?: JobResult[];
-        error?: string;
-      };
+      let body: { jobs?: JobResult[]; error?: string };
+
+      try {
+        body = (await response.json()) as { jobs?: JobResult[]; error?: string };
+      } catch {
+        // Ambiguous: got a response with a status we'd otherwise treat as
+        // definitive, but couldn't read what it actually said -- can't
+        // confirm the operation was (or wasn't) carried out, so this
+        // stays unresolved rather than being guessed at either way.
+        setPostResult({
+          status: "error",
+          message:
+            "ไม่สามารถอ่านผลลัพธ์จากเซิร์ฟเวอร์ได้ ระบบยังไม่ยืนยันผลลัพธ์ -- เปิดยืนยันใหม่ด้วยเนื้อหาเดิมได้โดยไม่โพสต์ซ้ำ",
+        });
+        return;
+      }
+
+      // Everything below this point had both a real HTTP response AND a
+      // successfully parsed body, and the status wasn't in the retriable
+      // set above -- a definitive answer, whatever it says. Clearing lets
+      // the NEXT open mint a fresh key (matters for the 409/validation-
+      // failure case, and for a deliberate future repost of the same
+      // asset after success).
+      clearPendingOperation(tenantId, "post");
 
       if (response.ok && body.jobs) {
         setPostResult({ status: "done", jobs: body.jobs });
@@ -1106,10 +1165,35 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         return;
       }
 
-      // A real HTTP response -- success or failure -- is definitive.
-      clearPendingOperation(tenantId, "schedule");
+      if (RETRIABLE_HTTP_STATUS_CODES.has(response.status)) {
+        // Ambiguous (2026-08-21 corrective audit) -- same reasoning as
+        // handlePost's own retriable-status branch: a 5xx/408/429/425
+        // response doesn't confirm whether the schedule row was created,
+        // so the pending operation (and component state above) stay
+        // untouched for a safe reopen-and-retry.
+        setScheduleResult({
+          status: "error",
+          message: `เซิร์ฟเวอร์ไม่พร้อมชั่วคราว (รหัส ${response.status}) ระบบยังไม่ยืนยันผลลัพธ์ -- เปิดยืนยันใหม่ด้วยเนื้อหาเดิมได้โดยไม่สร้างรายการซ้ำ`,
+        });
+        return;
+      }
 
-      const body = (await response.json()) as { error?: string };
+      let body: { error?: string };
+
+      try {
+        body = (await response.json()) as { error?: string };
+      } catch {
+        setScheduleResult({
+          status: "error",
+          message:
+            "ไม่สามารถอ่านผลลัพธ์จากเซิร์ฟเวอร์ได้ ระบบยังไม่ยืนยันผลลัพธ์ -- เปิดยืนยันใหม่ด้วยเนื้อหาเดิมได้โดยไม่สร้างรายการซ้ำ",
+        });
+        return;
+      }
+
+      // A real HTTP response with a parseable body, at a non-retriable
+      // status, is definitive.
+      clearPendingOperation(tenantId, "schedule");
 
       if (!response.ok) {
         throw new Error(

@@ -1,12 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type StudioAsset = {
   id: number;
   type: "image" | "video";
   fileUrl: string;
   promptUsed: string | null;
+  // Has this asset ever actually gone out via a real post (see
+  // post_groups.studio_asset_id) -- badged in the picker below, not
+  // hidden, since reusing an already-posted asset is a legitimate thing
+  // to want (a different channel, a follow-up campaign, etc.).
+  posted: boolean;
+  // Item #1 (2026-08-19): has it been queued via "ตั้งเวลา" (a pending
+  // bookmark, studio_scheduled_posts.studio_asset_id -- not an actual
+  // publish, see that table's own comment). Also just a badge, not a
+  // filter -- an asset can be both scheduled and (separately) posted.
+  scheduled: boolean;
 };
 
 type StudioProduct = {
@@ -22,10 +32,24 @@ type SocialAccount = {
   pageName: string;
 };
 
+type JobResult = {
+  socialAccountId: number;
+  jobId: number | null;
+  platform: "facebook" | "instagram" | null;
+  pageName: string | null;
+  status: "posted" | "failed";
+  externalPostId?: string;
+  error?: string;
+};
+
 type PostResult =
   | { status: "idle" }
   | { status: "posting" }
-  | { status: "success"; facebookPostId: string }
+  // "success" here means the request completed, not that every channel
+  // posted -- jobs[] carries the real per-channel outcome (partial
+  // success is a normal, expected shape, not an edge case; see
+  // publishing/post/route.ts's fan-out comment).
+  | { status: "done"; jobs: JobResult[] }
   | { status: "error"; message: string };
 
 type ScheduleResult =
@@ -56,18 +80,48 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [selectedProductId, setSelectedProductId] = useState<
     number | null
   >(null);
-  const [selectedAccountId, setSelectedAccountId] = useState<
-    number | null
-  >(null);
+  // Multi-select (2026-08-19): a post can target several channels at
+  // once (e.g. a Facebook Page AND an Instagram account) sharing one
+  // caption/media -- see publishing/post/route.ts's fan-out.
+  const [selectedAccountIds, setSelectedAccountIds] = useState<number[]>([]);
   const [caption, setCaption] = useState("");
   const [isSuggestingCaption, setIsSuggestingCaption] = useState(false);
   const [postResult, setPostResult] = useState<PostResult>({
     status: "idle",
   });
+  const [retryingJobId, setRetryingJobId] = useState<number | null>(null);
   const [scheduledAt, setScheduledAt] = useState("");
   const [scheduleResult, setScheduleResult] = useState<ScheduleResult>({
     status: "idle",
   });
+  // Local preview for a freshly-picked file, before it's ever uploaded
+  // anywhere -- library assets already show a thumbnail in the picker
+  // grid itself, so this only covers the "Or upload a new file" gap.
+  // Derived via useMemo (not useState+effect) so creating the object URL
+  // is plain render-time derivation, not a setState call inside an
+  // effect -- the effect below exists ONLY to revoke the previous URL,
+  // an actual side effect on an external system (the browser's blob URL
+  // registry), which is what useEffect is for.
+  const uploadedFilePreviewUrl = useMemo(
+    () => (uploadedFile ? URL.createObjectURL(uploadedFile) : null),
+    [uploadedFile],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (uploadedFilePreviewUrl) {
+        URL.revokeObjectURL(uploadedFilePreviewUrl);
+      }
+    };
+  }, [uploadedFilePreviewUrl]);
+
+  function toggleAccountSelected(accountId: number) {
+    setSelectedAccountIds((current) =>
+      current.includes(accountId)
+        ? current.filter((id) => id !== accountId)
+        : [...current, accountId],
+    );
+  }
 
   useEffect(() => {
     async function load() {
@@ -104,8 +158,11 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         };
         setAccounts(body.accounts);
 
+        // Pre-select the first account only, matching the old
+        // single-select's default -- everything else stays an explicit
+        // opt-in via checkbox.
         if (body.accounts.length > 0) {
-          setSelectedAccountId(body.accounts[0].id);
+          setSelectedAccountIds([body.accounts[0].id]);
         }
       }
     }
@@ -158,10 +215,10 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   }
 
   async function handlePost() {
-    if (!selectedAccountId) {
+    if (selectedAccountIds.length === 0) {
       setPostResult({
         status: "error",
-        message: "Please select a Facebook Page to post to",
+        message: "Please select at least one channel to post to",
       });
       return;
     }
@@ -185,9 +242,15 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         : uploadedFile!;
 
       const formData = new FormData();
-      formData.append("socialAccountId", String(selectedAccountId));
+      for (const accountId of selectedAccountIds) {
+        formData.append("socialAccountIds", String(accountId));
+      }
       formData.append("file", file);
       formData.append("caption", caption);
+
+      if (selectedAsset) {
+        formData.append("studioAssetId", String(selectedAsset.id));
+      }
 
       const response = await fetch("/api/app/publishing/post", {
         method: "POST",
@@ -195,16 +258,12 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       });
 
       const body = (await response.json()) as {
-        ok?: boolean;
-        facebookPostId?: string;
+        jobs?: JobResult[];
         error?: string;
       };
 
-      if (response.ok && body.ok && body.facebookPostId) {
-        setPostResult({
-          status: "success",
-          facebookPostId: body.facebookPostId,
-        });
+      if (response.ok && body.jobs) {
+        setPostResult({ status: "done", jobs: body.jobs });
       } else {
         setPostResult({
           status: "error",
@@ -219,23 +278,84 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     }
   }
 
+  // Per-channel "retry" for a single failed job from the last post
+  // result -- never re-touches its sibling jobs under the same
+  // post_group_id (see publishing/jobs/[id]/retry/route.ts's own
+  // comment). Replaces just that one entry in postResult.jobs in place so
+  // already-succeeded channels keep showing their success.
+  async function handleRetryJob(jobId: number) {
+    setRetryingJobId(jobId);
+
+    try {
+      const response = await fetch(
+        `/api/app/publishing/jobs/${jobId}/retry`,
+        { method: "POST" },
+      );
+
+      const body = (await response.json()) as {
+        status?: "posted";
+        externalPostId?: string;
+        error?: string;
+      };
+
+      setPostResult((current) => {
+        if (current.status !== "done") {
+          return current;
+        }
+
+        return {
+          status: "done",
+          jobs: current.jobs.map((job) =>
+            job.jobId === jobId
+              ? response.ok && body.status === "posted"
+                ? {
+                    ...job,
+                    status: "posted",
+                    externalPostId: body.externalPostId,
+                    error: undefined,
+                  }
+                : { ...job, status: "failed", error: body.error ?? "Retry failed" }
+              : job,
+          ),
+        };
+      });
+    } catch {
+      setPostResult((current) => {
+        if (current.status !== "done") {
+          return current;
+        }
+
+        return {
+          status: "done",
+          jobs: current.jobs.map((job) =>
+            job.jobId === jobId
+              ? { ...job, status: "failed", error: "An error occurred while retrying" }
+              : job,
+          ),
+        };
+      });
+    } finally {
+      setRetryingJobId(null);
+    }
+  }
+
   // Round 6 P1-2 correction: "ตั้งเวลา" saves a pending bookmark only (see
   // studio-schedule.ts's comment) -- requires a library asset with a real
   // fileUrl already saved somewhere, not an ad-hoc uploadedFile that only
   // exists as an in-memory File object until "โพสต์" actually uploads it.
   async function handleSchedule() {
-    if (!selectedAccountId) {
+    if (selectedAccountIds.length === 0) {
       setScheduleResult({
         status: "error",
-        message: "Please select a Facebook Page to post to",
+        message: "Please select at least one channel to post to",
       });
       return;
     }
 
-    if (!selectedAsset) {
+    if (!selectedAsset && !uploadedFile) {
       setScheduleResult({
         status: "error",
-        message: "You can only schedule assets from the library (not a file you just uploaded)",
+        message: "Please select an asset from the library or upload a new file",
       });
       return;
     }
@@ -251,13 +371,49 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     setScheduleResult({ status: "scheduling" });
 
     try {
+      // studio_scheduled_posts requires a real studio_assets row to point
+      // to (studioAssetId is a NOT NULL FK) -- a freshly-picked
+      // uploadedFile only exists as an in-memory File in the browser, so
+      // it has to be promoted into a real library asset first. This is
+      // the fix for the "Schedule doesn't work right after uploading"
+      // bug: previously this case was just rejected outright.
+      let studioAssetId = selectedAsset?.id;
+
+      if (!studioAssetId && uploadedFile) {
+        const uploadFormData = new FormData();
+        uploadFormData.append("tenantId", String(tenantId));
+        uploadFormData.append("file", uploadedFile);
+
+        const uploadResponse = await fetch("/api/app/studio/assets", {
+          method: "POST",
+          body: uploadFormData,
+        });
+
+        const uploadBody = (await uploadResponse.json()) as {
+          asset?: StudioAsset;
+          error?: string;
+        };
+
+        if (!uploadResponse.ok || !uploadBody.asset) {
+          throw new Error(uploadBody.error || "Failed to save the uploaded file");
+        }
+
+        studioAssetId = uploadBody.asset.id;
+        // The newly-created asset is now real library content -- reflect
+        // that in state so it shows up selected/highlighted rather than
+        // silently vanishing from the "Or upload a new file" slot.
+        setAssets((current) => [uploadBody.asset!, ...current]);
+        setSelectedAssetId(uploadBody.asset.id);
+        setUploadedFile(null);
+      }
+
       const response = await fetch("/api/app/studio/scheduled-posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tenantId,
-          socialAccountId: selectedAccountId,
-          studioAssetId: selectedAsset.id,
+          socialAccountIds: selectedAccountIds,
+          studioAssetId,
           studioProductId: selectedProductId,
           caption: caption || null,
           scheduledAt: new Date(scheduledAt).toISOString(),
@@ -299,7 +455,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
               setUploadedFile(null);
             }}
             className={[
-              "overflow-hidden rounded-[10px] border-2",
+              "relative overflow-hidden rounded-[10px] border-2",
               selectedAssetId === asset.id
                 ? "border-[#146BFF]"
                 : "border-transparent",
@@ -310,9 +466,32 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
               alt=""
               className="aspect-square w-full object-cover"
             />
+
+            {/* Badged, not hidden -- reusing an already-posted asset for
+                another channel/campaign is a legitimate thing to want.
+                Both can apply at once (scheduled once, posted
+                separately), so both render independently. */}
+            <span className="absolute bottom-1 left-1 flex gap-1">
+              {asset.posted && (
+                <span className="rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  โพสแล้ว
+                </span>
+              )}
+              {asset.scheduled && (
+                <span className="rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  ตั้งเวลาแล้ว
+                </span>
+              )}
+            </span>
           </button>
         ))}
       </div>
+
+      {assets.length > 0 && assets.every((asset) => asset.posted) && (
+        <p className="-mt-2 mb-4 text-[11.5px] text-[#687292]">
+          ทุกไฟล์ในคลังนี้เคยโพสไปแล้ว — เลือกซ้ำได้ตามปกติ หรืออัปโหลดไฟล์ใหม่ด้านล่าง
+        </p>
+      )}
 
       <p className="mb-2 text-[13.5px] font-semibold text-[#101936]">
         Or upload a new file
@@ -345,6 +524,26 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         className="sr-only"
       />
 
+      {/* Preview of the just-picked file, before it's ever uploaded --
+          confirms the right file was chosen before hitting Post/Schedule. */}
+      {uploadedFile && uploadedFilePreviewUrl && (
+        <div className="mb-4 w-32 overflow-hidden rounded-[10px] border border-[#DFE5F3]">
+          {uploadedFile.type.startsWith("video/") ? (
+            <video
+              src={uploadedFilePreviewUrl}
+              controls
+              className="aspect-square w-full object-cover"
+            />
+          ) : (
+            <img
+              src={uploadedFilePreviewUrl}
+              alt="Preview of the selected file"
+              className="aspect-square w-full object-cover"
+            />
+          )}
+        </div>
+      )}
+
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
         Related product (optional)
       </p>
@@ -365,25 +564,30 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </select>
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
-        Select account to post to
+        Select channels to post to
       </p>
 
-      <select
-        value={selectedAccountId ?? ""}
-        onChange={(event) =>
-          setSelectedAccountId(Number(event.target.value) || null)
-        }
-        className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
-      >
-        <option value="">-- Select an account --</option>
+      {/* Multi-select checkboxes (2026-08-19), replacing the old
+          single-select <select> -- one caption/media, several channels
+          at once. */}
+      <div className="mb-4 flex flex-col gap-1.5">
         {accounts.map((account) => (
-          <option key={account.id} value={account.id}>
+          <label
+            key={account.id}
+            className="flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
+          >
+            <input
+              type="checkbox"
+              checked={selectedAccountIds.includes(account.id)}
+              onChange={() => toggleAccountSelected(account.id)}
+              className="h-4 w-4"
+            />
             {account.platform === "instagram"
               ? `Instagram: @${account.pageName}`
               : `Facebook: ${account.pageName}`}
-          </option>
+          </label>
         ))}
-      </select>
+      </div>
 
       {accounts.length === 0 && (
         <p className="mb-4 text-[12px] font-semibold text-[#C98500]">
@@ -422,26 +626,28 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           type="button"
           onClick={() => void handlePost()}
           disabled={postResult.status === "posting"}
-          className="rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
+          className="min-h-11 rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
         >
           {postResult.status === "posting" ? "Posting..." : "Post"}
         </button>
 
         {/* Round 6 P1-2 correction: pending-bookmark only (see
             handleSchedule's comment) -- shows up on the Agenda CMO page,
-            nothing auto-publishes. */}
+            nothing auto-publishes. min-h-11 (44px) matches the standard
+            minimum accessible touch-target size -- the old py-2.5 sizing
+            was too small to hit reliably, especially on mobile. */}
         <input
           type="datetime-local"
           value={scheduledAt}
           onChange={(event) => setScheduledAt(event.target.value)}
-          className="rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2.5 text-[13px] text-[#101936]"
+          className="min-h-11 min-w-[200px] rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-3 text-[14px] text-[#101936]"
         />
 
         <button
           type="button"
           onClick={() => void handleSchedule()}
           disabled={scheduleResult.status === "scheduling"}
-          className="rounded-[14px] border border-[#DFE5F3] px-5 py-2.5 text-[13.5px] font-semibold text-[#146BFF] disabled:opacity-50"
+          className="min-h-11 rounded-[14px] border border-[#DFE5F3] px-5 py-2.5 text-[13.5px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
           {scheduleResult.status === "scheduling"
             ? "Scheduling..."
@@ -449,10 +655,50 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         </button>
       </div>
 
-      {postResult.status === "success" && (
-        <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
-          Posted successfully (Facebook Post ID: {postResult.facebookPostId})
-        </p>
+      {/* Per-channel status (2026-08-19) -- one line per selected
+          channel, not a single combined message, since a batch can be
+          "partial success" (some channels posted, some failed). Failed
+          channels get their own Retry button, independent of the
+          others -- see publishing/jobs/[id]/retry/route.ts. */}
+      {postResult.status === "done" && (
+        <ul className="mt-3 space-y-1.5">
+          {postResult.jobs.map((job) => (
+            <li
+              key={job.jobId ?? job.socialAccountId}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#DFE5F3] px-3 py-2 text-[12.5px]"
+            >
+              <span className="font-semibold text-[#101936]">
+                {job.platform === "instagram"
+                  ? `Instagram: @${job.pageName}`
+                  : job.platform === "facebook"
+                    ? `Facebook: ${job.pageName}`
+                    : `Account #${job.socialAccountId}`}
+              </span>
+
+              {job.status === "posted" ? (
+                <span className="font-semibold text-[#0CA30C]">
+                  ✅ Posted{job.externalPostId ? ` (ID: ${job.externalPostId})` : ""}
+                </span>
+              ) : (
+                <span className="flex items-center gap-2">
+                  <span className="font-semibold text-[#D03B3B]">
+                    ❌ {job.error ?? "Failed"}
+                  </span>
+                  {job.jobId !== null && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRetryJob(job.jobId!)}
+                      disabled={retryingJobId === job.jobId}
+                      className="rounded-lg border border-[#DFE5F3] px-2.5 py-1 text-[11.5px] font-semibold text-[#146BFF] disabled:opacity-50"
+                    >
+                      {retryingJobId === job.jobId ? "Retrying..." : "Retry"}
+                    </button>
+                  )}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
 
       {postResult.status === "error" && (

@@ -11,6 +11,11 @@ type StudioAsset = {
   source: "chat" | "upload";
   promptUsed: string | null;
   createdAt: string;
+  // Item #1 (2026-08-19): same fields StudioPostTab.tsx's picker already
+  // reads from this identical endpoint -- both badge, neither hides,
+  // since reusing an already-posted/scheduled asset is legitimate.
+  posted: boolean;
+  scheduled: boolean;
 };
 
 type LibraryFilter = "all" | "image" | "video";
@@ -133,7 +138,7 @@ export default function StudioLibraryTab({
           {assets.map((asset) => (
             <div
               key={asset.id}
-              className="overflow-hidden rounded-[16px] border border-[#DFE5F3] bg-[#F3F6FF]"
+              className="relative overflow-hidden rounded-[16px] border border-[#DFE5F3] bg-[#F3F6FF]"
             >
               {asset.type === "image" ? (
                 <img
@@ -154,6 +159,22 @@ export default function StudioLibraryTab({
                   className="aspect-square w-full object-cover"
                 />
               )}
+
+              {/* Item #1 (2026-08-19): badged, not hidden or filtered out
+                  -- reusing an already-posted/scheduled asset elsewhere is
+                  legitimate. Both can apply independently. */}
+              <span className="pointer-events-none absolute bottom-1 left-1 flex gap-1">
+                {asset.posted && (
+                  <span className="rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    โพสแล้ว
+                  </span>
+                )}
+                {asset.scheduled && (
+                  <span className="rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    ตั้งเวลาแล้ว
+                  </span>
+                )}
+              </span>
 
               {asset.promptUsed && (
                 <p className="truncate px-2 py-1.5 text-[11px] text-[#687292]">

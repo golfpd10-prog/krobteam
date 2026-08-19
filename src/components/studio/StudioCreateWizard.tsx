@@ -230,7 +230,15 @@ export default function StudioCreateWizard({
     return () => clearInterval(interval);
   }, [isGenerating, contentType]);
 
-  async function loadCharacters() {
+  // Item #3 (2026-08-19 Studio fix pass): no auto-select-first anymore --
+  // "ไม่ใช้คาแรกเตอร์"/"ไม่ใช้สินค้า" is the real default (characterId/
+  // productId start at null and STAY null unless the seller explicitly
+  // picks something). selectId is passed only right after the seller
+  // explicitly creates a new entity via "+ เพิ่ม..." (StudioEntityModal's
+  // onSubmit below) -- selecting what they just explicitly asked to
+  // create is not the same thing as silently defaulting to whatever
+  // happened to load first.
+  async function loadCharacters(selectId?: number) {
     const response = await fetch(
       `/api/app/studio/characters?tenantId=${tenantId}`,
       { cache: "no-store" },
@@ -240,13 +248,13 @@ export default function StudioCreateWizard({
       const body = (await response.json()) as { characters: StudioEntity[] };
       setCharacters(body.characters);
 
-      if (characterId === null && body.characters[0]) {
-        setCharacterId(body.characters[0].id);
+      if (selectId !== undefined) {
+        setCharacterId(selectId);
       }
     }
   }
 
-  async function loadProducts() {
+  async function loadProducts(selectId?: number) {
     const response = await fetch(
       `/api/app/studio/products?tenantId=${tenantId}`,
       { cache: "no-store" },
@@ -256,8 +264,8 @@ export default function StudioCreateWizard({
       const body = (await response.json()) as { products: StudioEntity[] };
       setProducts(body.products);
 
-      if (productId === null && body.products[0]) {
-        setProductId(body.products[0].id);
+      if (selectId !== undefined) {
+        setProductId(selectId);
       }
     }
   }
@@ -286,7 +294,6 @@ export default function StudioCreateWizard({
 
         if (!isCancelled) {
           setCharacters(body.characters);
-          setCharacterId(body.characters[0]?.id ?? null);
         }
       }
 
@@ -297,7 +304,6 @@ export default function StudioCreateWizard({
 
         if (!isCancelled) {
           setProducts(body.products);
-          setProductId(body.products[0]?.id ?? null);
         }
       }
     }
@@ -627,7 +633,7 @@ export default function StudioCreateWizard({
               {STEP_LABELS[1]}
             </span>
             <span className="block truncate text-[13px] font-semibold text-[#101936]">
-              {selectedCharacter?.name ?? "ยังไม่ได้เลือก"}
+              {selectedCharacter?.name ?? "ไม่ใช้คาแรกเตอร์"}
             </span>
           </span>
           <span aria-hidden className="text-[#5270c8]">
@@ -637,6 +643,29 @@ export default function StudioCreateWizard({
 
         {openStep === 1 && (
           <div className="mb-4 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {/* Item #3 (2026-08-19): explicit "no character" option --
+                native <button>, keyboard-accessible by default (Enter/
+                Space + Tab focus), same as every other card here. */}
+            <button
+              type="button"
+              onClick={() => {
+                setCharacterId(null);
+                setOpenStep(2);
+              }}
+              className="rounded-[11px] border p-2.5 text-left"
+              style={{
+                borderColor: characterId === null ? "#146BFF" : "#DFE5F3",
+                background: characterId === null ? "#F6F9FF" : "#FDFCF9",
+              }}
+            >
+              <div className="mb-1.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#DFE5F3] text-[13px]">
+                ✕
+              </div>
+              <div className="truncate text-[12px] font-semibold text-[#101936]">
+                ไม่ใช้คาแรกเตอร์
+              </div>
+            </button>
+
             {characters.map((character) => (
               <button
                 key={character.id}
@@ -697,7 +726,7 @@ export default function StudioCreateWizard({
               {STEP_LABELS[2]}
             </span>
             <span className="block truncate text-[13px] font-semibold text-[#101936]">
-              {selectedProduct?.name ?? "ยังไม่ได้เลือก"}
+              {selectedProduct?.name ?? "ไม่ใช้สินค้า"}
             </span>
           </span>
           <span aria-hidden className="text-[#5270c8]">
@@ -707,6 +736,32 @@ export default function StudioCreateWizard({
 
         {openStep === 2 && (
           <div className="mb-4 mt-2 flex flex-col gap-2">
+            {/* Item #3 (2026-08-19): explicit "no product" option. Studio
+                must support general-purpose content (announcements,
+                educational posts, brand imagery, stories) that isn't
+                about a product at all -- generate is no longer hard-
+                gated on having one selected, see the bottom summary
+                bar's own comment. */}
+            <button
+              type="button"
+              onClick={() => {
+                setProductId(null);
+                setOpenStep(3);
+              }}
+              className="flex items-center gap-2.5 rounded-[11px] border p-2.5 text-left"
+              style={{
+                borderColor: productId === null ? "#146BFF" : "#DFE5F3",
+                background: productId === null ? "#F6F9FF" : "#FDFCF9",
+              }}
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#DFE5F3] text-[13px]">
+                ✕
+              </div>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[#101936]">
+                ไม่ใช้สินค้า
+              </span>
+            </button>
+
             {products.map((product) => (
               <button
                 key={product.id}
@@ -1072,16 +1127,25 @@ export default function StudioCreateWizard({
                   ? "/api/app/studio/characters"
                   : "/api/app/studio/products";
 
-              await fetch(endpoint, {
+              const response = await fetch(endpoint, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ tenantId, ...input }),
               });
 
+              // Select whatever the seller just explicitly created --
+              // see loadCharacters/loadProducts' own comment on why this
+              // is not the same thing as auto-selecting on load.
               if (addEntityType === "character") {
-                await loadCharacters();
+                const body = (await response.json()) as {
+                  character?: StudioEntity;
+                };
+                await loadCharacters(body.character?.id);
               } else {
-                await loadProducts();
+                const body = (await response.json()) as {
+                  product?: StudioEntity;
+                };
+                await loadProducts(body.product?.id);
               }
 
               setAddEntityType(null);
@@ -1152,7 +1216,7 @@ export default function StudioCreateWizard({
                   {selectedCharacter ? "🙂" : "✦"}
                 </span>
                 <p className="text-[11px] font-semibold text-[#101936]">
-                  {selectedProduct?.name ?? "ยังไม่ได้เลือกสินค้า"}
+                  {selectedProduct?.name ?? "ไม่ใช้สินค้า"}
                 </p>
                 <p className="text-[10px] text-[#687292]">
                   {selectedComposition.label} · {selectedStyle.label}
@@ -1267,7 +1331,7 @@ export default function StudioCreateWizard({
             )}
             <div className="min-w-0 flex-1">
               <div className="truncate text-[12px] font-semibold text-[#101936]">
-                {selectedProduct?.name ?? "ยังไม่ได้เลือกสินค้า"}
+                {selectedProduct?.name ?? "ไม่ใช้สินค้า"}
               </div>
               <div className="text-[10.5px] text-[#687292]">
                 เครดิต {balance === null ? "…" : balance.toLocaleString("th-TH")} · ใช้{" "}
@@ -1299,17 +1363,20 @@ export default function StudioCreateWizard({
             <button
               type="button"
               onClick={() => void handleRequestScript()}
-              disabled={isPlanning || !selectedProduct}
+              disabled={isPlanning}
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#101936] text-[13px] font-semibold disabled:opacity-50"
               style={{ color: "#F3F6FF" }}
             >
               {isPlanning ? "กำลังวางแผน..." : "สร้างสคริปต์ให้ตรวจ"}
             </button>
           ) : (
+            // Item #3 (2026-08-19): no longer hard-gated on having a
+            // product selected -- Studio must support general-purpose
+            // content generation (no product, no character, or neither).
             <button
               type="button"
               onClick={() => void handleGenerate()}
-              disabled={isGenerating || !selectedProduct}
+              disabled={isGenerating}
               className="flex min-h-[42px] w-full items-center justify-center rounded-[10px] bg-[#101936] text-[13px] font-semibold disabled:opacity-50"
               style={{ color: "#F3F6FF" }}
             >

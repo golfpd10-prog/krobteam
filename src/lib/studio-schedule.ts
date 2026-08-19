@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { IdempotencyConflictError, isUniqueViolationOn } from "@/lib/idempotency";
 import type {
   ScheduledPost,
   ScheduledPostReviewStatus,
@@ -72,37 +73,87 @@ export type CreateScheduledPostInput = {
   studioProductId: number | null;
   caption: string | null;
   scheduledAt: string;
+  // Idempotency (2026-08-20 audit pass): both optional, and always passed
+  // together or not at all -- a request with neither behaves exactly as
+  // before (old client build during rollout). See
+  // studio_scheduled_posts.idempotency_key's own migration comment: scoped
+  // per (tenant_id, social_account_id, idempotency_key) because one
+  // multi-channel Schedule submission calls this once per selected
+  // channel, reusing the SAME key across all of those calls.
+  idempotencyKey?: string;
+  payloadHash?: string;
 };
 
+// Throws IdempotencyConflictError (never silently reuses stale content) if
+// idempotencyKey collides with a prior row for this (tenant, account)
+// whose payloadHash differs. On a matching replay, returns the EXISTING
+// row instead of inserting a duplicate bookmark -- callers can tell which
+// happened by comparing the returned id against what they expected, but
+// most callers don't need to; the point is there's only ever one row.
 export async function createScheduledPost(
   tenantId: number,
   input: CreateScheduledPostInput,
 ): Promise<ScheduledPost> {
-  const result = await db.query<{ id: string }>(
-    `
-      INSERT INTO studio_scheduled_posts (
-        tenant_id, social_account_id, studio_asset_id, studio_product_id,
-        caption, scheduled_at
+  try {
+    const result = await db.query<{ id: string }>(
+      `
+        INSERT INTO studio_scheduled_posts (
+          tenant_id, social_account_id, studio_asset_id, studio_product_id,
+          caption, scheduled_at, idempotency_key, payload_hash
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING id;
+      `,
+      [
+        tenantId,
+        input.socialAccountId,
+        input.studioAssetId,
+        input.studioProductId,
+        input.caption,
+        input.scheduledAt,
+        input.idempotencyKey ?? null,
+        input.payloadHash ?? null,
+      ],
+    );
+
+    const created = await db.query<ScheduledPostRow>(
+      `${SCHEDULED_POST_SELECT} WHERE sp.id = $1;`,
+      [result.rows[0].id],
+    );
+
+    return mapScheduledPost(created.rows[0]);
+  } catch (error) {
+    if (
+      !input.idempotencyKey ||
+      !isUniqueViolationOn(
+        error,
+        "studio_scheduled_posts_tenant_account_idempotency_key_unique",
       )
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING id;
-    `,
-    [
-      tenantId,
-      input.socialAccountId,
-      input.studioAssetId,
-      input.studioProductId,
-      input.caption,
-      input.scheduledAt,
-    ],
-  );
+    ) {
+      throw error;
+    }
 
-  const created = await db.query<ScheduledPostRow>(
-    `${SCHEDULED_POST_SELECT} WHERE sp.id = $1;`,
-    [result.rows[0].id],
-  );
+    const existing = await db.query<{ id: string; payload_hash: string | null }>(
+      `
+        SELECT id, payload_hash FROM studio_scheduled_posts
+        WHERE tenant_id = $1 AND social_account_id = $2 AND idempotency_key = $3;
+      `,
+      [tenantId, input.socialAccountId, input.idempotencyKey],
+    );
 
-  return mapScheduledPost(created.rows[0]);
+    const existingRow = existing.rows[0];
+
+    if (!existingRow || existingRow.payload_hash !== input.payloadHash) {
+      throw new IdempotencyConflictError(input.idempotencyKey);
+    }
+
+    const replayed = await db.query<ScheduledPostRow>(
+      `${SCHEDULED_POST_SELECT} WHERE sp.id = $1;`,
+      [existingRow.id],
+    );
+
+    return mapScheduledPost(replayed.rows[0]);
+  }
 }
 
 export type UpdateScheduledPostInput = {

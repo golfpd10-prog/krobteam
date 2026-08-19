@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { hashIdempotencyPayload, IdempotencyConflictError } from "@/lib/idempotency";
 import {
   createScheduledPost,
   listScheduledPosts,
@@ -41,12 +42,30 @@ export async function GET(request: NextRequest) {
 
 type CreateScheduledPostBody = {
   tenantId?: unknown;
+  // Multi-channel (2026-08-19): socialAccountIds is the current field.
+  // socialAccountId (singular) is kept as a fallback for any stale client
+  // build during rollout -- same convention as publishing/post/route.ts.
+  socialAccountIds?: unknown;
   socialAccountId?: unknown;
   studioAssetId?: unknown;
   studioProductId?: unknown;
   caption?: unknown;
   scheduledAt?: unknown;
+  // Idempotency (2026-08-20 audit pass): one key per Schedule
+  // confirmation-dialog open, reused across every channel row this one
+  // submission creates -- see createScheduledPost's own comment.
+  idempotencyKey?: unknown;
 };
+
+function parsePositiveIntegerArray(value: unknown): number[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter(
+    (item): item is number => typeof item === "number" && Number.isInteger(item) && item > 0,
+  );
+}
 
 // Studio โพสต์ tab's "ตั้งเวลา" action -- see the migration's comment: this
 // only ever creates a pending bookmark, nothing reads/publishes it
@@ -82,18 +101,25 @@ export async function POST(request: NextRequest) {
     throw scopeError;
   }
 
-  const socialAccountId =
-    typeof body.socialAccountId === "number" ? body.socialAccountId : null;
+  const socialAccountIdsFromArray = parsePositiveIntegerArray(
+    body.socialAccountIds,
+  );
+  const socialAccountIds =
+    socialAccountIdsFromArray.length > 0
+      ? socialAccountIdsFromArray
+      : typeof body.socialAccountId === "number"
+        ? [body.socialAccountId]
+        : [];
   const studioAssetId =
     typeof body.studioAssetId === "number" ? body.studioAssetId : null;
   const scheduledAt =
     typeof body.scheduledAt === "string" ? body.scheduledAt : null;
 
-  if (!socialAccountId || !studioAssetId || !scheduledAt) {
+  if (socialAccountIds.length === 0 || !studioAssetId || !scheduledAt) {
     return NextResponse.json(
       {
         error:
-          "กรุณาเลือกผลงาน, Facebook Page และเวลาที่ต้องการตั้งเวลาให้ครบ",
+          "กรุณาเลือกผลงาน, บัญชีที่จะโพสต์อย่างน้อย 1 บัญชี และเวลาที่ต้องการตั้งเวลาให้ครบ",
       },
       { status: 400 },
     );
@@ -108,14 +134,69 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const post = await createScheduledPost(tenantId, {
-    socialAccountId,
-    studioAssetId,
-    studioProductId:
-      typeof body.studioProductId === "number" ? body.studioProductId : null,
-    caption: typeof body.caption === "string" ? body.caption : null,
-    scheduledAt: scheduledDate.toISOString(),
-  });
+  const idempotencyKey =
+    typeof body.idempotencyKey === "string" && body.idempotencyKey.length > 0
+      ? body.idempotencyKey
+      : null;
+  const studioProductId =
+    typeof body.studioProductId === "number" ? body.studioProductId : null;
+  const caption = typeof body.caption === "string" ? body.caption : null;
+  const scheduledAtIso = scheduledDate.toISOString();
 
-  return NextResponse.json({ post }, { status: 201 });
+  // One studio_scheduled_posts row per selected channel -- this table has
+  // no grouping concept (and doesn't need one: it's a pending-only
+  // bookmark list, see the table's own comment, and Agenda CMO's
+  // publishing_jobs matcher already keys off social_account_id per row).
+  // Sequential, not Promise.all -- at most a handful of rows, and each
+  // insert is independent so a partial failure here would leave a
+  // confusing half-scheduled state; letting one throw and abort the rest
+  // is the simpler, safer behavior for a bookmark nobody's business logic
+  // depends on.
+  const posts = [];
+
+  try {
+    for (const socialAccountId of socialAccountIds) {
+      // Hash is per-channel (each row is its own unique-constraint scope,
+      // see createScheduledPost's comment) but built from the same fields
+      // every channel in this one submission shares, plus the channel id
+      // itself -- so a resend with the identical set of channels replays
+      // every row, while a resend that swaps which channels are selected
+      // is correctly seen as a different payload for the changed ones.
+      const payloadHash = idempotencyKey
+        ? hashIdempotencyPayload({
+            socialAccountId,
+            studioAssetId,
+            studioProductId,
+            caption,
+            scheduledAt: scheduledAtIso,
+          })
+        : undefined;
+
+      const post = await createScheduledPost(tenantId, {
+        socialAccountId,
+        studioAssetId,
+        studioProductId,
+        caption,
+        scheduledAt: scheduledAtIso,
+        idempotencyKey: idempotencyKey ?? undefined,
+        payloadHash,
+      });
+
+      posts.push(post);
+    }
+  } catch (error) {
+    if (error instanceof IdempotencyConflictError) {
+      return NextResponse.json(
+        {
+          error:
+            "This action was already submitted with different content. Please refresh and try again.",
+        },
+        { status: 409 },
+      );
+    }
+
+    throw error;
+  }
+
+  return NextResponse.json({ posts }, { status: 201 });
 }

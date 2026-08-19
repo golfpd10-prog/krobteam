@@ -105,6 +105,23 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [pendingAction, setPendingAction] = useState<
     "post" | "schedule" | null
   >(null);
+  // Idempotency (2026-08-20 audit pass): generated once per confirm-
+  // dialog open, held in state (not recreated on every render), and sent
+  // with the resulting network request. Covers a double-click on Confirm
+  // (the button disables itself while sending, but the key is what the
+  // BACKEND actually relies on, never the disabled state alone) and a
+  // client-side timeout/retry of that same fetch. handleConfirmPost/
+  // handleConfirmSchedule always close the dialog after one attempt
+  // (success or error, see below) -- a manual re-click of "Post"/
+  // "Schedule" to try again opens a fresh dialog and gets a fresh key,
+  // which is correct: that's a new user-initiated action, not a retry of
+  // the same network request.
+  const [postIdempotencyKey, setPostIdempotencyKey] = useState<string | null>(
+    null,
+  );
+  const [scheduleIdempotencyKey, setScheduleIdempotencyKey] = useState<
+    string | null
+  >(null);
   // Local preview for a freshly-picked file, before it's ever uploaded
   // anywhere -- library assets already show a thumbnail in the picker
   // grid itself, so this only covers the "Or upload a new file" gap.
@@ -248,6 +265,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     }
 
     setPostResult({ status: "idle" });
+    setPostIdempotencyKey(crypto.randomUUID());
     setPendingAction("post");
   }
 
@@ -294,6 +312,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         formData.append("studioAssetId", String(selectedAsset.id));
       }
 
+      // Falls back to a fresh key only if this somehow ran without going
+      // through openPostConfirm first (defensive -- the button that calls
+      // handleConfirmPost is only reachable via that path today).
+      formData.append(
+        "idempotencyKey",
+        postIdempotencyKey ?? crypto.randomUUID(),
+      );
+
       const response = await fetch("/api/app/publishing/post", {
         method: "POST",
         body: formData,
@@ -306,6 +332,17 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
       if (response.ok && body.jobs) {
         setPostResult({ status: "done", jobs: body.jobs });
+      } else if (response.status === 409) {
+        // Same idempotencyKey, different content -- see
+        // publishing/post/route.ts's own comment. Distinct from a normal
+        // failure only in that the message explains WHY (never silently
+        // retried, never silently reused a stale result).
+        setPostResult({
+          status: "error",
+          message:
+            body.error ??
+            "This action was already submitted with different content. Please refresh and try again.",
+        });
       } else {
         setPostResult({
           status: "error",
@@ -409,6 +446,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     }
 
     setScheduleResult({ status: "idle" });
+    setScheduleIdempotencyKey(crypto.randomUUID());
     setPendingAction("schedule");
   }
 
@@ -495,13 +533,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           studioProductId: selectedProductId,
           caption: caption || null,
           scheduledAt: new Date(scheduledAt).toISOString(),
+          idempotencyKey: scheduleIdempotencyKey ?? crypto.randomUUID(),
         }),
       });
 
       const body = (await response.json()) as { error?: string };
 
       if (!response.ok) {
-        throw new Error(body.error || "Failed to schedule");
+        throw new Error(
+          response.status === 409
+            ? (body.error ??
+                "This action was already submitted with different content. Please refresh and try again.")
+            : body.error || "Failed to schedule",
+        );
       }
 
       setScheduleResult({ status: "success" });

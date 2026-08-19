@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+
+import ConfirmDialog from "@/components/studio/ConfirmDialog";
 
 type StudioAsset = {
   id: number;
@@ -94,6 +97,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [scheduleResult, setScheduleResult] = useState<ScheduleResult>({
     status: "idle",
   });
+  // Item #6 (2026-08-19): "Post"/"Schedule" open this confirmation instead
+  // of acting immediately. Stays open through the full async action
+  // (isConfirming={postResult.status === "posting"} etc. below) rather
+  // than closing right away, so the confirm button's loading state is
+  // real -- same pattern as StudioCreateWizard.tsx's generate confirm.
+  const [pendingAction, setPendingAction] = useState<
+    "post" | "schedule" | null
+  >(null);
   // Local preview for a freshly-picked file, before it's ever uploaded
   // anywhere -- library assets already show a thumbnail in the picker
   // grid itself, so this only covers the "Or upload a new file" gap.
@@ -212,6 +223,37 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     } finally {
       setIsSuggestingCaption(false);
     }
+  }
+
+  // Item #6 (2026-08-19): validated up front so the confirm dialog never
+  // opens for an action that can't actually run -- handlePost() below
+  // still repeats these same two checks as its own first line of
+  // defense (harmless redundancy, not the single source of truth for
+  // validation either way).
+  function openPostConfirm() {
+    if (selectedAccountIds.length === 0) {
+      setPostResult({
+        status: "error",
+        message: "Please select at least one channel to post to",
+      });
+      return;
+    }
+
+    if (!selectedAsset && !uploadedFile) {
+      setPostResult({
+        status: "error",
+        message: "Please select an asset from the library or upload a new file",
+      });
+      return;
+    }
+
+    setPostResult({ status: "idle" });
+    setPendingAction("post");
+  }
+
+  async function handleConfirmPost() {
+    await handlePost();
+    setPendingAction(null);
   }
 
   async function handlePost() {
@@ -337,6 +379,42 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     } finally {
       setRetryingJobId(null);
     }
+  }
+
+  // Item #6 (2026-08-19): same "validate before opening the dialog"
+  // split as openPostConfirm above.
+  function openScheduleConfirm() {
+    if (selectedAccountIds.length === 0) {
+      setScheduleResult({
+        status: "error",
+        message: "Please select at least one channel to post to",
+      });
+      return;
+    }
+
+    if (!selectedAsset && !uploadedFile) {
+      setScheduleResult({
+        status: "error",
+        message: "Please select an asset from the library or upload a new file",
+      });
+      return;
+    }
+
+    if (!scheduledAt) {
+      setScheduleResult({
+        status: "error",
+        message: "Please specify the date and time to schedule",
+      });
+      return;
+    }
+
+    setScheduleResult({ status: "idle" });
+    setPendingAction("schedule");
+  }
+
+  async function handleConfirmSchedule() {
+    await handleSchedule();
+    setPendingAction(null);
   }
 
   // Round 6 P1-2 correction: "ตั้งเวลา" saves a pending bookmark only (see
@@ -624,7 +702,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => void handlePost()}
+          onClick={openPostConfirm}
           disabled={postResult.status === "posting"}
           className="min-h-11 rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
         >
@@ -645,7 +723,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
         <button
           type="button"
-          onClick={() => void handleSchedule()}
+          onClick={openScheduleConfirm}
           disabled={scheduleResult.status === "scheduling"}
           className="min-h-11 rounded-[14px] border border-[#DFE5F3] px-5 py-2.5 text-[13.5px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
@@ -701,6 +779,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         </ul>
       )}
 
+      {/* Item #6 (2026-08-19): real link, not just a mention -- shown
+          whenever at least one channel succeeded (partial success still
+          gets one, since something real did go out). */}
+      {postResult.status === "done" &&
+        postResult.jobs.some((job) => job.status === "posted") && (
+          <Link
+            href="/app/agenda-cmo"
+            className="mt-2 inline-block text-[12px] font-semibold text-[#146BFF] hover:underline"
+          >
+            ดูใน Agenda CMO →
+          </Link>
+        )}
+
       {postResult.status === "error" && (
         <p className="mt-3 text-[12.5px] font-semibold text-[#D03B3B]">
           {postResult.message}
@@ -708,15 +799,137 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       )}
 
       {scheduleResult.status === "success" && (
-        <p className="mt-3 text-[12.5px] font-semibold text-[#0CA30C]">
-          Scheduled successfully. View scheduled posts on the Agenda CMO page.
-        </p>
+        <div className="mt-3">
+          <p className="text-[12.5px] font-semibold text-[#0CA30C]">
+            ตั้งเวลาสำเร็จแล้ว
+          </p>
+          <Link
+            href="/app/agenda-cmo"
+            className="mt-1 inline-block text-[12px] font-semibold text-[#146BFF] hover:underline"
+          >
+            ดูใน Agenda CMO →
+          </Link>
+        </div>
       )}
 
       {scheduleResult.status === "error" && (
         <p className="mt-3 text-[12.5px] font-semibold text-[#D03B3B]">
           {scheduleResult.message}
         </p>
+      )}
+
+      {/* Item #6 (2026-08-19): one shared confirm dialog for both actions
+          -- content differs (immediate vs scheduled), shell/a11y behavior
+          doesn't (see ConfirmDialog.tsx). Stays open through the full
+          async action so the confirm button's loading state is real, and
+          backdrop-click/Escape are no-ops while actually in flight (same
+          pattern as StudioCreateWizard.tsx's generate confirm). */}
+      {pendingAction && (
+        <ConfirmDialog
+          title={
+            pendingAction === "post" ? "ยืนยันการโพสต์" : "ยืนยันการตั้งเวลาโพสต์"
+          }
+          description={
+            pendingAction === "post"
+              ? "การดำเนินการนี้จะเผยแพร่โพสต์จริงไปยังช่องทางที่เลือกทันที ไม่สามารถยกเลิกได้หลังจากนี้"
+              : "จะถูกบันทึกเป็นรายการที่ตั้งเวลาไว้ในหน้า Agenda CMO เท่านั้น -- ระบบยังไม่โพสต์ให้อัตโนมัติ คุณต้องกลับมากดโพสต์เองอีกครั้งเมื่อถึงเวลา"
+          }
+          confirmLabel={
+            pendingAction === "post"
+              ? postResult.status === "posting"
+                ? "Posting..."
+                : "ยืนยันโพสต์"
+              : scheduleResult.status === "scheduling"
+                ? "Scheduling..."
+                : "ยืนยันตั้งเวลา"
+          }
+          isConfirming={
+            pendingAction === "post"
+              ? postResult.status === "posting"
+              : scheduleResult.status === "scheduling"
+          }
+          onConfirm={() =>
+            void (pendingAction === "post"
+              ? handleConfirmPost()
+              : handleConfirmSchedule())
+          }
+          onCancel={() => {
+            const isBusy =
+              pendingAction === "post"
+                ? postResult.status === "posting"
+                : scheduleResult.status === "scheduling";
+
+            if (!isBusy) {
+              setPendingAction(null);
+            }
+          }}
+        >
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 rounded-[12px] border border-[#DFE5F3] bg-[#F6F9FF] p-2.5">
+              {(selectedAsset?.fileUrl ?? uploadedFilePreviewUrl) && (
+                <img
+                  src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
+                  alt=""
+                  className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1 text-[12px] text-[#101936]">
+                <div className="truncate font-semibold">
+                  {selectedAsset
+                    ? (selectedAsset.promptUsed ?? `Asset #${selectedAsset.id}`)
+                    : (uploadedFile?.name ?? "ไฟล์ที่เลือก")}
+                </div>
+                {selectedProduct && (
+                  <div className="truncate text-[#687292]">
+                    สินค้า: {selectedProduct.name}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+                ช่องทางที่จะโพสต์
+              </p>
+              <ul className="space-y-1">
+                {accounts
+                  .filter((account) => selectedAccountIds.includes(account.id))
+                  .map((account) => (
+                    <li key={account.id} className="text-[12.5px] text-[#101936]">
+                      {account.platform === "instagram"
+                        ? `Instagram: @${account.pageName}`
+                        : `Facebook: ${account.pageName}`}
+                    </li>
+                  ))}
+              </ul>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+                Caption
+              </p>
+              <p className="whitespace-pre-wrap text-[12.5px] text-[#101936]">
+                {caption.trim() || "(ไม่มี Caption)"}
+              </p>
+            </div>
+
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+                โหมด
+              </p>
+              <p className="text-[12.5px] font-semibold text-[#101936]">
+                {pendingAction === "post"
+                  ? "โพสต์ทันที"
+                  : scheduledAt
+                    ? `ตั้งเวลา: ${new Date(scheduledAt).toLocaleString("th-TH", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
+                    : "ตั้งเวลา"}
+              </p>
+            </div>
+          </div>
+        </ConfirmDialog>
       )}
     </div>
   );

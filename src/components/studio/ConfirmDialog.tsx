@@ -45,7 +45,10 @@ export default function ConfirmDialog({
   // isConfirming flip would risk a stale closure mid-keystroke; a ref
   // read always sees the latest value without that churn.
   const isConfirmingRef = useRef(isConfirming);
-  isConfirmingRef.current = isConfirming;
+
+  useEffect(() => {
+    isConfirmingRef.current = isConfirming;
+  }, [isConfirming]);
 
   useEffect(() => {
     const panel = panelRef.current;

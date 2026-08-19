@@ -180,29 +180,59 @@ function SelectedAssetPreview({
   fileUrl: string;
   fileName: string;
   mediaType: "image" | "video";
+  // Pass null when the caller doesn't already know the size synchronously
+  // (a library asset -- see the internal HEAD-fetch below); a freshly
+  // uploaded File always knows its own size, so callers pass file.size
+  // directly and the internal fetch below never fires.
   fileSizeBytes: number | null;
   posted?: boolean;
   scheduled?: boolean;
   onRemove: () => void;
 }) {
+  // Callers key this component by fileUrl (see both call sites below) --
+  // a different file picked means React remounts a fresh instance, so
+  // dimensions/duration/fetchedFileSizeBytes all naturally start over as
+  // null with no reset effect needed (avoids the react-hooks/
+  // set-state-in-effect rule, which -- correctly -- flags a synchronous
+  // setState at an effect's top level as a smell; remounting via key is
+  // the idiomatic way to reset a subtree's own state instead).
   const [dimensions, setDimensions] = useState<{
     width: number;
     height: number;
   } | null>(null);
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [fetchedFileSizeBytes, setFetchedFileSizeBytes] = useState<
+    number | null
+  >(null);
 
-  // A new fileUrl (different file picked) means the old dimensions/
-  // duration no longer apply -- without this, briefly showing the
-  // PREVIOUS file's metadata under the new file's thumbnail would be
-  // actively misleading, worse than showing nothing.
   useEffect(() => {
-    setDimensions(null);
-    setDurationSeconds(null);
-  }, [fileUrl]);
+    if (fileSizeBytes !== null) {
+      return;
+    }
+
+    let isCancelled = false;
+
+    fetch(fileUrl, { method: "HEAD" })
+      .then((response) => {
+        if (isCancelled) return;
+        const contentLength = response.headers.get("content-length");
+        setFetchedFileSizeBytes(contentLength ? Number(contentLength) : null);
+      })
+      .catch(() => {
+        if (!isCancelled) setFetchedFileSizeBytes(null);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [fileUrl, fileSizeBytes]);
+
+  const resolvedFileSizeBytes = fileSizeBytes ?? fetchedFileSizeBytes;
 
   const metadataParts: string[] = [fileName];
-  if (fileSizeBytes !== null) metadataParts.push(formatFileSize(fileSizeBytes));
+  if (resolvedFileSizeBytes !== null)
+    metadataParts.push(formatFileSize(resolvedFileSizeBytes));
   if (dimensions) {
     metadataParts.push(`${dimensions.width}×${dimensions.height}`);
     metadataParts.push(simplifyAspectRatio(dimensions.width, dimensions.height));
@@ -397,10 +427,6 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     };
   }, [uploadedFilePreviewUrl]);
 
-  const [selectedAssetFileSize, setSelectedAssetFileSize] = useState<
-    number | null
-  >(null);
-
   function toggleAccountSelected(accountId: number) {
     setSelectedAccountIds((current) =>
       current.includes(accountId)
@@ -470,38 +496,6 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const scheduledAtValidationMessage = scheduledAt
     ? validateScheduledAt(scheduledAt, new Date())
     : null;
-
-  // Library assets have no stored file-size column (see
-  // SelectedAssetPreview's own comment) -- a same-origin HEAD request
-  // reads it off the actual file being served, same URL the <img>/<video>
-  // preview already trusts. Cancelled/ignored if the selection changes
-  // again before it resolves, so a slow HEAD for a previously-selected
-  // asset can never overwrite the size shown for whatever is selected now.
-  useEffect(() => {
-    if (!selectedAsset) {
-      setSelectedAssetFileSize(null);
-      return;
-    }
-
-    let isCancelled = false;
-    setSelectedAssetFileSize(null);
-
-    fetch(selectedAsset.fileUrl, { method: "HEAD" })
-      .then((response) => {
-        if (isCancelled) return;
-        const contentLength = response.headers.get("content-length");
-        setSelectedAssetFileSize(
-          contentLength ? Number(contentLength) : null,
-        );
-      })
-      .catch(() => {
-        if (!isCancelled) setSelectedAssetFileSize(null);
-      });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [selectedAsset]);
 
   async function handleSuggestCaption() {
     // Product context (ชื่อ/คำอธิบายสินค้าที่เลือกไว้) takes priority when
@@ -972,10 +966,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           unlabeled thumbnail. */}
       {selectedAsset && (
         <SelectedAssetPreview
+          // Keyed by fileUrl so picking a DIFFERENT library asset remounts
+          // a fresh instance -- see the component's own comment on why
+          // that replaces a manual state-reset effect.
+          key={selectedAsset.fileUrl}
           fileUrl={selectedAsset.fileUrl}
           fileName={selectedAsset.fileUrl.split("/").pop() ?? "asset"}
           mediaType={selectedAsset.type}
-          fileSizeBytes={selectedAssetFileSize}
+          fileSizeBytes={null}
           posted={selectedAsset.posted}
           scheduled={selectedAsset.scheduled}
           onRemove={() => setSelectedAssetId(null)}
@@ -984,6 +982,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
       {uploadedFile && uploadedFilePreviewUrl && (
         <SelectedAssetPreview
+          key={uploadedFilePreviewUrl}
           fileUrl={uploadedFilePreviewUrl}
           fileName={uploadedFile.name}
           mediaType={uploadedFile.type.startsWith("video/") ? "video" : "image"}

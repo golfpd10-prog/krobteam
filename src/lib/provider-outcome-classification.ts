@@ -57,8 +57,7 @@ type GraphErrorBody = {
  * | `error.code` in &#123;4, 17, 32, 613&#125; (rate limit / throttling), or HTTP 429 | retriable |
  * | HTTP 401/403, or `error.type === "OAuthException"`, or `error.code` in &#123;190, 200, 10, 102&#125; | permanent |
  * | HTTP 404 (resource/account/media no longer exists)                     | permanent |
- * | HTTP 5xx WITH a structured `error` object in the body (Meta's own error-handling layer confirmed the request failed cleanly) | retriable |
- * | HTTP 5xx with NO structured `error` object (can't confirm the request wasn't processed -- e.g. a raw gateway timeout page) | ambiguous |
+ * | HTTP 5xx, with or without a structured `error` object (corrective audit, 2nd pass, 2026-08-24: a structured error body on a 5xx is NOT documented by Meta as proof the request wasn't processed -- treated as ambiguous either way, never guessed retriable) | ambiguous |
  * | Any other 4xx (400 validation, unsupported media, invalid parameter, etc.) not matched above -- a confirmed client-side rejection; retrying identical content fails identically | permanent |
  * | `kind === "missing_id"` (2xx response, but no post id in body -- confirmed HTTP success, content malformed/incomplete) | ambiguous |
  * | `kind === "container_error"` (Instagram container reached ERROR/EXPIRED -- a confirmed terminal outcome from Instagram's own async processing) | permanent |
@@ -127,11 +126,22 @@ function classifyHttpError(
   }
 
   if (typeof status === "number" && status >= 500) {
-    // Meta's error-handling layer returned a structured error object ->
-    // a confirmed clean failure response, safe to retry. No error object
-    // despite a 5xx (e.g. a raw upstream gateway timeout page with no
-    // Graph API body) -> cannot confirm the request wasn't processed.
-    return err ? "retriable" : "ambiguous";
+    // Corrective audit (2026-08-24), 2nd pass: the first pass treated a
+    // 5xx WITH a structured error body as "confirmed clean failure ->
+    // retriable". That assumption isn't actually verifiable -- Meta does
+    // not document that returning a structured error object on a 5xx
+    // guarantees no server-side write happened first (e.g. the post
+    // could have been created and a downstream step, like a webhook or
+    // async processing step, failed afterward and surfaced as a 5xx with
+    // its own error body). Rate-limit codes are already excluded from
+    // this branch (checked above, regardless of status) since THOSE are
+    // well-documented as pre-processing throttle rejections. Every other
+    // 5xx -- with or without a body -- is ambiguous: per the explicit
+    // instruction to never risk a duplicate post when the safety of
+    // "confirmed not created" can't actually be verified from Meta's own
+    // documentation, this errs toward the conservative answer rather
+    // than a plausible-but-unverified one.
+    return "ambiguous";
   }
 
   if (typeof status === "number" && status >= 400 && status < 500) {

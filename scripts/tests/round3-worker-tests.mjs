@@ -59,7 +59,10 @@ function classifyHttpError(status, graphResponse) {
     (code !== undefined && PERMANENT_ERROR_CODES.has(code))
   ) return "permanent";
   if (status === 404) return "permanent";
-  if (typeof status === "number" && status >= 500) return err ? "retriable" : "ambiguous";
+  // 2nd corrective pass (2026-08-24): 5xx is always ambiguous now, with or
+  // without a structured error body -- a body isn't documented proof the
+  // request wasn't processed. Rate-limit codes are already excluded above.
+  if (typeof status === "number" && status >= 500) return "ambiguous";
   if (typeof status === "number" && status >= 400 && status < 500) return "permanent";
   return "ambiguous";
 }
@@ -599,6 +602,156 @@ async function main() {
     assert("pre-marker crash: schedule reaches 'published'", finalRow.status === "published");
   }
 
+  // =====================================================================
+  // Final focused verification (2026-08-24, 3rd pass): marker lifecycle
+  // across MULTIPLE attempts on the SAME job -- proves attempt 1's
+  // (cleared) marker can never be confused with attempt 2's (fresh)
+  // marker, and that both crash windows (pre-marker / post-marker)
+  // recover correctly on a RETRY attempt, not just a first attempt.
+  // =====================================================================
+  {
+    const scheduleId = await makeClaimedSchedule(fx);
+    let providerCallCount = 0;
+    const retriableFn = async () => {
+      providerCallCount += 1;
+      const e = new Error("rate limited");
+      e.__isGraphError = true; e.kind = "http_error"; e.status = 429; e.graphResponse = { error: { code: 4, message: "rate limited" } };
+      throw e;
+    };
+
+    // --- Attempt 1: real retriable failure through the normal pipeline ---
+    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: retriableFn });
+    let row = await scheduleRow(scheduleId);
+    let jobs = await jobsForGroup(row.post_group_id);
+    const jobId = jobs[0].id;
+    assert("marker-lifecycle: attempt 1 -> provider called once", providerCallCount === 1);
+    assert("marker-lifecycle: attempt 1 -> attempt_count=1, retriable", jobs[0].attempt_count === 1 && jobs[0].retry_disposition === "retriable");
+    assert("marker-lifecycle: attempt 1 -> marker CLEARED after outcome recorded (not left dangling)", jobs[0].provider_call_started_at === null);
+    assert("marker-lifecycle: attempt 1 -> next_retry_at set, parent still 'publishing'", jobs[0].next_retry_at !== null && (await scheduleRow(scheduleId)).status === "publishing");
+
+    await db.query(`UPDATE publishing_jobs SET next_retry_at = NOW() - interval '1 second' WHERE id=$1;`, [jobId]);
+
+    // --- Attempt 2, crash BETWEEN claim (phase 1) and the marker write (phase 2) ---
+    // Reproduces exactly what a `kill -9` right after phase 1 leaves behind: status='retrying',
+    // but attempt_count/provider_call_started_at untouched since phase 2 never ran.
+    await db.query(`UPDATE publishing_jobs SET status='retrying', retry_claimed_at = NOW() - interval '20 minutes' WHERE id=$1 AND status='failed' AND retry_disposition='retriable';`, [jobId]);
+    const preMarkerState = await jobsForGroup(row.post_group_id);
+    assert("marker-lifecycle: attempt 2 pre-marker crash -> attempt_count STILL 1 (phase 2 never ran)", preMarkerState[0].attempt_count === 1);
+    assert("marker-lifecycle: attempt 2 pre-marker crash -> provider_call_started_at NULL", preMarkerState[0].provider_call_started_at === null);
+
+    const recoveryA2Pre = await recoverStaleJobClaims({ staleThresholdMs: 10 * 60 * 1000, workerId: "recovery-attempt2-premarker" });
+    assert("marker-lifecycle: attempt 2 pre-marker crash -> recovered 1", recoveryA2Pre.recovered === 1);
+    const afterRecoveryA2Pre = await jobsForGroup(row.post_group_id);
+    assert("marker-lifecycle: attempt 2 pre-marker crash -> reverted to 'failed', retriable, attempt_count STILL 1", afterRecoveryA2Pre[0].status === "failed" && afterRecoveryA2Pre[0].retry_disposition === "retriable" && afterRecoveryA2Pre[0].attempt_count === 1);
+    assert("marker-lifecycle: attempt 2 pre-marker crash -> next_retry_at cleared, immediately eligible", afterRecoveryA2Pre[0].next_retry_at === null);
+
+    // Resume: attempt 2 now genuinely runs and succeeds.
+    const successFn = async () => { providerCallCount += 1; return { externalPostId: "attempt-2-ok" }; };
+    const sweepA2 = await runRetrySweep({ workerId: "w-attempt2", batchSize: 20, publishFn: successFn });
+    assert("marker-lifecycle: attempt 2 resumed and succeeded via the retry sweep", sweepA2.attempted === 1);
+    const jobsAfterA2 = await jobsForGroup(row.post_group_id);
+    assert("marker-lifecycle: attempt 2 -> provider call count now 2, attempt_count now 2", providerCallCount === 2 && jobsAfterA2[0].attempt_count === 2);
+    assert("marker-lifecycle: attempt 2 -> job posted, marker cleared again", jobsAfterA2[0].status === "posted" && jobsAfterA2[0].provider_call_started_at === null);
+    assert("marker-lifecycle: parent now 'published'", (await scheduleRow(scheduleId)).status === "published");
+  }
+
+  // === Separate schedule: attempt 2 crash AFTER the marker is written -> needs_review, never retried, distinguishable from attempt 1's own (already-cleared) marker ===
+  {
+    const scheduleId = await makeClaimedSchedule(fx);
+    let providerCallCount = 0;
+    const retriableFn = async () => {
+      providerCallCount += 1;
+      const e = new Error("rate limited");
+      e.__isGraphError = true; e.kind = "http_error"; e.status = 429; e.graphResponse = { error: { code: 4 } };
+      throw e;
+    };
+    const shouldNeverBeCalled = async () => { providerCallCount += 1; return { externalPostId: "SHOULD-NEVER-HAPPEN" }; };
+
+    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: retriableFn }); // attempt 1: retriable failure
+    let row = await scheduleRow(scheduleId);
+    let jobs = await jobsForGroup(row.post_group_id);
+    const jobId = jobs[0].id;
+    assert("marker-lifecycle-2: attempt 1's marker cleared before attempt 2 ever starts", jobs[0].provider_call_started_at === null);
+    await db.query(`UPDATE publishing_jobs SET next_retry_at = NOW() - interval '1 second' WHERE id=$1;`, [jobId]);
+
+    // Manually reproduce attempt 2's claim + marker write (durable, atomic, exactly what
+    // attemptChannelPublish's phase 1 + phase 2 do), then STOP -- no publishFn call, no catch
+    // block, no outcome UPDATE. This is a real hard-crash simulation, not a disguised exception.
+    await db.query(`UPDATE publishing_jobs SET status='retrying', retry_claimed_at=NOW() WHERE id=$1 AND status='failed' AND retry_disposition='retriable';`, [jobId]);
+    await db.query(`UPDATE publishing_jobs SET attempt_count=attempt_count+1, provider_call_started_at=NOW() WHERE id=$1 AND status='retrying';`, [jobId]);
+    providerCallCount += 1; // the attempt-2 network request was issued at exactly this point
+    await db.query(`UPDATE publishing_jobs SET retry_claimed_at = NOW() - interval '20 minutes' WHERE id=$1;`, [jobId]);
+
+    const midCrashState = await jobsForGroup(row.post_group_id);
+    assert("marker-lifecycle-2: attempt 2 post-marker crash -> attempt_count=2 (a real attempt happened)", midCrashState[0].attempt_count === 2);
+    assert("marker-lifecycle-2: attempt 2 post-marker crash -> provider_call_started_at is a FRESH timestamp, not a stale attempt-1 leftover (attempt 1's was already NULL)", midCrashState[0].provider_call_started_at !== null);
+
+    const recoveryA2Post = await recoverStaleJobClaims({ staleThresholdMs: 10 * 60 * 1000, workerId: "recovery-attempt2-postmarker" });
+    assert("marker-lifecycle-2: attempt 2 post-marker crash -> recovered 1", recoveryA2Post.recovered === 1);
+    const afterRecoveryA2Post = await jobsForGroup(row.post_group_id);
+    assert("marker-lifecycle-2: attempt 2 post-marker crash -> job needs_review, NEVER reverted to retryable 'failed'", afterRecoveryA2Post[0].status === "needs_review" && afterRecoveryA2Post[0].retry_disposition === null);
+    assert("marker-lifecycle-2: attempt 2 post-marker crash -> attempt_count preserved at 2 (not reset, not incremented further)", afterRecoveryA2Post[0].attempt_count === 2);
+    const parentRow = await scheduleRow(scheduleId);
+    assert("marker-lifecycle-2: parent -> needs_review", parentRow.status === "needs_review");
+
+    // Retry sweep, run 3 rounds -- must never pick this job up, must never call the provider again.
+    await runRetrySweep({ workerId: "sweep-a", batchSize: 20, publishFn: shouldNeverBeCalled });
+    await runRetrySweep({ workerId: "sweep-b", batchSize: 20, publishFn: shouldNeverBeCalled });
+    await runRetrySweep({ workerId: "sweep-c", batchSize: 20, publishFn: shouldNeverBeCalled });
+    assert("marker-lifecycle-2: provider call count still exactly 2 (attempt 1 + attempt 2's marked call) after 3 retry-sweep rounds", providerCallCount === 2);
+  }
+
+  // === Concurrent retry workers racing the SAME job on a SECOND attempt (not just the first) -> provider called once ===
+  {
+    const scheduleId = await makeClaimedSchedule(fx);
+    let providerCallCount = 0;
+    const retriableFn = async () => {
+      providerCallCount += 1;
+      const e = new Error("rate limited");
+      e.__isGraphError = true; e.kind = "http_error"; e.status = 429; e.graphResponse = { error: { code: 4 } };
+      throw e;
+    };
+    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: retriableFn }); // attempt 1
+    const row = await scheduleRow(scheduleId);
+    const jobs = await jobsForGroup(row.post_group_id);
+    await db.query(`UPDATE publishing_jobs SET next_retry_at = NOW() - interval '1 second' WHERE id=$1;`, [jobs[0].id]);
+
+    const slowSuccessFn = async () => { providerCallCount += 1; await new Promise((r) => setTimeout(r, 20)); return { externalPostId: "attempt-2-concurrent-ok" }; };
+    const results = await Promise.allSettled([
+      attemptChannelPublish({ jobId: jobs[0].id, scheduledPostId: scheduleId, tenantId: fx.tenantId, platform: "facebook", pageId: fx.accountId, caption: "", workerId: "concurrent-A" }, slowSuccessFn),
+      attemptChannelPublish({ jobId: jobs[0].id, scheduledPostId: scheduleId, tenantId: fx.tenantId, platform: "facebook", pageId: fx.accountId, caption: "", workerId: "concurrent-B" }, slowSuccessFn),
+    ]);
+    const claimedCount = results.filter((r) => r.status === "fulfilled" && r.value.claimed).length;
+    assert("concurrent-attempt2: exactly one of the two concurrent claims succeeded", claimedCount === 1);
+    assert("concurrent-attempt2: provider called exactly once for the SECOND attempt too", providerCallCount === 2); // 1 (attempt 1) + 1 (the winning attempt 2 claim)
+  }
+
+  // === A stale marker cannot leak from one attempt into misclassifying the next: phase 2 always writes a FRESH timestamp, unconditionally ===
+  {
+    const scheduleId = await makeClaimedSchedule(fx);
+    const createdBy = await getOrCreateSystemUserForTenant(fx.tenantId);
+    const prep = await preparePostGroupForSchedule({ scheduledPostId: scheduleId, tenantId: fx.tenantId, socialAccountId: fx.accountId, studioAssetId: fx.assetId, caption: null, mediaUrl: fx.fileUrl, mediaType: "image", createdBy });
+    await db.query(`UPDATE studio_scheduled_posts SET status='publishing', post_group_id=$1 WHERE id=$2;`, [prep.postGroupId, scheduleId]);
+
+    // Force an artificial OLD marker onto a 'failed'+retriable job (a state that should never
+    // naturally occur given the real code always clears it -- constructed here specifically to
+    // prove phase 2 doesn't trust or condition on any pre-existing value).
+    const artificiallyOldMarker = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    await db.query(
+      `UPDATE publishing_jobs SET status='failed', retry_disposition='retriable', attempt_count=1, next_retry_at=NOW() - interval '1 second', provider_call_started_at=$1 WHERE id=$2;`,
+      [artificiallyOldMarker, prep.jobId],
+    );
+
+    const beforeClaim = await jobsForGroup(prep.postGroupId);
+    assert("stale-marker-no-leak: fixture has the artificial old marker in place before the claim", beforeClaim[0].provider_call_started_at !== null);
+
+    const outcome = await attemptChannelPublish({ jobId: prep.jobId, scheduledPostId: scheduleId, tenantId: fx.tenantId, platform: "facebook", pageId: fx.accountId, caption: "", workerId: "stale-marker-test" }, mockSuccess("fresh-marker-ok"));
+    assert("stale-marker-no-leak: claim succeeded despite the pre-existing stale marker value", outcome.claimed === true && outcome.outcome === "posted");
+    const after = await jobsForGroup(prep.postGroupId);
+    assert("stale-marker-no-leak: attempt_count correctly incremented to 2 (one more real attempt)", after[0].attempt_count === 2);
+    assert("stale-marker-no-leak: marker cleared on success, old value never observed by any decision logic", after[0].provider_call_started_at === null);
+  }
+
   // === 2. multiple channels all succeed (aggregation-function-level, per confirmed 1-row-per-channel architecture) ===
   {
     const agg = computeAggregateParentStatus([{ status: "posted", attemptCount: 1, retryDisposition: null }, { status: "posted", attemptCount: 1, retryDisposition: null }]);
@@ -620,7 +773,7 @@ async function main() {
   // === 5. retriable failure then succeeds on next attempt ===
   {
     const scheduleId = await makeClaimedSchedule(fx);
-    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: mockHttpError(500, { error: { message: "temporary", code: 1 } }) });
+    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: mockHttpError(429, { error: { message: "rate limited", code: 4 } }) });
     const row1 = await scheduleRow(scheduleId);
     const jobs1 = await jobsForGroup(row1.post_group_id);
     assert("5. job status 'failed', retriable, attempt_count=1, next_retry_at set", jobs1[0].status === "failed" && jobs1[0].retry_disposition === "retriable" && jobs1[0].attempt_count === 1 && jobs1[0].next_retry_at !== null);
@@ -636,18 +789,18 @@ async function main() {
   // === 6. retriable exhausts 3 attempts then stops, no next_retry_at ===
   {
     const scheduleId = await makeClaimedSchedule(fx);
-    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: mockHttpError(503, { error: { message: "temporary", code: 2 } }) });
+    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w1", publishFn: mockHttpError(429, { error: { message: "rate limited", code: 4 } }) });
     const row1 = await scheduleRow(scheduleId);
     let jobs = await jobsForGroup(row1.post_group_id);
     await db.query(`UPDATE publishing_jobs SET next_retry_at = NOW() - interval '1 second' WHERE id = $1;`, [jobs[0].id]);
-    await runRetrySweep({ workerId: "w2", batchSize: 20, publishFn: mockHttpError(503, { error: { message: "temporary", code: 2 } }) });
+    await runRetrySweep({ workerId: "w2", batchSize: 20, publishFn: mockHttpError(429, { error: { message: "rate limited", code: 4 } }) });
     jobs = await jobsForGroup(row1.post_group_id);
     assert("6. after 2nd failure: attempt_count=2, still has next_retry_at (1 attempt left)", jobs[0].attempt_count === 2 && jobs[0].next_retry_at !== null);
     await db.query(`UPDATE publishing_jobs SET next_retry_at = NOW() - interval '1 second' WHERE id = $1;`, [jobs[0].id]);
-    await runRetrySweep({ workerId: "w3", batchSize: 20, publishFn: mockHttpError(503, { error: { message: "temporary", code: 2 } }) });
+    await runRetrySweep({ workerId: "w3", batchSize: 20, publishFn: mockHttpError(429, { error: { message: "rate limited", code: 4 } }) });
     jobs = await jobsForGroup(row1.post_group_id);
     assert("6. attempt 3: attempt_count=3, next_retry_at NULL (exhausted, no 20-min delay)", jobs[0].attempt_count === 3 && jobs[0].next_retry_at === null);
-    const sweepAfterExhausted = await runRetrySweep({ workerId: "w4", batchSize: 20, publishFn: mockHttpError(503, {}) });
+    const sweepAfterExhausted = await runRetrySweep({ workerId: "w4", batchSize: 20, publishFn: mockHttpError(429, { error: { message: "rate limited", code: 4 } }) });
     assert("6. sweep no longer picks up the exhausted job", sweepAfterExhausted.attempted === 0);
     const finalRow = await scheduleRow(scheduleId);
     assert("6. parent status finalized to 'failed'", finalRow.status === "failed");
@@ -685,7 +838,7 @@ async function main() {
   // === crash recovery: stale 'retrying' job (never-started branch) is recovered without losing attempt history ===
   {
     const scheduleId = await makeClaimedSchedule(fx);
-    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w0", publishFn: mockHttpError(500, { error: { message: "x" } }) });
+    await executeClaimedSchedule({ scheduledPostId: scheduleId, workerId: "w0", publishFn: mockHttpError(429, { error: { message: "rate limited", code: 4 } }) });
     const setupRow = await scheduleRow(scheduleId);
     const setupJobs = await jobsForGroup(setupRow.post_group_id);
     const jobId = setupJobs[0].id;
@@ -872,8 +1025,9 @@ async function main() {
     assert("class: 404 -> permanent", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 404, graphResponse: { error: { message: "not found" } } }) === "permanent");
     assert("class: 429 -> retriable", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 429, graphResponse: { error: { message: "rate limited" } } }) === "retriable");
     assert("class: rate-limit code 4 on a 400 -> retriable (code takes precedence over status)", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 400, graphResponse: { error: { code: 4, message: "app request limit" } } }) === "retriable");
-    assert("class: 5xx WITH structured error body -> retriable (confirmed clean failure)", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 503, graphResponse: { error: { message: "temporarily unavailable" } } }) === "retriable");
-    assert("class: 5xx with NO structured error body -> ambiguous (can't confirm)", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 502, graphResponse: {} }) === "ambiguous");
+    assert("class: 5xx WITH a structured error body -> ambiguous (2nd corrective pass: not documented proof nothing was created)", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 503, graphResponse: { error: { message: "temporarily unavailable" } } }) === "ambiguous");
+    assert("class: 5xx with NO structured error body -> ambiguous", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 502, graphResponse: {} }) === "ambiguous");
+    assert("class: 429 with a recognized rate-limit code -> retriable (this is now the retriable-5xx-adjacent example)", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 429, graphResponse: { error: { message: "rate limited", code: 4 } } }) === "retriable");
     assert("class: network throw (no graph error at all) -> ambiguous", classifyPublishError(new Error("ECONNRESET")) === "ambiguous");
     assert("class: malformed 2xx / missing id -> ambiguous", classifyPublishError({ __isGraphError: true, kind: "missing_id" }) === "ambiguous");
     assert("class: OAuthException type on any status -> permanent", classifyPublishError({ __isGraphError: true, kind: "http_error", status: 400, graphResponse: { error: { type: "OAuthException" } } }) === "permanent");
@@ -952,6 +1106,27 @@ async function main() {
     await assertRejects("bonus: a real (non-system-shaped) row at the reserved email is refused, not silently reused", () =>
       getOrCreateSystemUserForTenant(tenantB.tenantId),
     );
+  }
+
+  // === bonus: reserved-domain signup check is case-insensitive and whitespace-trimmed ===
+  // Mirrors src/app/api/auth/signup/route.ts's exact normalization: the
+  // raw body.email is .trim().toLowerCase()'d BEFORE the
+  // RESERVED_EMAIL_DOMAIN check runs, so both sides of the comparison are
+  // already-normalized lowercase strings by construction.
+  {
+    const RESERVED_EMAIL_DOMAIN = "@system.internal";
+    function normalizeSignupEmail(raw) {
+      return raw.trim().toLowerCase();
+    }
+    function wouldSignupReject(raw) {
+      return normalizeSignupEmail(raw).endsWith(RESERVED_EMAIL_DOMAIN);
+    }
+    assert("signup-guard: exact-case match is rejected", wouldSignupReject("agenda-cmo-worker+13@system.internal") === true);
+    assert("signup-guard: mixed/upper case is rejected (case-insensitive)", wouldSignupReject("Agenda-CMO-Worker+13@SYSTEM.INTERNAL") === true);
+    assert("signup-guard: leading/trailing whitespace is rejected (trimmed first)", wouldSignupReject("   agenda-cmo-worker+13@system.internal  ") === true);
+    assert("signup-guard: mixed case AND whitespace together is still rejected", wouldSignupReject("  AGENDA-cmo-Worker+99@System.Internal ") === true);
+    assert("signup-guard: an unrelated real domain is NOT rejected", wouldSignupReject("owner@krobteam.com") === false);
+    assert("signup-guard: a similar-looking but different domain is NOT falsely rejected", wouldSignupReject("someone@not-system.internal.example.com") === false);
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

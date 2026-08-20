@@ -75,19 +75,23 @@ export async function readAutoPublishMode(): Promise<AutoPublishMode> {
 }
 
 // Corrective audit item 2 (2026-08-22): a schedule may never be claimed
-// unless it carries explicit auto-publish consent. The only field that
-// exists for this today is studio_scheduled_posts.legacy_reconfirmed_at
-// (added in Round 1 for the launch-time re-confirmation sweep, decision
-// 11). Deliberately NOT assuming a schedule created after this migration
-// has implicit consent -- per the explicit instruction, a NEW schedule
-// gets NO special-case exemption; the gate is `legacy_reconfirmed_at IS
-// NOT NULL`, full stop, for every row regardless of when it was created.
-// In practice this means NO schedule can be claimed until something
-// explicitly sets this column -- there is no such UI yet (that's Round
-// 4's job: a real consent screen, for both new and legacy schedules,
-// which may also rename this column -- see the Round 2 corrective-audit
-// report for the naming concern raised about reusing a "legacy_"-prefixed
-// column as the general consent gate for brand-new schedules too).
+// unless it carries explicit auto-publish consent. Round 4 (2026-08-25)
+// gives that consent its real, permanent column: this originally checked
+// legacy_reconfirmed_at (Round 1's placeholder, flagged in the Round 2
+// corrective-audit report as unsuitable for brand-new schedules too, and
+// never renamed until now). Round 4's investigation confirmed two
+// genuinely separate facts were being conflated: "the Owner authorized
+// auto-publish for this row" vs "this pre-existing row was reviewed via
+// the legacy-reconfirmation screen". studio_scheduled_posts now has both,
+// set independently -- see 20260825_add_consent_fields_to_studio_
+// scheduled_posts.sql. auto_publish_authorized_at is the real gate, set
+// only by a human confirming either the new-schedule consent dialog or
+// the legacy-reconfirmation screen (both set it; legacy reconfirmation
+// additionally sets legacy_reconfirmed_at as a separate, purely
+// descriptive fact). Still no special-case exemption for a schedule
+// created after this migration -- the gate is `auto_publish_authorized_at
+// IS NOT NULL`, full stop, for every row regardless of when it was
+// created; nothing is implicitly consented.
 //
 // Shared VERBATIM between the real claim query and dry_run's read-only
 // preview (corrective audit item 1: "ใช้ eligibility query เดียวกับ Live")
@@ -97,7 +101,7 @@ const ELIGIBILITY_WHERE_SQL = `
   status = 'scheduled'
   AND scheduled_at <= NOW()
   AND scheduled_at >= NOW() - ($1 || ' milliseconds')::interval
-  AND legacy_reconfirmed_at IS NOT NULL
+  AND auto_publish_authorized_at IS NOT NULL
 `;
 const ELIGIBILITY_ORDER_LIMIT_SQL = `ORDER BY scheduled_at ASC LIMIT $2`;
 

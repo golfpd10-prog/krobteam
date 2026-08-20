@@ -55,6 +55,15 @@ type CreateScheduledPostBody = {
   // confirmation-dialog open, reused across every channel row this one
   // submission creates -- see createScheduledPost's own comment.
   idempotencyKey?: unknown;
+  // Agenda CMO auto-publish worker, Round 4 (2026-08-25): must be exactly
+  // boolean `true` -- the affirmative-consent checkbox in the schedule
+  // confirm dialog. Required for every schedule now; there is no
+  // "schedule without consent" path any more (see this round's own
+  // requirement that creating a schedule is now the consent moment).
+  // Server does not trust this alone -- it only gates whether consent
+  // gets granted at all; the actual timestamp/actor/version stamped are
+  // always server-derived (see createScheduledPost -> grantAutoPublishConsent).
+  consentAccepted?: unknown;
 };
 
 function parsePositiveIntegerArray(value: unknown): number[] {
@@ -86,10 +95,12 @@ export async function POST(request: NextRequest) {
     typeof body.tenantId === "number" ? body.tenantId : null;
 
   let tenantId: number;
+  let actorUserId: number;
 
   try {
     const resolved = await resolveAuthorizedTenantId(requestedTenantId);
     tenantId = resolved.tenantId;
+    actorUserId = resolved.user.id;
   } catch (scopeError) {
     if (scopeError instanceof TenantScopeError) {
       return NextResponse.json(
@@ -99,6 +110,20 @@ export async function POST(request: NextRequest) {
     }
 
     throw scopeError;
+  }
+
+  // Agenda CMO auto-publish worker, Round 4 (2026-08-25): consent is
+  // mandatory -- checked before anything else about the payload, so an
+  // old client build during rollout gets one clear, specific error rather
+  // than silently creating an unconsented row a later screen has to catch.
+  if (body.consentAccepted !== true) {
+    return NextResponse.json(
+      {
+        error:
+          "กรุณายืนยันว่าท่านรับทราบและยินยอมให้ระบบโพสต์อัตโนมัติตามเวลาที่กำหนด ก่อนตั้งเวลา",
+      },
+      { status: 400 },
+    );
   }
 
   const socialAccountIdsFromArray = parsePositiveIntegerArray(
@@ -180,6 +205,7 @@ export async function POST(request: NextRequest) {
         scheduledAt: scheduledAtIso,
         idempotencyKey: idempotencyKey ?? undefined,
         payloadHash,
+        actorUserId,
       });
 
       posts.push(post);

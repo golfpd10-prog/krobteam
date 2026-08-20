@@ -14,6 +14,7 @@ type SocialAccountRow = {
   page_id: string;
   page_name: string;
   connected_at: string;
+  status: "active" | "expiring_soon" | "inactive";
 };
 
 function parsePositiveInteger(
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
   // check already done server-side in publishing/post/route.ts.
   const result = await db.query<SocialAccountRow>(
     `
-      SELECT id, platform, page_id, page_name, connected_at
+      SELECT id, platform, page_id, page_name, connected_at, status
       FROM social_accounts
       WHERE tenant_id = $1
         AND platform IN ('facebook', 'instagram')
@@ -80,6 +81,10 @@ export async function GET(request: NextRequest) {
   );
 
   // access_token_ciphertext/iv deliberately never leave the server.
+  // status included (2026-08-25, Round 4) so the schedule consent dialog
+  // can show "ใกล้หมดอายุ" for an account that's still pickable (this
+  // query already excludes 'inactive' entirely) but will need
+  // reconnecting soon -- see StudioPostTab.tsx's consent dialog.
   return NextResponse.json({
     accounts: result.rows.map((row) => ({
       id: Number(row.id),
@@ -87,6 +92,7 @@ export async function GET(request: NextRequest) {
       pageId: row.page_id,
       pageName: row.page_name,
       connectedAt: row.connected_at,
+      status: row.status,
     })),
   });
 }

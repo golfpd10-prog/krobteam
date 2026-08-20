@@ -33,6 +33,11 @@ type SocialAccount = {
   platform: "facebook" | "instagram";
   pageId: string;
   pageName: string;
+  // Round 4 (2026-08-25): shown in the schedule consent dialog's
+  // per-channel summary. The accounts endpoint already excludes
+  // 'inactive' entirely (never pickable at all), so this is only ever
+  // 'active' or 'expiring_soon' here.
+  status: "active" | "expiring_soon";
 };
 
 type JobResult = {
@@ -609,6 +614,15 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const [pendingAction, setPendingAction] = useState<
     "post" | "schedule" | null
   >(null);
+  // Round 4 (2026-08-25): the schedule confirm dialog's affirmative-
+  // consent checkbox -- deliberately starts unchecked every time the
+  // dialog opens (never pre-checked, never carried over from a previous
+  // open) and gates the confirm button via ConfirmDialog's own
+  // confirmDisabled prop. Irrelevant to the "post" (post-now) branch,
+  // which has never needed consent (a human is directly, manually
+  // posting in the moment -- there is nothing automated to consent to).
+  const [scheduleConsentAccepted, setScheduleConsentAccepted] =
+    useState(false);
   // Idempotency (2026-08-20 corrective audit): resolved via
   // resolveIdempotencyKey at dialog-open time -- reused across a
   // close/reopen with the identical payload (see that function's own
@@ -1042,6 +1056,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         }),
       ),
     );
+    setScheduleConsentAccepted(false);
     setPendingAction("schedule");
   }
 
@@ -1147,6 +1162,15 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             caption: caption || null,
             scheduledAt: new Date(scheduledAt).toISOString(),
             idempotencyKey: idempotencyKeyToSend,
+            // Round 4 (2026-08-25): the affirmative checkbox in this
+            // dialog already gates whether this call can even fire (the
+            // confirm button stays disabled via ConfirmDialog's
+            // confirmDisabled until scheduleConsentAccepted is true) --
+            // this field just carries that same fact to the server,
+            // which independently re-validates it (never trusts it
+            // alone) and is the one that actually stamps the real
+            // timestamp/actor/version.
+            consentAccepted: scheduleConsentAccepted,
           }),
         });
       } catch {
@@ -1586,121 +1610,177 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           async action so the confirm button's loading state is real, and
           backdrop-click/Escape are no-ops while actually in flight (same
           pattern as StudioCreateWizard.tsx's generate confirm). */}
-      {pendingAction && (
-        <ConfirmDialog
-          title={
-            pendingAction === "post" ? "ยืนยันการโพสต์" : "ยืนยันการตั้งเวลาโพสต์"
-          }
-          description={
-            pendingAction === "post"
-              ? "การดำเนินการนี้จะเผยแพร่โพสต์จริงไปยังช่องทางที่เลือกทันที ไม่สามารถยกเลิกได้หลังจากนี้"
-              : "จะถูกบันทึกเป็นรายการที่ตั้งเวลาไว้ในหน้า Agenda CMO เท่านั้น -- ระบบยังไม่โพสต์ให้อัตโนมัติ คุณต้องกลับมากดโพสต์เองอีกครั้งเมื่อถึงเวลา"
-          }
-          confirmLabel={
-            pendingAction === "post"
-              ? postResult.status === "posting"
-                ? "Posting..."
-                : "ยืนยันโพสต์"
-              : scheduleResult.status === "scheduling"
-                ? "Scheduling..."
-                : "ยืนยันตั้งเวลา"
-          }
-          isConfirming={
-            pendingAction === "post"
-              ? postResult.status === "posting"
-              : scheduleResult.status === "scheduling"
-          }
-          onConfirm={() =>
-            void (pendingAction === "post"
-              ? handleConfirmPost()
-              : handleConfirmSchedule())
-          }
-          onCancel={() => {
-            const isBusy =
+      {pendingAction && (() => {
+        const selectedAccountsForDialog = accounts.filter((account) =>
+          selectedAccountIds.includes(account.id),
+        );
+        const isSchedule = pendingAction === "schedule";
+
+        return (
+          <ConfirmDialog
+            title={
+              pendingAction === "post" ? "ยืนยันการโพสต์" : "ยืนยันการตั้งเวลาโพสต์อัตโนมัติ"
+            }
+            description={
+              pendingAction === "post"
+                ? "การดำเนินการนี้จะเผยแพร่โพสต์จริงไปยังช่องทางที่เลือกทันที ไม่สามารถยกเลิกได้หลังจากนี้"
+                : // Round 4 (2026-08-25): replaces the old "ระบบยังไม่โพสต์ให้
+                  // อัตโนมัติ" copy -- that was accurate before this round, and
+                  // would now be a false disclosure the moment consent is
+                  // wired to a real eligibility gate.
+                  "ระบบจะโพสต์เนื้อหานี้โดยอัตโนมัติในวันและเวลาที่กำหนดไปยังช่องทางที่เลือกไว้ด้านล่าง"
+            }
+            confirmLabel={
               pendingAction === "post"
                 ? postResult.status === "posting"
-                : scheduleResult.status === "scheduling";
-
-            if (!isBusy) {
-              setPendingAction(null);
+                  ? "Posting..."
+                  : "ยืนยันโพสต์"
+                : scheduleResult.status === "scheduling"
+                  ? "กำลังตั้งเวลา..."
+                  : "ยืนยันและเปิดโพสต์อัตโนมัติ"
             }
-          }}
-        >
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 rounded-[12px] border border-[#DFE5F3] bg-[#F6F9FF] p-2.5">
-              {(selectedAsset?.fileUrl ?? uploadedFilePreviewUrl) &&
-                (selectedAsset?.type === "video" ||
-                uploadedFile?.type.startsWith("video/") ? (
-                  <video
-                    src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
-                    muted
-                    className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
-                  />
-                ) : (
-                  <img
-                    src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
-                    alt=""
-                    className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
-                  />
-                ))}
-              <div className="min-w-0 flex-1 text-[12px] text-[#101936]">
-                <div className="truncate font-semibold">
-                  {selectedAsset
-                    ? (selectedAsset.promptUsed ?? `Asset #${selectedAsset.id}`)
-                    : (uploadedFile?.name ?? "ไฟล์ที่เลือก")}
-                </div>
-                {selectedProduct && (
-                  <div className="truncate text-[#687292]">
-                    สินค้า: {selectedProduct.name}
-                  </div>
-                )}
-              </div>
-            </div>
+            confirmDisabled={isSchedule && !scheduleConsentAccepted}
+            isConfirming={
+              pendingAction === "post"
+                ? postResult.status === "posting"
+                : scheduleResult.status === "scheduling"
+            }
+            onConfirm={() =>
+              void (pendingAction === "post"
+                ? handleConfirmPost()
+                : handleConfirmSchedule())
+            }
+            onCancel={() => {
+              const isBusy =
+                pendingAction === "post"
+                  ? postResult.status === "posting"
+                  : scheduleResult.status === "scheduling";
 
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
-                ช่องทางที่จะโพสต์
-              </p>
-              <ul className="space-y-1">
-                {accounts
-                  .filter((account) => selectedAccountIds.includes(account.id))
-                  .map((account) => (
-                    <li key={account.id} className="text-[12.5px] text-[#101936]">
-                      {account.platform === "instagram"
-                        ? `Instagram: @${account.pageName}`
-                        : `Facebook: ${account.pageName}`}
+              if (!isBusy) {
+                setPendingAction(null);
+              }
+            }}
+          >
+            {/* Dialog body scrolls internally on a short viewport instead of
+                letting the whole page overflow -- ConfirmDialog's own panel
+                has no max-height, so long content (many channels) needs its
+                own scroll boundary here. */}
+            <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-0.5">
+              <div className="flex items-center gap-3 rounded-[12px] border border-[#DFE5F3] bg-[#F6F9FF] p-2.5">
+                {(selectedAsset?.fileUrl ?? uploadedFilePreviewUrl) &&
+                  (selectedAsset?.type === "video" ||
+                  uploadedFile?.type.startsWith("video/") ? (
+                    <video
+                      src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
+                      muted
+                      className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={selectedAsset?.fileUrl ?? uploadedFilePreviewUrl!}
+                      alt=""
+                      className="h-12 w-12 shrink-0 rounded-[8px] object-cover"
+                    />
+                  ))}
+                <div className="min-w-0 flex-1 text-[12px] text-[#101936]">
+                  <div className="truncate font-semibold">
+                    {selectedAsset
+                      ? (selectedAsset.promptUsed ?? `Asset #${selectedAsset.id}`)
+                      : (uploadedFile?.name ?? "ไฟล์ที่เลือก")}
+                  </div>
+                  {selectedProduct && (
+                    <div className="truncate text-[#687292]">
+                      สินค้า: {selectedProduct.name}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+                  ช่องทางที่จะโพสต์ ({selectedAccountsForDialog.length})
+                </p>
+                <ul className="space-y-1">
+                  {selectedAccountsForDialog.map((account) => (
+                    <li
+                      key={account.id}
+                      className="flex items-center justify-between gap-2 text-[12.5px] text-[#101936]"
+                    >
+                      <span>
+                        {account.platform === "instagram"
+                          ? `Instagram: @${account.pageName}`
+                          : `Facebook: ${account.pageName}`}
+                      </span>
+                      {/* Status is never conveyed by color alone -- the text
+                          itself says "ใกล้หมดอายุ" / "เชื่อมต่ออยู่". */}
+                      {account.status === "expiring_soon" ? (
+                        <span className="shrink-0 rounded-full bg-[#FFF3D6] px-2 py-0.5 text-[10.5px] font-semibold text-[#8A6116]">
+                          ใกล้หมดอายุ กรุณาเชื่อมต่อใหม่เร็วๆ นี้
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded-full bg-[#E7F6EC] px-2 py-0.5 text-[10.5px] font-semibold text-[#1F7A3F]">
+                          เชื่อมต่ออยู่
+                        </span>
+                      )}
                     </li>
                   ))}
-              </ul>
-            </div>
+                </ul>
+              </div>
 
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
-                Caption
-              </p>
-              <p className="whitespace-pre-wrap text-[12.5px] text-[#101936]">
-                {caption.trim() || "(ไม่มี Caption)"}
-              </p>
-            </div>
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+                  Caption
+                </p>
+                <p className="whitespace-pre-wrap text-[12.5px] text-[#101936]">
+                  {caption.trim() || "(ไม่มี Caption)"}
+                </p>
+              </div>
 
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
-                โหมด
-              </p>
-              <p className="text-[12.5px] font-semibold text-[#101936]">
-                {pendingAction === "post"
-                  ? "โพสต์ทันที"
-                  : scheduledAt
-                    ? `ตั้งเวลา: ${new Date(scheduledAt).toLocaleString("th-TH", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })} (${formatTimezoneLabel(new Date(scheduledAt))})`
-                    : "ตั้งเวลา"}
-              </p>
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
+                  โหมด
+                </p>
+                <p className="text-[12.5px] font-semibold text-[#101936]">
+                  {pendingAction === "post"
+                    ? "โพสต์ทันที"
+                    : scheduledAt
+                      ? `ตั้งเวลา: ${new Date(scheduledAt).toLocaleString("th-TH", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })} (${formatTimezoneLabel(new Date(scheduledAt))})`
+                      : "ตั้งเวลา"}
+                </p>
+              </div>
+
+              {isSchedule && (
+                <>
+                  <p className="rounded-[10px] bg-[#F6F9FF] p-2.5 text-[11.5px] leading-relaxed text-[#687292]">
+                    ท่านสามารถยกเลิกหรือเปลี่ยนเวลาได้ทุกเมื่อก่อนถึงกำหนดเวลาโพสต์ จากหน้า Agenda CMO
+                  </p>
+
+                  {/* Affirmative consent -- unchecked by default every time
+                      this dialog opens (see scheduleConsentAccepted's own
+                      state comment), min-h-11 touch target, label wraps the
+                      whole clickable row for a larger tap area on mobile. */}
+                  <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[10px] border border-[#DFE5F3] p-2.5">
+                    <input
+                      type="checkbox"
+                      checked={scheduleConsentAccepted}
+                      onChange={(event) =>
+                        setScheduleConsentAccepted(event.target.checked)
+                      }
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                    />
+                    <span className="text-[12.5px] leading-relaxed text-[#101936]">
+                      ข้าพเจ้ารับทราบและยินยอมให้ระบบโพสต์เนื้อหานี้โดยอัตโนมัติไปยังช่องทางที่เลือกไว้ ตามวันและเวลาที่กำหนด
+                    </span>
+                  </label>
+                </>
+              )}
             </div>
-          </div>
-        </ConfirmDialog>
-      )}
+          </ConfirmDialog>
+        );
+      })()}
     </div>
   );
 }

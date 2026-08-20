@@ -921,6 +921,17 @@ export default function AgendaCmoView({
           " ปฏิทินนี้แสดงทั้งรายการที่ตั้งเวลาไว้และประวัติที่โพสต์ไปแล้ว"}
       </div>
 
+      {/* Round 4 (2026-08-25): always shown, not gated on a fetched count
+          -- the review page itself has a clean empty state, so there's no
+          need to fetch the legacy count here just to decide whether to
+          render a link. */}
+      <Link
+        href="/app/agenda-cmo/legacy-review"
+        className="mb-4 inline-block text-[12.5px] font-semibold text-[#146BFF]"
+      >
+        ตรวจสอบรายการตั้งเวลาเดิมสำหรับโพสต์อัตโนมัติ →
+      </Link>
+
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 rounded-full bg-owner-plane p-1">
           {(["list", "calendar"] as const).map((option) => (

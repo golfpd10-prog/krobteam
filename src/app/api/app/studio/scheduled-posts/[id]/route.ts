@@ -97,10 +97,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     typeof body.tenantId === "number" ? body.tenantId : null;
 
   let tenantId: number;
+  let actorUserId: number;
 
   try {
     const resolved = await resolveAuthorizedTenantId(requestedTenantId);
     tenantId = resolved.tenantId;
+    actorUserId = resolved.user.id;
   } catch (scopeError) {
     if (scopeError instanceof TenantScopeError) {
       return NextResponse.json(
@@ -134,6 +136,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   const updated = await updateScheduledPost(tenantId, scheduledPostId, {
     scheduledAt: scheduledDate.toISOString(),
     caption: typeof body.caption === "string" ? body.caption : null,
+    actorUserId,
   });
 
   if (!updated) {

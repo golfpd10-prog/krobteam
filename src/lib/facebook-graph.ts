@@ -9,8 +9,21 @@ const GRAPH_API_BASE = `https://graph.facebook.com/${GRAPH_API_VERSION}`;
 
 export class FacebookGraphError extends Error {
   graphResponse?: unknown;
+  // Agenda CMO auto-publish worker, Round 3 (2026-08-23): the HTTP status
+  // and a coarse "what kind of failure was this" tag, both set at the
+  // existing throw sites below -- purely additive metadata on the SAME
+  // error class every caller (Post-now, manual retry, and now the
+  // auto-publish worker) already catches, not a second copy of the
+  // posting logic. See src/lib/provider-outcome-classification.ts for
+  // what reads these fields.
+  status?: number;
+  kind?: "http_error" | "missing_id";
 
-  constructor(message: string, graphResponse?: unknown) {
+  constructor(
+    message: string,
+    graphResponse?: unknown,
+    meta?: { status?: number; kind?: "http_error" | "missing_id" },
+  ) {
     super(message);
     this.name = "FacebookGraphError";
     // Redacted at construction time -- same fix as LazadaApiError in
@@ -20,6 +33,8 @@ export class FacebookGraphError extends Error {
     // auditing every external-API error class in this codebase, not just
     // the one that actually leaked).
     this.graphResponse = redactSensitiveFields(graphResponse);
+    this.status = meta?.status;
+    this.kind = meta?.kind;
   }
 }
 
@@ -82,6 +97,7 @@ async function graphGet<T>(
         ? body.error.message
         : `Graph API request failed (${response.status})`,
       body,
+      { status: response.status, kind: "http_error" },
     );
   }
 
@@ -274,6 +290,7 @@ async function graphPostMultipart(args: {
         ? body.error.message
         : `Graph API publish failed (${response.status})`,
       body,
+      { status: response.status, kind: "http_error" },
     );
   }
 
@@ -281,6 +298,7 @@ async function graphPostMultipart(args: {
     throw new FacebookGraphError(
       "Graph API publish response missing post id",
       body,
+      { status: response.status, kind: "missing_id" },
     );
   }
 

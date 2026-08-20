@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { NextRequest, NextResponse } from "next/server";
 
+import { getAppUrl } from "@/lib/app-url";
 import { runAutoPublishWorker } from "@/lib/agenda-cmo-worker";
 import { isAuthorizedCronRequest } from "@/lib/publishing-cron-auth";
 
@@ -31,15 +32,17 @@ export async function POST(request: NextRequest) {
   // multi-worker race can be traced back to which invocation did it.
   const workerId = randomUUID();
 
-  const result = await runAutoPublishWorker({ workerId });
+  const result = await runAutoPublishWorker({
+    workerId,
+    appBaseUrl: getAppUrl(request),
+  });
 
   // Response is deliberately minimal: mode, counts, and only the id/
-  // tenantId of each affected (or, for dry_run, would-be-affected)
-  // schedule -- never caption, media_url, access tokens, or any other
-  // customer content. Nothing this route reads even includes a token
-  // column (the worker's queries only ever touch studio_scheduled_
-  // posts's own columns), so there is nothing to accidentally leak here
-  // regardless.
+  // tenantId/outcome of each affected (or, for dry_run, would-be-
+  // affected) schedule -- never caption, media_url, access tokens, or
+  // any other customer content. The per-channel classification/error
+  // detail lives in scheduled_post_events (internal audit trail only),
+  // never in this HTTP response.
   return NextResponse.json({
     mode: result.mode,
     message: result.message,
@@ -47,8 +50,13 @@ export async function POST(request: NextRequest) {
     blocked: result.blocked,
     recoveredCount: result.recovered.length,
     recovered: result.recovered,
+    recoveredJobClaimsCount: result.recoveredJobClaimsCount,
+    resumedPublishingCount: result.resumedPublishingCount,
+    retriedCount: result.retriedCount,
     claimedCount: result.claimed.length,
     claimed: result.claimed,
+    executedCount: result.executed.length,
+    executed: result.executed,
     wouldClaimCount: result.wouldClaim.length,
     wouldClaim: result.wouldClaim,
     wouldBlockOverdueCount: result.wouldBlockOverdue.length,

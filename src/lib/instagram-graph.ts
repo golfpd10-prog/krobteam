@@ -13,13 +13,30 @@ const IG_GRAPH_API_BASE = `${IG_GRAPH_API_ROOT}/${IG_GRAPH_API_VERSION}`;
 
 export class InstagramGraphError extends Error {
   graphResponse?: unknown;
+  // Agenda CMO auto-publish worker, Round 3 (2026-08-23): same purely
+  // additive metadata as FacebookGraphError -- see that class's own
+  // comment and src/lib/provider-outcome-classification.ts. "container"
+  // kinds have no HTTP status of their own (they come from polling
+  // getContainerStatus, not a failed request) -- status stays undefined
+  // for those, the classifier keys off `kind` instead.
+  status?: number;
+  kind?: "http_error" | "missing_id" | "container_error" | "container_timeout";
 
-  constructor(message: string, graphResponse?: unknown) {
+  constructor(
+    message: string,
+    graphResponse?: unknown,
+    meta?: {
+      status?: number;
+      kind?: "http_error" | "missing_id" | "container_error" | "container_timeout";
+    },
+  ) {
     super(message);
     this.name = "InstagramGraphError";
     // Same redaction-at-construction-time discipline as FacebookGraphError/
     // LazadaApiError -- see redact-secrets.ts's own incident writeup.
     this.graphResponse = redactSensitiveFields(graphResponse);
+    this.status = meta?.status;
+    this.kind = meta?.kind;
   }
 }
 
@@ -42,6 +59,7 @@ async function graphGet<T>(
         ? body.error.message
         : `Instagram Graph API request failed (${response.status})`,
       body,
+      { status: response.status, kind: "http_error" },
     );
   }
 
@@ -72,6 +90,7 @@ async function graphPost<T>(
         ? body.error.message
         : `Instagram Graph API request failed (${response.status})`,
       body,
+      { status: response.status, kind: "http_error" },
     );
   }
 
@@ -196,6 +215,7 @@ export async function createMediaContainer(
     throw new InstagramGraphError(
       "Instagram media container creation returned no id",
       result,
+      { kind: "missing_id" },
     );
   }
 
@@ -248,6 +268,7 @@ export async function waitForContainerReady(
       throw new InstagramGraphError(
         `Instagram media container ${containerId} entered status ${status}`,
         { containerId, status },
+        { kind: "container_error" },
       );
     }
 
@@ -256,8 +277,17 @@ export async function waitForContainerReady(
     }
   }
 
+  // Ran out of polling attempts without a terminal status -- Instagram
+  // may still be processing (or may have failed) the container; this
+  // function genuinely cannot tell which. Deliberately distinct from
+  // "container_error" above (a confirmed ERROR/EXPIRED status IS a
+  // definitive answer) -- see provider-outcome-classification.ts, which
+  // treats "container_error" as a confirmed failure and
+  // "container_timeout" as ambiguous.
   throw new InstagramGraphError(
     `Instagram media container ${containerId} did not finish processing within ${(CONTAINER_POLL_MAX_ATTEMPTS * CONTAINER_POLL_INTERVAL_MS) / 1000}s`,
+    { containerId },
+    { kind: "container_timeout" },
   );
 }
 

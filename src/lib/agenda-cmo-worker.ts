@@ -1,10 +1,21 @@
 import { db } from "@/lib/db";
+import {
+  executeClaimedSchedule,
+  recoverStaleJobClaims,
+  resumeStalePublishingSchedules,
+  runRetrySweep,
+} from "@/lib/agenda-cmo-schedule-runner";
 
 // Agenda CMO auto-publish worker -- Round 2 (2026-08-22, corrective audit
-// applied same day). Claim mechanism only. No post_groups/publishing_jobs
-// creation, no provider calls, no aggregate-status computation -- those
-// are later rounds. Business logic lives here, separate from the route
-// handler, specifically so it's testable without going through HTTP.
+// applied same day) added the claim mechanism. Round 3 (2026-08-23) adds
+// everything after a successful claim: post_groups/publishing_jobs
+// creation, the actual Facebook/Instagram provider fan-out, outcome
+// classification, retry, and crash recovery -- see
+// agenda-cmo-publish-execution.ts (channel-level primitives) and
+// agenda-cmo-schedule-runner.ts (per-schedule orchestration + the two
+// Round 3 crash-recovery sweeps) for that logic. Business logic lives
+// here, separate from the route handler, specifically so it's testable
+// without going through HTTP.
 
 export type AutoPublishMode = "disabled" | "dry_run" | "live";
 
@@ -393,11 +404,27 @@ async function evaluateDryRun(params: {
   };
 }
 
+// Round 3 crash-recovery thresholds. STALE_CLAIM_THRESHOLD_MS (10min,
+// Round 2) already covers a stale 'claimed' row; these two are the new
+// analogues for the two new stuck-states Round 3 introduces.
+export const STALE_PUBLISHING_THRESHOLD_MS = 10 * 60 * 1000;
+export const STALE_JOB_CLAIM_THRESHOLD_MS = 10 * 60 * 1000;
+const RETRY_SWEEP_BATCH_SIZE = 20;
+
+export type ExecutedSchedule = {
+  id: number;
+  outcome: string;
+};
+
 export type WorkerRunResult = {
   mode: AutoPublishMode;
   blocked: BlockedSchedule[];
   recovered: RecoveredSchedule[];
   claimed: EligibleSchedule[];
+  executed: ExecutedSchedule[];
+  resumedPublishingCount: number;
+  recoveredJobClaimsCount: number;
+  retriedCount: number;
   wouldClaim: EligibleSchedule[];
   wouldBlockOverdue: EligibleSchedule[];
   // Human-readable summary, safe to return verbatim in an HTTP response
@@ -405,22 +432,32 @@ export type WorkerRunResult = {
   message: string;
 };
 
-// Top-level entry point. Mode dispatch (corrective audit, 2026-08-22):
+// Top-level entry point. Mode dispatch (Round 3, 2026-08-23 -- extends
+// the corrective-audit dispatch from 2026-08-22):
 // - 'disabled': nothing runs at all -- no overdue sweep, no recovery, no
-//   claim, no status change of any kind.
-// - 'dry_run': ZERO database writes. Runs evaluateDryRun() only -- two
-//   SELECTs reporting what would be claimed and what would be blocked as
-//   overdue. No INSERT, no UPDATE, no audit event, no recovery call.
-// - 'live': the only mode that mutates anything. Runs, in order:
-//   (1) blockOverdueSchedules -- so an overdue row is never claimed:,
-//   (2) recoverStaleClaims -- so an abandoned claim rejoins the pool,
-//   (3) claimDueSchedules -- the real claim, gated by the consent
-//   column (legacy_reconfirmed_at IS NOT NULL) and the same 15-minute
-//   window blockOverdueSchedules enforces. No provider call exists
-//   anywhere in this file -- Round 2's scope ends at claim.
+//   claim, no fan-out, no status change of any kind.
+// - 'dry_run': ZERO database writes, UNCHANGED from Round 2's corrective
+//   audit. Runs evaluateDryRun() only -- two SELECTs reporting what would
+//   be claimed and what would be blocked as overdue. Deliberately does
+//   NOT preview Round 3's fan-out/retry/resume -- doing so live would
+//   require the same real writes it's trying to avoid, so dry_run's
+//   scope stays exactly what Round 2 shipped.
+// - 'live': the only mode that mutates anything, or calls a provider.
+//   Runs, in order: (1) blockOverdueSchedules, (2) recoverStaleClaims
+//   (Round 2, stale 'claimed' -> 'scheduled'), (3) recoverStaleJobClaims
+//   (Round 3, stale 'retrying' publishing_jobs -> 'failed'), (4)
+//   resumeStalePublishingSchedules (Round 3, stale 'publishing' schedules
+//   -- resumes in place, never reverts to 'scheduled'), (5) runRetrySweep
+//   (Round 3, confirmed-retriable failures whose backoff has elapsed),
+//   (6) claimDueSchedules (Round 2, the real new claim), (7)
+//   executeClaimedSchedule per freshly-claimed row (Round 3, the actual
+//   fan-out: prepare group/job -> call the provider -> classify -> log
+//   -> aggregate). Steps 3-5 run before step 6 so a worker run always
+//   clears existing stuck/retriable work before picking up anything new.
 export async function runAutoPublishWorker(params: {
   batchSize?: number;
   workerId: string;
+  appBaseUrl: string;
 }): Promise<WorkerRunResult> {
   const mode = await readAutoPublishMode();
   const batchSize = clampBatchSize(params.batchSize);
@@ -431,6 +468,10 @@ export async function runAutoPublishWorker(params: {
       blocked: [],
       recovered: [],
       claimed: [],
+      executed: [],
+      resumedPublishingCount: 0,
+      recoveredJobClaimsCount: 0,
+      retriedCount: 0,
       wouldClaim: [],
       wouldBlockOverdue: [],
       message: "Auto-publish worker is disabled (auto_publish_mode = 'disabled'). Nothing was read, claimed, or modified.",
@@ -448,6 +489,10 @@ export async function runAutoPublishWorker(params: {
       blocked: [],
       recovered: [],
       claimed: [],
+      executed: [],
+      resumedPublishingCount: 0,
+      recoveredJobClaimsCount: 0,
+      retriedCount: 0,
       wouldClaim: preview.wouldClaim,
       wouldBlockOverdue: preview.wouldBlockOverdue,
       message: `Dry run: would claim ${preview.wouldClaim.length} schedule(s), would block ${preview.wouldBlockOverdue.length} as overdue. Zero database writes -- no schedule was modified, no event was logged, no provider was called.`,
@@ -464,6 +509,23 @@ export async function runAutoPublishWorker(params: {
     workerId: params.workerId,
   });
 
+  const recoveredJobClaims = await recoverStaleJobClaims({
+    staleThresholdMs: STALE_JOB_CLAIM_THRESHOLD_MS,
+    workerId: params.workerId,
+  });
+
+  const resumedPublishing = await resumeStalePublishingSchedules({
+    staleThresholdMs: STALE_PUBLISHING_THRESHOLD_MS,
+    appBaseUrl: params.appBaseUrl,
+    workerId: params.workerId,
+  });
+
+  const retrySweep = await runRetrySweep({
+    appBaseUrl: params.appBaseUrl,
+    workerId: params.workerId,
+    batchSize: RETRY_SWEEP_BATCH_SIZE,
+  });
+
   const claimed = await claimDueSchedules({
     mode,
     batchSize,
@@ -471,14 +533,30 @@ export async function runAutoPublishWorker(params: {
     workerId: params.workerId,
   });
 
+  const executed: ExecutedSchedule[] = [];
+
+  for (const schedule of claimed) {
+    const result = await executeClaimedSchedule({
+      scheduledPostId: schedule.id,
+      appBaseUrl: params.appBaseUrl,
+      workerId: params.workerId,
+    });
+
+    executed.push({ id: schedule.id, outcome: result.outcome });
+  }
+
   return {
     mode,
     blocked,
     recovered,
     claimed,
+    executed,
+    resumedPublishingCount: resumedPublishing.resumed,
+    recoveredJobClaimsCount: recoveredJobClaims.recovered,
+    retriedCount: retrySweep.attempted,
     wouldClaim: [],
     wouldBlockOverdue: [],
-    message: `Blocked ${blocked.length} overdue schedule(s), recovered ${recovered.length} stale claim(s), claimed ${claimed.length} schedule(s). No provider calls were made (Round 2 scope ends at claim).`,
+    message: `Blocked ${blocked.length} overdue schedule(s), recovered ${recovered.length} stale claim(s), recovered ${recoveredJobClaims.recovered} stale job claim(s), resumed ${resumedPublishing.resumed} stale publishing schedule(s), retried ${retrySweep.attempted} job(s), claimed and executed ${claimed.length} new schedule(s).`,
   };
 }
 

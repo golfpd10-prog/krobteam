@@ -16,6 +16,20 @@ const signupRateLimiter = createRateLimiter(60 * 60 * 1000, 5);
 const MIN_PASSWORD_LENGTH = 8;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Agenda CMO auto-publish worker, Round 3 corrective audit (2026-08-24):
+// this domain is reserved for the worker's own lazily-created per-tenant
+// system users (agenda-cmo-worker+{tenantId}@system.internal, see
+// getOrCreateSystemUserForTenant in agenda-cmo-publish-execution.ts).
+// Without this check, anyone could sign up with that exact email BEFORE
+// a tenant's worker ever runs, creating a real, login-capable account
+// that getOrCreateSystemUserForTenant would then mistake for its own
+// system user -- a genuine cross-tenant misattribution risk found during
+// audit, not a hypothetical. Rejected here so the email can never be
+// claimed by a real signup in the first place; getOrCreateSystemUserForTenant
+// still independently verifies any row it finds actually looks like a
+// system user (tenant-scoped lookup + shape check) as defense in depth.
+const RESERVED_EMAIL_DOMAIN = "@system.internal";
+
 type SignupRequestBody = {
   businessName?: unknown;
   email?: unknown;
@@ -138,6 +152,13 @@ export async function POST(request: NextRequest) {
   }
 
   if (!EMAIL_PATTERN.test(email)) {
+    return NextResponse.json(
+      { error: "Validation error", message: "กรุณากรอกอีเมลให้ถูกต้อง" },
+      { status: 400 },
+    );
+  }
+
+  if (email.endsWith(RESERVED_EMAIL_DOMAIN)) {
     return NextResponse.json(
       { error: "Validation error", message: "กรุณากรอกอีเมลให้ถูกต้อง" },
       { status: 400 },

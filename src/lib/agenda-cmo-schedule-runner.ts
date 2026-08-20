@@ -281,6 +281,13 @@ export async function runRetrySweep(params: {
   workerId: string;
   batchSize: number;
 }): Promise<RetrySweepResult> {
+  // retry_disposition = 'retriable' is the ONLY thing that makes a
+  // 'failed' job eligible here -- corrective audit (2026-08-24): the
+  // first pass relied on attempt_count < 3 alone, which required
+  // fabricating attempt_count = 3 for a permanent failure to keep it out
+  // of this query. That fabrication is gone; a permanent or
+  // ambiguous-turned-needs_review outcome is now structurally excluded
+  // by disposition, with attempt_count always reflecting real attempts.
   const eligible = await db.query<{ id: string; scheduled_post_id: string | null }>(
     `
       SELECT pj.id, ssp.id AS scheduled_post_id
@@ -288,6 +295,7 @@ export async function runRetrySweep(params: {
       JOIN post_groups pg ON pg.id = pj.post_group_id
       LEFT JOIN studio_scheduled_posts ssp ON ssp.post_group_id = pg.id
       WHERE pj.status = 'failed'
+        AND pj.retry_disposition = 'retriable'
         AND pj.attempt_count < 3
         AND (pj.next_retry_at IS NULL OR pj.next_retry_at <= NOW())
       ORDER BY pj.next_retry_at ASC NULLS FIRST
@@ -416,13 +424,34 @@ export type RecoverStaleJobClaimsResult = {
 };
 
 // A job stuck at 'retrying' (attemptChannelPublish's own in-flight claim
-// state) means the process died between the claim and recording an
-// outcome -- the attempt_count increment from that claim is already
-// committed and stays (same "counts as an attempt" reasoning as
-// marketing-workflow-retry.ts), so this never loses attempt history; it
-// only releases the stuck claim back to 'failed' with no backoff
-// (immediately eligible for the retry sweep's normal predicate, or
-// naturally excluded if attempt_count already reached the cap).
+// state) means the process died somewhere between the claim and
+// recording an outcome. Corrective audit (2026-08-24): the first pass
+// reverted every such job to 'failed' uniformly, regardless of whether
+// the provider had actually been contacted -- since attempt_count was
+// incremented as part of the SAME claim that set status='retrying', a
+// job whose provider call may have already succeeded looked identical to
+// one that was never attempted at all, and both became immediately
+// retry-eligible. That was a real risk of posting the same content
+// twice on the real platform.
+//
+// This now branches on provider_call_started_at (see
+// agenda-cmo-publish-execution.ts's attemptChannelPublish for how it's
+// set, in the SAME atomic statement as the attempt_count increment,
+// strictly before the network call):
+//   - NULL -> the provider was never actually contacted for this claim.
+//     Safe to simply release back to 'failed'/retriable -- no attempt
+//     happened, so attempt_count (never incremented for this cycle) and
+//     retry_disposition need no change; the job just needs its next
+//     claim to be unblocked.
+//   - NOT NULL -> the provider call may have reached the platform and we
+//     cannot confirm the outcome. This is sent straight to
+//     'needs_review' and MUST NEVER be reverted to a retryable 'failed'
+//     -- a human must check the platform directly before anything
+//     retries this again. Disclosed limitation: a crash landing exactly
+//     between the marker write and the actual network call would also
+//     produce a needs_review here even though the provider was never
+//     truly contacted -- an accepted false positive, since it is strictly
+//     safer than the alternative (a possible duplicate real post).
 export async function recoverStaleJobClaims(params: {
   staleThresholdMs: number;
   workerId: string;
@@ -438,9 +467,10 @@ export async function recoverStaleJobClaims(params: {
       tenant_id: string;
       post_group_id: string | null;
       scheduled_post_id: string | null;
+      provider_call_started_at: string | null;
     }>(
       `
-        SELECT pj.id, pj.tenant_id, pj.post_group_id, ssp.id AS scheduled_post_id
+        SELECT pj.id, pj.tenant_id, pj.post_group_id, ssp.id AS scheduled_post_id, pj.provider_call_started_at
         FROM publishing_jobs pj
         LEFT JOIN post_groups pg ON pg.id = pj.post_group_id
         LEFT JOIN studio_scheduled_posts ssp ON ssp.post_group_id = pg.id
@@ -457,27 +487,57 @@ export async function recoverStaleJobClaims(params: {
       return { recovered: 0 };
     }
 
-    const ids = stale.rows.map((row) => row.id);
+    const neverStartedIds = stale.rows.filter((row) => row.provider_call_started_at === null).map((row) => row.id);
+    const providerStartedIds = stale.rows.filter((row) => row.provider_call_started_at !== null).map((row) => row.id);
 
-    await client.query(
-      `
-        UPDATE publishing_jobs
-        SET status = 'failed', next_retry_at = NULL, retry_claimed_at = NULL,
-            error_message = COALESCE(error_message, 'Recovered from a stale in-flight claim (worker crash)')
-        WHERE id = ANY($1::bigint[]) AND status = 'retrying';
-      `,
-      [ids],
-    );
+    if (neverStartedIds.length > 0) {
+      await client.query(
+        `
+          UPDATE publishing_jobs
+          SET status = 'failed', retry_disposition = 'retriable', next_retry_at = NULL,
+              retry_claimed_at = NULL, provider_call_started_at = NULL,
+              error_message = COALESCE(error_message, 'Recovered from a stale claim -- provider was never contacted')
+          WHERE id = ANY($1::bigint[]) AND status = 'retrying';
+        `,
+        [neverStartedIds],
+      );
+    }
+
+    if (providerStartedIds.length > 0) {
+      // Never retriable, ever -- retry_disposition stays NULL (not
+      // 'retriable', not 'permanent': the classification is genuinely
+      // unknown, exactly like a live ambiguous outcome from
+      // attemptChannelPublish).
+      await client.query(
+        `
+          UPDATE publishing_jobs
+          SET status = 'needs_review', retry_disposition = NULL, next_retry_at = NULL,
+              retry_claimed_at = NULL, provider_call_started_at = NULL,
+              error_message = COALESCE(error_message, 'Recovered from a stale claim -- the provider call may have already reached the platform; outcome unconfirmed. Verify directly before taking any action.')
+          WHERE id = ANY($1::bigint[]) AND status = 'retrying';
+        `,
+        [providerStartedIds],
+      );
+    }
 
     for (const row of stale.rows) {
       if (!row.scheduled_post_id) {
         continue;
       }
 
+      const wasProviderStarted = row.provider_call_started_at !== null;
+
       await client.query(
         `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'claim_recovered', $3::jsonb);`,
-        [row.scheduled_post_id, row.tenant_id, JSON.stringify({ recoveredFromStatus: "retrying", jobId: Number(row.id), reason: "stale_job_claim_recovery", workerId: params.workerId })],
+        [row.scheduled_post_id, row.tenant_id, JSON.stringify({ recoveredFromStatus: "retrying", jobId: Number(row.id), reason: "stale_job_claim_recovery", providerCallStarted: wasProviderStarted, workerId: params.workerId })],
       );
+
+      if (wasProviderStarted) {
+        await client.query(
+          `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'channel_needs_review', $3::jsonb);`,
+          [row.scheduled_post_id, row.tenant_id, JSON.stringify({ jobId: Number(row.id), reason: "stale_provider_call_unconfirmed", workerId: params.workerId })],
+        );
+      }
     }
 
     await client.query("COMMIT");

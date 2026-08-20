@@ -1,71 +1,69 @@
 import { FacebookGraphError } from "@/lib/facebook-graph";
 import { InstagramGraphError } from "@/lib/instagram-graph";
 
-// Agenda CMO auto-publish worker, Round 3 (2026-08-23). Classifies a
-// failed publishToChannel() call into the three-way split the
-// architecture plan's §6 requires: a schedule may only auto-retry a
-// CONFIRMED not-posted outcome, must never retry a confirmed permanent
-// failure, and -- the case that actually matters for safety -- must
-// never guess that an ambiguous outcome means "not posted", because
-// guessing wrong risks a real duplicate post on the platform. When in
-// doubt, this always resolves to "ambiguous", never "retriable".
+// Agenda CMO auto-publish worker, Round 3 (2026-08-23), corrective audit
+// (2026-08-24): classifies a failed publishToChannel() call into the
+// three-way split the architecture plan's §6 requires. A schedule may
+// only auto-retry a CONFIRMED not-posted outcome, must never retry a
+// confirmed permanent failure, and -- the case that actually matters for
+// safety -- must never guess that an ambiguous outcome means "not
+// posted", because guessing wrong risks a real duplicate post on the
+// platform. When in doubt, this always resolves to "ambiguous", never
+// "retriable".
 export type PublishOutcomeClassification = "retriable" | "permanent" | "ambiguous";
 
+// Meta error codes that reliably indicate a rate-limit/throttling
+// condition -- confirmed against Meta's own published Graph API error
+// code documentation: 4 (application request limit), 17 (user request
+// limit), 32 (page-level throttling), 613 (custom rate limit / calls to
+// this API have exceeded the rate limit). Checked BEFORE the
+// permission-code set below since a rate-limit response and a
+// permission response are mutually exclusive in practice but some of
+// these codes can arrive on a 400 as easily as a 429 -- the CODE, not
+// the HTTP status, is the authoritative signal here.
+const RATE_LIMIT_ERROR_CODES = new Set([4, 17, 32, 613]);
+
 // Meta error codes/types that reliably indicate an auth/permission
-// problem (expired or revoked token, insufficient permission, page
-// unpublished) rather than a transient issue -- confirmed against Meta's
-// own published Graph API error-code documentation. Not exhaustive (Meta
-// has many undocumented subcodes) -- anything not on this list falls
-// through to "retriable" per the plan's explicit instruction ("a clean
-// validation error from Meta... auto-retry eligible" -- decision 8 draws
-// the permanent/retriable line specifically at auth/permission, nothing
-// broader), capped at 3 attempts either way so a persistent non-auth
-// error still stops retrying rather than looping forever.
+// problem (expired or revoked token, insufficient permission, invalid
+// session) rather than a transient issue: 190 (invalid/expired OAuth
+// token), 200 (generic permission error), 10 (permission denied), 102
+// (session key invalid). Not exhaustive (Meta has many undocumented
+// subcodes) -- anything not on this list and not otherwise classified
+// falls through to the generic 4xx/5xx rules below, never guessed as
+// permission-related.
 const PERMANENT_OAUTH_ERROR_TYPES = new Set(["OAuthException"]);
-const PERMANENT_ERROR_CODES = new Set([190, 200, 10]);
-const PERMANENT_HTTP_STATUSES = new Set([401, 403, 404]);
+const PERMANENT_ERROR_CODES = new Set([190, 200, 10, 102]);
 
 type GraphErrorBody = {
   error?: {
     type?: string;
     code?: number;
     error_subcode?: number;
+    message?: string;
   };
 };
 
-function isPermanentGraphResponse(graphResponse: unknown): boolean {
-  const body = graphResponse as GraphErrorBody | undefined;
-  const error = body?.error;
-
-  if (!error) {
-    return false;
-  }
-
-  if (typeof error.type === "string" && PERMANENT_OAUTH_ERROR_TYPES.has(error.type)) {
-    return true;
-  }
-
-  if (typeof error.code === "number" && PERMANENT_ERROR_CODES.has(error.code)) {
-    return true;
-  }
-
-  return false;
-}
-
 /**
- * Classification table (this round's contribution -- no prior
- * classification of any kind existed in this codebase before Round 3;
- * FacebookGraphError/InstagramGraphError previously carried only a
- * message + raw response body, no HTTP status, no kind discriminator).
+ * Classification table (corrective audit, 2026-08-24 -- replaces the
+ * first pass's overly broad "any other HTTP status -> retriable" rule,
+ * which incorrectly lumped 400 validation errors in with genuinely
+ * retriable failures). Decided from Meta's own documented Graph API
+ * error-code semantics, not guessed from HTTP status alone whenever a
+ * structured `error` object is present in the response body.
  *
- * | Signal                                                          | Classification |
- * |------------------------------------------------------------------|------------|
+ * | Signal                                                              | Classification |
+ * |------------------------------------------------------------------------|------------|
  * | Not a FacebookGraphError/InstagramGraphError at all (fetch() itself threw: connection reset, DNS failure, TLS error, AbortError/timeout) | ambiguous |
- * | HTTP error response, status 401/403/404, or `error.type === "OAuthException"`, or `error.code` in {190, 200, 10} | permanent |
- * | HTTP error response, any other status (400, 429, 5xx, etc.)     | retriable |
- * | `kind === "missing_id"` (2xx response, but no post id in body -- confirmed HTTP success, content of the response is malformed/incomplete) | ambiguous |
+ * | `error.code` in &#123;4, 17, 32, 613&#125; (rate limit / throttling), or HTTP 429 | retriable |
+ * | HTTP 401/403, or `error.type === "OAuthException"`, or `error.code` in &#123;190, 200, 10, 102&#125; | permanent |
+ * | HTTP 404 (resource/account/media no longer exists)                     | permanent |
+ * | HTTP 5xx WITH a structured `error` object in the body (Meta's own error-handling layer confirmed the request failed cleanly) | retriable |
+ * | HTTP 5xx with NO structured `error` object (can't confirm the request wasn't processed -- e.g. a raw gateway timeout page) | ambiguous |
+ * | Any other 4xx (400 validation, unsupported media, invalid parameter, etc.) not matched above -- a confirmed client-side rejection; retrying identical content fails identically | permanent |
+ * | `kind === "missing_id"` (2xx response, but no post id in body -- confirmed HTTP success, content malformed/incomplete) | ambiguous |
  * | `kind === "container_error"` (Instagram container reached ERROR/EXPIRED -- a confirmed terminal outcome from Instagram's own async processing) | permanent |
  * | `kind === "container_timeout"` (Instagram container polling exhausted with no terminal status -- genuinely unknown whether it ever finished) | ambiguous |
+ * | An unrecognized/unexpected HTTP status outside 4xx/5xx | ambiguous (fail-safe, never guessed retriable) |
  *
  * Never guesses "not posted" from the absence of a response. A network
  * error or a timeout gives no information about whether the provider
@@ -73,31 +71,7 @@ function isPermanentGraphResponse(graphResponse: unknown): boolean {
  * automatically -- see the architecture plan's §6, decision 8.
  */
 export function classifyPublishError(error: unknown): PublishOutcomeClassification {
-  if (error instanceof FacebookGraphError) {
-    if (error.kind === "missing_id") {
-      return "ambiguous";
-    }
-
-    if (error.kind === "http_error") {
-      if (
-        (typeof error.status === "number" && PERMANENT_HTTP_STATUSES.has(error.status)) ||
-        isPermanentGraphResponse(error.graphResponse)
-      ) {
-        return "permanent";
-      }
-
-      return "retriable";
-    }
-
-    // A FacebookGraphError with neither kind set (e.g. missing app
-    // credentials, thrown before any HTTP call was even made) -- no
-    // provider interaction happened at all, so this is definitively NOT
-    // ambiguous about what the provider did (it did nothing) and not
-    // something a retry could ever fix either -- permanent.
-    return "permanent";
-  }
-
-  if (error instanceof InstagramGraphError) {
+  if (error instanceof FacebookGraphError || error instanceof InstagramGraphError) {
     if (error.kind === "missing_id" || error.kind === "container_timeout") {
       return "ambiguous";
     }
@@ -107,16 +81,14 @@ export function classifyPublishError(error: unknown): PublishOutcomeClassificati
     }
 
     if (error.kind === "http_error") {
-      if (
-        (typeof error.status === "number" && PERMANENT_HTTP_STATUSES.has(error.status)) ||
-        isPermanentGraphResponse(error.graphResponse)
-      ) {
-        return "permanent";
-      }
-
-      return "retriable";
+      return classifyHttpError(error.status, error.graphResponse);
     }
 
+    // Neither kind set (e.g. missing app credentials, thrown before any
+    // HTTP call was even made) -- no provider interaction happened at
+    // all, so this is definitively NOT ambiguous about what the
+    // provider did (it did nothing), and not something a retry could
+    // fix without operator intervention either -- permanent.
     return "permanent";
   }
 
@@ -125,5 +97,46 @@ export function classifyPublishError(error: unknown): PublishOutcomeClassificati
   // timeout), or any other unexpected throw -- carries no confirmation
   // either way from the provider. Always ambiguous, never guessed as
   // retriable.
+  return "ambiguous";
+}
+
+function classifyHttpError(
+  status: number | undefined,
+  graphResponse: unknown,
+): PublishOutcomeClassification {
+  const body = graphResponse as GraphErrorBody | undefined;
+  const err = body?.error;
+  const code = typeof err?.code === "number" ? err.code : undefined;
+  const type = typeof err?.type === "string" ? err.type : undefined;
+
+  if (status === 429 || (code !== undefined && RATE_LIMIT_ERROR_CODES.has(code))) {
+    return "retriable";
+  }
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    (type !== undefined && PERMANENT_OAUTH_ERROR_TYPES.has(type)) ||
+    (code !== undefined && PERMANENT_ERROR_CODES.has(code))
+  ) {
+    return "permanent";
+  }
+
+  if (status === 404) {
+    return "permanent";
+  }
+
+  if (typeof status === "number" && status >= 500) {
+    // Meta's error-handling layer returned a structured error object ->
+    // a confirmed clean failure response, safe to retry. No error object
+    // despite a 5xx (e.g. a raw upstream gateway timeout page with no
+    // Graph API body) -> cannot confirm the request wasn't processed.
+    return err ? "retriable" : "ambiguous";
+  }
+
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    return "permanent";
+  }
+
   return "ambiguous";
 }

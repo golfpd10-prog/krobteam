@@ -23,15 +23,46 @@ function systemUserEmailForTenant(tenantId: number): string {
   return `agenda-cmo-worker+${tenantId}@system.internal`;
 }
 
+type SystemUserRow = { id: string; tenant_id: string | null; role: string; status: string };
+
+// Corrective audit (2026-08-24): the first pass looked up `WHERE email =
+// $1` with no tenant scope at all. Confirmed as a real cross-tenant risk,
+// not hypothetical -- signup's email validation had no domain
+// restriction, so anyone could register the exact email
+// agenda-cmo-worker+13@system.internal as a REAL, login-capable account
+// (under their OWN tenant, since signup always creates a fresh tenant --
+// see insertTenantWithUniqueSlug). The unscoped lookup would then match
+// that row for ANY tenant whose id happened to be in the email, silently
+// attributing that tenant's auto-published posts' created_by to a
+// stranger's account, possibly under a completely different tenant_id.
+// Signup now rejects the @system.internal domain outright (see
+// src/app/api/auth/signup/route.ts's RESERVED_EMAIL_DOMAIN check) --
+// this function's own tenant-scoped lookup + shape check is defense in
+// depth for any row that predates that fix or reaches this some other
+// way.
+function assertLooksLikeSystemUser(row: SystemUserRow, tenantId: number): void {
+  if (
+    row.role !== "owner" ||
+    row.status !== "disabled" ||
+    row.tenant_id === null ||
+    Number(row.tenant_id) !== tenantId
+  ) {
+    throw new Error(
+      `getOrCreateSystemUserForTenant: a users row already exists at the reserved system-user email for tenant ${tenantId}, but it does not match the expected system-user shape (role/status/tenant_id) -- refusing to attribute posts to it. This indicates the email was claimed by something other than this function (a real signup, a data issue, or a manual DB edit) and needs manual investigation before auto-publish can proceed for this tenant.`,
+    );
+  }
+}
+
 export async function getOrCreateSystemUserForTenant(tenantId: number): Promise<number> {
   const email = systemUserEmailForTenant(tenantId);
 
-  const existing = await db.query<{ id: string }>(
-    `SELECT id FROM users WHERE email = $1;`,
-    [email],
+  const existing = await db.query<SystemUserRow>(
+    `SELECT id, tenant_id, role, status FROM users WHERE email = $1 AND tenant_id = $2;`,
+    [email, tenantId],
   );
 
   if (existing.rows[0]) {
+    assertLooksLikeSystemUser(existing.rows[0], tenantId);
     return Number(existing.rows[0].id);
   }
 
@@ -51,10 +82,18 @@ export async function getOrCreateSystemUserForTenant(tenantId: number): Promise<
       throw error;
     }
 
-    // Lost a create race against another worker instance -- read the
-    // winner's row instead of erroring.
-    const winner = await db.query<{ id: string }>(
-      `SELECT id FROM users WHERE email = $1;`,
+    // Either a race against another worker instance creating the SAME
+    // tenant's system user (the common, benign case -- the winner's row
+    // will match this tenant_id), or the email was claimed by something
+    // else entirely for a DIFFERENT tenant_id (the risk this function
+    // guards against) -- assertLooksLikeSystemUser distinguishes them.
+    // The lookup here is deliberately NOT tenant-scoped (unlike the
+    // first SELECT above): a unique-violation on email means some row
+    // holds this exact email regardless of its tenant_id, and we need to
+    // see that row (whichever tenant it belongs to) to correctly refuse
+    // it if it doesn't belong to this tenant.
+    const winner = await db.query<SystemUserRow>(
+      `SELECT id, tenant_id, role, status FROM users WHERE email = $1;`,
       [email],
     );
 
@@ -62,6 +101,7 @@ export async function getOrCreateSystemUserForTenant(tenantId: number): Promise<
       throw error;
     }
 
+    assertLooksLikeSystemUser(winner.rows[0], tenantId);
     return Number(winner.rows[0].id);
   }
 }
@@ -92,25 +132,29 @@ export async function getOrCreateSystemUserForTenant(tenantId: number): Promise<
 
 export const AUTO_RETRY_MAX_ATTEMPTS = 3;
 
-// 1min, 5min, 20min base delays (architecture plan §6) indexed by the
-// attempt number that just failed (1st failure -> 1min before attempt 2,
-// 2nd failure -> 5min before attempt 3; a 3rd failure never schedules
-// another attempt, see attemptChannelPublish). +/- up to 30s jitter,
-// tested as a range (not an exact value) since jitter is random by
-// design -- see round3-worker-tests.mjs's backoff tests.
-const BACKOFF_BASE_MS = [60_000, 5 * 60_000, 20 * 60_000];
+// 1min, 5min base delays (architecture plan §6) indexed by the attempt
+// number that just failed -- 1st failure -> 1min before attempt 2, 2nd
+// failure -> 5min before attempt 3. There is deliberately NO 3rd entry:
+// corrective audit (2026-08-24) removed the original 20min value after
+// it was flagged as unreachable and misleading -- attemptChannelPublish
+// only ever calls this function when attemptCount < AUTO_RETRY_MAX_ATTEMPTS
+// (i.e. attemptCount is 1 or 2), since a 3rd failure is exhausted and
+// schedules no further attempt at all (next_retry_at stays NULL). Under
+// a hard 3-attempt cap, a "delay before attempt 4" can never legitimately
+// exist. +/- up to 30s jitter, tested as a range (not an exact value)
+// since jitter is random by design -- see round3-worker-tests.mjs's
+// backoff tests.
+const BACKOFF_BASE_MS = [60_000, 5 * 60_000];
 const BACKOFF_JITTER_MAX_MS = 30_000;
 
+// failedAttemptCount must be 1 or 2 in practice (see above) -- accepts
+// only that range; anything else is a caller bug, not a value to guess a
+// sensible fallback for.
 export function computeBackoffMs(
-  failedAttemptCount: number,
+  failedAttemptCount: 1 | 2,
   randomJitterMs: number = Math.random() * BACKOFF_JITTER_MAX_MS,
 ): number {
-  const index = Math.min(
-    Math.max(failedAttemptCount, 1) - 1,
-    BACKOFF_BASE_MS.length - 1,
-  );
-
-  return BACKOFF_BASE_MS[index] + randomJitterMs;
+  return BACKOFF_BASE_MS[failedAttemptCount - 1] + randomJitterMs;
 }
 
 // Deterministic per schedule row -- the SAME schedule id always produces
@@ -133,9 +177,12 @@ export type JobStatusForAggregate =
   | "failed"
   | "needs_review";
 
+export type RetryDisposition = "retriable" | "permanent" | "ambiguous" | null;
+
 export type JobOutcomeForAggregate = {
   status: JobStatusForAggregate;
   attemptCount: number;
+  retryDisposition: RetryDisposition;
 };
 
 export type ParentAggregateStatus =
@@ -152,14 +199,21 @@ export type ParentAggregateStatus =
 //      status to hide an unconfirmed channel -- Round 3 corrective
 //      requirement: parent must not imply completion)
 //   2. any job still not terminal (pending/retrying, or failed with
-//      retries remaining) -> 'publishing' (not done yet, don't summarize
-//      as a permanent failure before the retry rules finish -- see
-//      Round 3's own explicit requirement)
+//      retry_disposition='retriable' and attempts remaining) ->
+//      'publishing' (not done yet, don't summarize as a permanent
+//      failure before the retry rules finish -- see Round 3's own
+//      explicit requirement)
 //   3. every job 'posted' -> 'published'
 //   4. every job exhausted-'failed' -> 'failed'
 //   5. otherwise (a genuine posted+exhausted-failed mix) -> 'partially_failed'
 // Deterministic and idempotent: calling this again with the same job list
 // always returns the same result -- no hidden state, no clock reads.
+// "Retries remaining" is now determined by retry_disposition (an
+// explicit classification), never by attempt_count alone -- corrective
+// audit (2026-08-24): the first pass fabricated attempt_count=3 for a
+// permanent failure specifically so this same attempt_count<3 check
+// would treat it as exhausted; retry_disposition removes the need for
+// that fabrication entirely.
 export function computeAggregateParentStatus(
   jobs: JobOutcomeForAggregate[],
 ): ParentAggregateStatus {
@@ -178,7 +232,9 @@ export function computeAggregateParentStatus(
     (job) =>
       job.status === "pending" ||
       job.status === "retrying" ||
-      (job.status === "failed" && job.attemptCount < AUTO_RETRY_MAX_ATTEMPTS),
+      (job.status === "failed" &&
+        job.retryDisposition === "retriable" &&
+        job.attemptCount < AUTO_RETRY_MAX_ATTEMPTS),
   );
 
   if (stillOpen) {
@@ -391,16 +447,36 @@ export type ChannelAttemptOutcome =
 // the same job" is a single structural guarantee, not three separately-
 // maintained ones.
 //
-// Claim reuses 'retrying' as the universal in-flight state for BOTH a
-// first attempt (from 'pending') and a subsequent retry (from 'failed'
-// with attempts remaining) -- publishing_jobs.status has no separate
-// "attempting" value, and 'retrying' already means exactly this
-// ("provider call in flight for this job right now") for the existing
-// manual-retry endpoint. attempt_count increments as PART of the claim
-// (not after the outcome resolves) -- same reasoning as
-// marketing-workflow-retry.ts: a crash between the claim and the outcome
-// UPDATE must still count as a real attempt on resume, not be retried
-// for free.
+// Corrective audit (2026-08-24), TWO-PHASE claim -- closes a real
+// duplicate-post risk in the first pass, where a single UPDATE both
+// claimed the job AND incremented attempt_count, so a process crash
+// during the provider call left no way to tell "never actually called
+// the provider" apart from "provider was called, outcome unknown" (both
+// looked identical: status='retrying', attempt_count already bumped).
+//
+// Phase 1 (claim): status -> 'retrying', retry_claimed_at = NOW(). Reuses
+// 'retrying' as the universal in-flight state for both a first attempt
+// (from 'pending') and a subsequent retry (from 'failed' with
+// retry_disposition='retriable' and attempts remaining) -- same meaning
+// the existing manual-retry endpoint already gives it. attempt_count is
+// NOT touched here.
+//
+// Phase 2 (provider-call marker): ONE atomic UPDATE sets
+// provider_call_started_at = NOW() AND increments attempt_count,
+// immediately before publishToChannel() is called. This is the durable,
+// committed signal a stale-claim sweep uses to tell the two crash
+// windows apart:
+//   - crash between phase 1 and phase 2: provider_call_started_at is
+//     still NULL, attempt_count was never incremented -- nothing was
+//     attempted, safe to simply retry (see recoverStaleJobClaims).
+//   - crash during/after phase 2 (provider call in flight, or resolved
+//     but the process died before this function's own outcome UPDATE
+//     ran): provider_call_started_at is set -- the provider may have
+//     already created the post. recoverStaleJobClaims sends this
+//     straight to 'needs_review' and NEVER reverts it to a retryable
+//     'failed', full stop -- a duplicate real post is a worse outcome
+//     than a false-positive needs_review, so this deliberately errs
+//     toward the safer, more conservative classification.
 export async function attemptChannelPublish(params: {
   jobId: number;
   scheduledPostId: number;
@@ -417,16 +493,16 @@ export async function attemptChannelPublish(params: {
   absoluteMediaUrl: string;
   workerId: string;
 }): Promise<ChannelAttemptOutcome> {
-  const claim = await db.query<{ attempt_count: number }>(
+  const claim = await db.query(
     `
       UPDATE publishing_jobs
-      SET status = 'retrying', attempt_count = attempt_count + 1, retry_claimed_at = NOW()
+      SET status = 'retrying', retry_claimed_at = NOW()
       WHERE id = $1
         AND (
           status = 'pending'
-          OR (status = 'failed' AND attempt_count < $2 AND (next_retry_at IS NULL OR next_retry_at <= NOW()))
+          OR (status = 'failed' AND retry_disposition = 'retriable' AND attempt_count < $2 AND (next_retry_at IS NULL OR next_retry_at <= NOW()))
         )
-      RETURNING attempt_count;
+      RETURNING id;
     `,
     [params.jobId, AUTO_RETRY_MAX_ATTEMPTS],
   );
@@ -435,7 +511,23 @@ export async function attemptChannelPublish(params: {
     return { claimed: false };
   }
 
-  const attemptCount = claim.rows[0].attempt_count;
+  // Phase 2: durable marker + the ONLY place attempt_count is
+  // incremented, written in one atomic statement immediately before the
+  // real network call. If the process dies right after this commits but
+  // before publishToChannel() resolves, attempt_count correctly reflects
+  // that a real attempt happened (or is happening), and
+  // provider_call_started_at correctly flags that outcome as unconfirmed.
+  const started = await db.query<{ attempt_count: number }>(
+    `
+      UPDATE publishing_jobs
+      SET attempt_count = attempt_count + 1, provider_call_started_at = NOW()
+      WHERE id = $1 AND status = 'retrying'
+      RETURNING attempt_count;
+    `,
+    [params.jobId],
+  );
+
+  const attemptCount = started.rows[0].attempt_count;
 
   await logEvent({
     scheduledPostId: params.scheduledPostId,
@@ -466,7 +558,7 @@ export async function attemptChannelPublish(params: {
       `
         UPDATE publishing_jobs
         SET status = 'posted', facebook_post_id = $1, posted_at = NOW(),
-            error_message = NULL, retry_claimed_at = NULL
+            error_message = NULL, retry_claimed_at = NULL, provider_call_started_at = NULL
         WHERE id = $2 AND status = 'retrying';
       `,
       [externalPostId, params.jobId],
@@ -488,7 +580,8 @@ export async function attemptChannelPublish(params: {
       await db.query(
         `
           UPDATE publishing_jobs
-          SET status = 'needs_review', error_message = $1, retry_claimed_at = NULL
+          SET status = 'needs_review', error_message = $1, retry_disposition = 'ambiguous',
+              retry_claimed_at = NULL, provider_call_started_at = NULL
           WHERE id = $2 AND status = 'retrying';
         `,
         [message, params.jobId],
@@ -505,20 +598,19 @@ export async function attemptChannelPublish(params: {
     }
 
     if (classification === "permanent") {
-      // Deliberately forced to the attempt cap even though only one real
-      // attempt happened this time -- see this column's own migration
-      // comment for why: it excludes this job from the retry sweep's
-      // "attempt_count < 3" predicate without a second column. A
-      // permanent failure is never eligible for auto-retry regardless of
-      // how many attempts were actually made.
+      // attempt_count is left exactly as incremented above (the real
+      // number of attempts, 1 in the overwhelmingly common case) --
+      // corrective audit (2026-08-24) removed the earlier "fabricate
+      // attempt_count = 3" trick. retry_disposition = 'permanent' alone
+      // is what excludes this job from the retry sweep now.
       await db.query(
         `
           UPDATE publishing_jobs
-          SET status = 'failed', error_message = $1, attempt_count = GREATEST(attempt_count, $2),
-              next_retry_at = NULL, retry_claimed_at = NULL
-          WHERE id = $3 AND status = 'retrying';
+          SET status = 'failed', error_message = $1, retry_disposition = 'permanent',
+              next_retry_at = NULL, retry_claimed_at = NULL, provider_call_started_at = NULL
+          WHERE id = $2 AND status = 'retrying';
         `,
-        [message, AUTO_RETRY_MAX_ATTEMPTS, params.jobId],
+        [message, params.jobId],
       );
 
       await logEvent({
@@ -533,13 +625,14 @@ export async function attemptChannelPublish(params: {
 
     // classification === "retriable"
     if (attemptCount < AUTO_RETRY_MAX_ATTEMPTS) {
-      const backoffMs = computeBackoffMs(attemptCount);
+      const backoffMs = computeBackoffMs(attemptCount as 1 | 2);
       const nextRetryAt = new Date(Date.now() + backoffMs);
 
       await db.query(
         `
           UPDATE publishing_jobs
-          SET status = 'failed', error_message = $1, next_retry_at = $2, retry_claimed_at = NULL
+          SET status = 'failed', error_message = $1, retry_disposition = 'retriable', next_retry_at = $2,
+              retry_claimed_at = NULL, provider_call_started_at = NULL
           WHERE id = $3 AND status = 'retrying';
         `,
         [message, nextRetryAt.toISOString(), params.jobId],
@@ -563,10 +656,19 @@ export async function attemptChannelPublish(params: {
     }
 
     // Retriable in principle, but the 3-attempt cap is exhausted.
+    // retry_disposition is still 'retriable' (the classification of THIS
+    // failure was genuinely a confirmed not-posted outcome) -- it's
+    // attempt_count reaching the cap, not the disposition, that stops
+    // this from being picked up again. Kept accurate rather than
+    // rewritten to something like 'exhausted', since retry_disposition
+    // describes the FAILURE, and attempt_count independently describes
+    // how many times it's been tried -- conflating the two into one
+    // field is exactly the kind of fabrication this audit removed.
     await db.query(
       `
         UPDATE publishing_jobs
-        SET status = 'failed', error_message = $1, next_retry_at = NULL, retry_claimed_at = NULL
+        SET status = 'failed', error_message = $1, retry_disposition = 'retriable', next_retry_at = NULL,
+            retry_claimed_at = NULL, provider_call_started_at = NULL
         WHERE id = $2 AND status = 'retrying';
       `,
       [message, params.jobId],
@@ -599,14 +701,19 @@ export async function finalizeScheduleAggregate(params: {
   postGroupId: number;
   workerId: string;
 }): Promise<FinalizeResult> {
-  const jobsResult = await db.query<{ status: JobStatusForAggregate; attempt_count: number }>(
-    `SELECT status, attempt_count FROM publishing_jobs WHERE post_group_id = $1;`,
+  const jobsResult = await db.query<{
+    status: JobStatusForAggregate;
+    attempt_count: number;
+    retry_disposition: RetryDisposition;
+  }>(
+    `SELECT status, attempt_count, retry_disposition FROM publishing_jobs WHERE post_group_id = $1;`,
     [params.postGroupId],
   );
 
   const jobs: JobOutcomeForAggregate[] = jobsResult.rows.map((row) => ({
     status: row.status,
     attemptCount: row.attempt_count,
+    retryDisposition: row.retry_disposition,
   }));
 
   const aggregate = computeAggregateParentStatus(jobs);

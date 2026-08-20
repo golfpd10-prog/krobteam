@@ -25,6 +25,7 @@ function parsePositiveInteger(value: string): number | null {
 type LegacyReconfirmBody = {
   tenantId?: unknown;
   consentAccepted?: unknown;
+  consentTimezone?: unknown;
   newScheduledAt?: unknown;
 };
 
@@ -85,6 +86,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
   }
 
+  const consentTimezone =
+    typeof body.consentTimezone === "string" && body.consentTimezone.trim().length > 0
+      ? body.consentTimezone.trim()
+      : null;
+
+  if (!consentTimezone) {
+    return NextResponse.json(
+      { error: "ไม่พบข้อมูลเขตเวลาของเบราว์เซอร์ กรุณาลองใหม่" },
+      { status: 400 },
+    );
+  }
+
   let newScheduledAt: string | undefined;
 
   if (body.newScheduledAt !== undefined) {
@@ -109,6 +122,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
   const result = await reconfirmLegacySchedule(tenantId, scheduledPostId, {
     actorUserId,
+    timezone: consentTimezone,
     newScheduledAt,
   });
 

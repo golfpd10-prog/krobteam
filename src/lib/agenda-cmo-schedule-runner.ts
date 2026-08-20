@@ -1,3 +1,4 @@
+import { evaluateConsentIntegrity } from "@/lib/agenda-cmo-consent";
 import { db } from "@/lib/db";
 import {
   attemptChannelPublish,
@@ -61,6 +62,7 @@ type ScheduleForExecution = {
   social_account_id: string;
   studio_asset_id: string | null;
   caption: string | null;
+  scheduled_at: string;
   status: string;
   post_group_id: string | null;
   platform: "facebook" | "instagram";
@@ -68,20 +70,26 @@ type ScheduleForExecution = {
   access_token_ciphertext: string;
   access_token_iv: string;
   account_status: "active" | "expiring_soon" | "inactive";
+  account_tenant_id: string;
   expires_at: string | null;
   tenant_status: string;
   file_url: string | null;
   asset_type: "image" | "video" | null;
+  auto_publish_consent_fingerprint: string | null;
+  auto_publish_consent_timezone: string | null;
+  auto_publish_consent_version: string | null;
 };
 
 const SCHEDULE_FOR_EXECUTION_SQL = `
   SELECT
     ssp.id, ssp.tenant_id, ssp.social_account_id, ssp.studio_asset_id, ssp.caption,
-    ssp.status, ssp.post_group_id,
+    ssp.scheduled_at, ssp.status, ssp.post_group_id,
     sa.platform, sa.page_id, sa.access_token_ciphertext, sa.access_token_iv,
-    sa.status AS account_status, sa.expires_at,
+    sa.status AS account_status, sa.tenant_id AS account_tenant_id, sa.expires_at,
     t.status AS tenant_status,
-    asset.file_url, asset.type AS asset_type
+    asset.file_url, asset.type AS asset_type,
+    ssp.auto_publish_consent_fingerprint, ssp.auto_publish_consent_timezone,
+    ssp.auto_publish_consent_version
   FROM studio_scheduled_posts ssp
   JOIN social_accounts sa ON sa.id = ssp.social_account_id
   JOIN tenants t ON t.id = ssp.tenant_id
@@ -162,6 +170,64 @@ export async function executeClaimedSchedule(params: {
     });
 
     return { outcome: "blocked", reason: "asset_missing" };
+  }
+
+  // Round 4 corrective audit (2026-08-26): defense in depth, immediately
+  // before this row would ever reach a Provider call (attemptChannelPublish,
+  // further down). agenda-cmo-worker.ts's claimDueSchedules already runs
+  // this exact same check once, inside the same transaction as the claim
+  // itself -- so an ordinary fresh claim can never reach here with a
+  // mismatch. This second check exists for the resume path specifically:
+  // resumeStalePublishingSchedules can re-invoke this function against a
+  // row that was claimed in an EARLIER worker run (possibly a while ago,
+  // across a crash), and re-checking here catches anything that changed
+  // the row directly in the gap since -- never trusted as "already
+  // verified once, so it's still fine now".
+  if (Number(schedule.account_tenant_id) !== tenantId) {
+    await blockSchedule({
+      scheduledPostId: params.scheduledPostId,
+      tenantId,
+      reason: "consent_cross_tenant_account",
+      fromStatuses: claimableStatuses,
+    });
+
+    return { outcome: "blocked", reason: "consent_cross_tenant_account" };
+  }
+
+  const integrity = evaluateConsentIntegrity({
+    current: {
+      tenantId,
+      scheduledPostId: params.scheduledPostId,
+      studioAssetId: Number(schedule.studio_asset_id),
+      caption: schedule.caption,
+      platform: schedule.platform,
+      socialAccountId: Number(schedule.social_account_id),
+      scheduledAtUtc: new Date(schedule.scheduled_at).toISOString(),
+      timezone: schedule.auto_publish_consent_timezone ?? "",
+      consentVersion: schedule.auto_publish_consent_version ?? "",
+    },
+    storedFingerprint: schedule.auto_publish_consent_fingerprint,
+  });
+
+  if (!integrity.ok) {
+    // Deliberately uses blockSchedule alone (same as every other pre-flight
+    // reason in this function), not a separate 'consent_mismatch' event --
+    // that event type is claimDueSchedules' own, for the earlier
+    // claim-time check, which never routes through blockSchedule (it's a
+    // manual UPDATE+INSERT inside the claim's own transaction). The
+    // 'blocked' event's own detail.reason already carries the exact same
+    // categorical reason string either way; nothing here needs to be
+    // logged twice.
+    const reason = `consent_${integrity.reason}`;
+
+    await blockSchedule({
+      scheduledPostId: params.scheduledPostId,
+      tenantId,
+      reason,
+      fromStatuses: claimableStatuses,
+    });
+
+    return { outcome: "blocked", reason };
   }
 
   // Prepare (create-or-reuse) the post_group + the one publishing_jobs

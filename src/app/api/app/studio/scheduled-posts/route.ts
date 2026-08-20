@@ -4,6 +4,7 @@ import { hashIdempotencyPayload, IdempotencyConflictError } from "@/lib/idempote
 import {
   createScheduledPost,
   listScheduledPosts,
+  ScheduleValidationError,
 } from "@/lib/studio-schedule";
 import {
   resolveAuthorizedTenantId,
@@ -64,6 +65,12 @@ type CreateScheduledPostBody = {
   // gets granted at all; the actual timestamp/actor/version stamped are
   // always server-derived (see createScheduledPost -> grantAutoPublishConsent).
   consentAccepted?: unknown;
+  // Round 4 corrective audit (2026-08-26): the client's own IANA timezone
+  // (Intl.DateTimeFormat().resolvedOptions().timeZone) at the moment the
+  // consent checkbox was confirmed -- one of the consent fingerprint's
+  // own input fields. Required whenever consentAccepted is sent, same as
+  // consentAccepted itself.
+  consentTimezone?: unknown;
 };
 
 function parsePositiveIntegerArray(value: unknown): number[] {
@@ -122,6 +129,18 @@ export async function POST(request: NextRequest) {
         error:
           "กรุณายืนยันว่าท่านรับทราบและยินยอมให้ระบบโพสต์อัตโนมัติตามเวลาที่กำหนด ก่อนตั้งเวลา",
       },
+      { status: 400 },
+    );
+  }
+
+  const consentTimezone =
+    typeof body.consentTimezone === "string" && body.consentTimezone.trim().length > 0
+      ? body.consentTimezone.trim()
+      : null;
+
+  if (!consentTimezone) {
+    return NextResponse.json(
+      { error: "ไม่พบข้อมูลเขตเวลาของเบราว์เซอร์ กรุณาลองใหม่" },
       { status: 400 },
     );
   }
@@ -206,6 +225,7 @@ export async function POST(request: NextRequest) {
         idempotencyKey: idempotencyKey ?? undefined,
         payloadHash,
         actorUserId,
+        timezone: consentTimezone,
       });
 
       posts.push(post);
@@ -219,6 +239,10 @@ export async function POST(request: NextRequest) {
         },
         { status: 409 },
       );
+    }
+
+    if (error instanceof ScheduleValidationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
 
     throw error;

@@ -20,6 +20,11 @@ import type { ScheduledPost } from "@/lib/studio-schedule-types";
 
 const LEGACY_OVERDUE_THRESHOLD_MS = 15 * 60 * 1000;
 
+const BULK_OUTCOME_LABEL: Record<string, string> = {
+  overdue: "เลยกำหนดเวลาแล้ว",
+  not_found: "ไม่พบรายการนี้แล้ว",
+};
+
 function isOverdue(scheduledAt: string, now: Date): boolean {
   return now.getTime() - new Date(scheduledAt).getTime() > LEGACY_OVERDUE_THRESHOLD_MS;
 }
@@ -64,6 +69,17 @@ export default function LegacyReviewView({
   const [rowError, setRowError] = useState<Record<number, string>>({});
   const [rescheduleOpenId, setRescheduleOpenId] = useState<number | null>(null);
   const [rescheduleValue, setRescheduleValue] = useState("");
+  // Round 4 corrective audit (2026-08-26): a reschedule is a fresh
+  // consent decision (item 2's own requirement -- "Reschedule รายการ
+  // legacy/overdue ต้องแสดงสรุปใหม่และให้ยืนยัน consent ใหม่"), so picking a
+  // new time in the inline datetime-local input no longer submits
+  // directly -- it opens this second confirmation step, showing the NEW
+  // time in the same consent-summary shape as the new-schedule dialog,
+  // with its own not-checked-by-default checkbox.
+  const [rescheduleConfirmTarget, setRescheduleConfirmTarget] =
+    useState<ScheduledPost | null>(null);
+  const [rescheduleConfirmAt, setRescheduleConfirmAt] = useState<string>("");
+  const [rescheduleConsentAccepted, setRescheduleConsentAccepted] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<{
     post: ScheduledPost;
     postNow: boolean;
@@ -73,6 +89,11 @@ export default function LegacyReviewView({
   );
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [bulkResultNote, setBulkResultNote] = useState<string | null>(null);
+  // Per-id reason label, populated only when the bulk request comes back
+  // as an all-or-nothing "partial_failure" (409) -- lets the summary list
+  // show exactly which selected item(s) blocked the whole batch, even
+  // though nothing was actually written for any of them.
+  const [bulkFailedReasons, setBulkFailedReasons] = useState<Record<number, string>>({});
 
   const eligibleForBulk = useMemo(
     () => posts.filter((post) => !isOverdue(post.scheduledAt, now)),
@@ -110,7 +131,11 @@ export default function LegacyReviewView({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tenantId, consentAccepted: true }),
+          body: JSON.stringify({
+            tenantId,
+            consentAccepted: true,
+            consentTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          }),
         },
       );
 
@@ -145,7 +170,10 @@ export default function LegacyReviewView({
     setRescheduleValue(toDatetimeLocalValue(post.scheduledAt));
   }
 
-  async function handleRescheduleAndConfirm(postId: number) {
+  // Opens the reschedule confirm-summary dialog -- this no longer submits
+  // anything itself, it only validates the picked time and hands off to
+  // the ConfirmDialog rendered near the bottom of this component.
+  function openRescheduleConfirmStep(post: ScheduledPost) {
     if (!rescheduleValue) {
       return;
     }
@@ -153,9 +181,21 @@ export default function LegacyReviewView({
     const parsed = new Date(rescheduleValue);
 
     if (Number.isNaN(parsed.getTime())) {
-      setRowError((current) => ({ ...current, [postId]: "รูปแบบวันเวลาไม่ถูกต้อง" }));
+      setRowError((current) => ({ ...current, [post.id]: "รูปแบบวันเวลาไม่ถูกต้อง" }));
       return;
     }
+
+    setRescheduleConfirmAt(parsed.toISOString());
+    setRescheduleConsentAccepted(false);
+    setRescheduleConfirmTarget(post);
+  }
+
+  async function handleRescheduleAndConfirm() {
+    if (!rescheduleConfirmTarget || !rescheduleConfirmAt) {
+      return;
+    }
+
+    const postId = rescheduleConfirmTarget.id;
 
     setRowBusy((current) => ({ ...current, [postId]: "rescheduling" }));
     setRowError((current) => ({ ...current, [postId]: "" }));
@@ -169,7 +209,8 @@ export default function LegacyReviewView({
           body: JSON.stringify({
             tenantId,
             consentAccepted: true,
-            newScheduledAt: parsed.toISOString(),
+            consentTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            newScheduledAt: rescheduleConfirmAt,
           }),
         },
       );
@@ -184,16 +225,19 @@ export default function LegacyReviewView({
           ...current,
           [postId]: body.error || "ไม่สามารถเปลี่ยนเวลาและยืนยันรายการนี้ได้",
         }));
+        setRescheduleConfirmTarget(null);
         return;
       }
 
       setRescheduleOpenId(null);
+      setRescheduleConfirmTarget(null);
       removePost(postId);
     } catch {
       setRowError((current) => ({
         ...current,
         [postId]: "ไม่ได้รับการตอบกลับจากเซิร์ฟเวอร์ กรุณาลองใหม่",
       }));
+      setRescheduleConfirmTarget(null);
     } finally {
       setRowBusy((current) => ({ ...current, [postId]: "idle" }));
     }
@@ -249,6 +293,7 @@ export default function LegacyReviewView({
           body: JSON.stringify({
             tenantId,
             consentAccepted: true,
+            consentTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             scheduledPostIds: [...selectedIds],
           }),
         },
@@ -259,30 +304,37 @@ export default function LegacyReviewView({
         error?: string;
       };
 
+      // Round 4 corrective audit (2026-08-26): bulk reconfirm is now
+      // all-or-nothing -- a non-ok response (400/403/409) means NOTHING
+      // was written, even if `results` came back describing what would
+      // have happened per item. Never remove posts from the list on this
+      // path; show the reason and let the Owner deselect the problem
+      // items and retry.
       if (!response.ok || !body.results) {
         setBulkError(body.error || "ไม่สามารถยืนยันรายการที่เลือกได้ กรุณาลองใหม่");
+        setBulkFailedReasons(
+          Object.fromEntries(
+            (body.results ?? [])
+              .filter((r) => r.outcome === "overdue" || r.outcome === "not_found")
+              .map((r) => [r.id, BULK_OUTCOME_LABEL[r.outcome] ?? r.outcome]),
+          ),
+        );
         setBulkStep("confirming");
         return;
       }
 
-      const confirmedIds = new Set(
-        body.results
-          .filter((r) => r.outcome === "confirmed" || r.outcome === "already_confirmed")
-          .map((r) => r.id),
-      );
-      const overdueCount = body.results.filter((r) => r.outcome === "overdue").length;
+      // A 200 response is only ever returned when EVERY id in the batch
+      // was cleanly confirmable (bulkReconfirmLegacySchedules' all-or-
+      // nothing contract) -- so every result here is "confirmed" or
+      // "already_confirmed"; "overdue"/"not_found" can only appear in the
+      // 409 failure body handled above, never here.
+      const confirmedIds = new Set(body.results.map((r) => r.id));
 
       setPosts((current) => current.filter((post) => !confirmedIds.has(post.id)));
       setSelectedIds(new Set());
+      setBulkFailedReasons({});
       setBulkStep("idle");
-
-      if (overdueCount > 0) {
-        setBulkResultNote(
-          `ยืนยันสำเร็จ ${confirmedIds.size} รายการ -- ${overdueCount} รายการเลยกำหนดเวลาไปแล้วเกิน 15 นาที ไม่ถูกยืนยันอัตโนมัติ กรุณาจัดการทีละรายการ`,
-        );
-      } else {
-        setBulkResultNote(`ยืนยันสำเร็จ ${confirmedIds.size} รายการ`);
-      }
+      setBulkResultNote(`ยืนยันสำเร็จ ${confirmedIds.size} รายการ`);
     } catch {
       setBulkError("ไม่ได้รับการตอบกลับจากเซิร์ฟเวอร์ กรุณาลองใหม่");
       setBulkStep("confirming");
@@ -336,6 +388,7 @@ export default function LegacyReviewView({
                 disabled={selectedIds.size === 0}
                 onClick={() => {
                   setBulkError(null);
+                  setBulkFailedReasons({});
                   setBulkStep("confirming");
                 }}
                 className="min-h-11 rounded-[12px] bg-[#146BFF] px-4 py-2 text-[12.5px] font-semibold text-white disabled:opacity-50"
@@ -368,6 +421,12 @@ export default function LegacyReviewView({
                       />
                     )}
 
+                    {/* eslint-disable-next-line @next/next/no-img-element --
+                        matches every other user-content thumbnail in this
+                        codebase (StudioPostTab.tsx, AgendaCmoView.tsx,
+                        CommerceOrdersTab.tsx, etc.) -- none use next/image;
+                        switching only this one file would be inconsistent,
+                        not an improvement. */}
                     <img
                       src={post.assetFileUrl}
                       alt=""
@@ -420,10 +479,10 @@ export default function LegacyReviewView({
                           <button
                             type="button"
                             disabled={busy === "rescheduling"}
-                            onClick={() => void handleRescheduleAndConfirm(post.id)}
+                            onClick={() => openRescheduleConfirmStep(post)}
                             className="min-h-11 rounded-[10px] bg-[#146BFF] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
                           >
-                            {busy === "rescheduling" ? "กำลังบันทึก..." : "บันทึกเวลาใหม่และยืนยัน"}
+                            ตรวจสอบเวลาใหม่และยืนยัน
                           </button>
                           <button
                             type="button"
@@ -530,21 +589,89 @@ export default function LegacyReviewView({
               </p>
             )}
             <ul className="space-y-1.5">
-              {selectedPosts.map((post) => (
-                <li
-                  key={post.id}
-                  className="rounded-[10px] border border-[#DFE5F3] p-2 text-[12px] text-[#101936]"
-                >
-                  <div className="font-semibold">
-                    {post.platform === "instagram" ? `Instagram: @${post.pageName}` : `Facebook: ${post.pageName}`}
-                  </div>
-                  <div className="text-[#687292]">{formatScheduledAt(post.scheduledAt)}</div>
-                  <div className="line-clamp-1 text-[#687292]">
-                    {post.caption?.trim() || "(ไม่มี Caption)"}
-                  </div>
-                </li>
-              ))}
+              {selectedPosts.map((post) => {
+                const failedReason = bulkFailedReasons[post.id];
+
+                return (
+                  <li
+                    key={post.id}
+                    className="rounded-[10px] border border-[#DFE5F3] p-2 text-[12px] text-[#101936]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold">
+                        {post.platform === "instagram" ? `Instagram: @${post.pageName}` : `Facebook: ${post.pageName}`}
+                      </div>
+                      {failedReason && (
+                        <span className="shrink-0 rounded-full bg-[#FCE7E7] px-2 py-0.5 text-[10.5px] font-semibold text-[#B3261E]">
+                          {failedReason}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[#687292]">{formatScheduledAt(post.scheduledAt)}</div>
+                    <div className="line-clamp-1 text-[#687292]">
+                      {post.caption?.trim() || "(ไม่มี Caption)"}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
+          </div>
+        </ConfirmDialog>
+      )}
+
+      {/* Round 4 corrective audit (2026-08-26): reschedule's own fresh
+          consent-summary step -- a new time is a new decision (item 2's
+          own requirement), so it gets the same asset/channel/time/warning
+          summary and its own not-checked-by-default checkbox as the
+          new-schedule dialog, instead of submitting straight from the
+          inline datetime-local input. */}
+      {rescheduleConfirmTarget && (
+        <ConfirmDialog
+          title="ยืนยันเวลาที่ตั้งใหม่"
+          description="ระบบจะโพสต์เนื้อหานี้โดยอัตโนมัติตามเวลาใหม่ที่กำหนดไว้ด้านล่าง (มีผลก็ต่อเมื่อฟีเจอร์โพสต์อัตโนมัติถูกเปิดใช้งานจริงเท่านั้น) ท่านสามารถยกเลิกหรือเปลี่ยนเวลาได้อีกครั้งก่อนถึงเวลาที่กำหนด"
+          confirmLabel={
+            rowBusy[rescheduleConfirmTarget.id] === "rescheduling"
+              ? "กำลังบันทึก..."
+              : "ยืนยันและเปิดโพสต์อัตโนมัติ"
+          }
+          confirmDisabled={!rescheduleConsentAccepted}
+          isConfirming={rowBusy[rescheduleConfirmTarget.id] === "rescheduling"}
+          onConfirm={() => void handleRescheduleAndConfirm()}
+          onCancel={() => {
+            if (rowBusy[rescheduleConfirmTarget.id] !== "rescheduling") {
+              setRescheduleConfirmTarget(null);
+            }
+          }}
+        >
+          <div className="max-h-[50vh] space-y-3 overflow-y-auto pr-0.5">
+            <div className="flex items-center gap-3 rounded-[10px] border border-[#DFE5F3] p-2.5">
+              {/* Text-only summary, matching the bulk-confirm dialog's own
+                  established style just below (no thumbnail there either)
+                  -- avoids introducing another <img> tag purely for this
+                  round's own new dialog. */}
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-semibold text-[#101936]">
+                  {rescheduleConfirmTarget.platform === "instagram"
+                    ? `Instagram: @${rescheduleConfirmTarget.pageName}`
+                    : `Facebook: ${rescheduleConfirmTarget.pageName}`}
+                </div>
+                <div className="text-[12px] text-[#687292]">
+                  เวลาใหม่: {rescheduleConfirmAt ? formatScheduledAt(rescheduleConfirmAt) : ""}
+                </div>
+              </div>
+            </div>
+
+            <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-[10px] border border-[#DFE5F3] p-2.5 text-[12px] text-[#101936]">
+              <input
+                type="checkbox"
+                checked={rescheduleConsentAccepted}
+                onChange={(event) => setRescheduleConsentAccepted(event.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0"
+              />
+              <span>
+                ข้าพเจ้ารับทราบและยินยอมให้ระบบโพสต์เนื้อหานี้โดยอัตโนมัติตามเวลาใหม่ที่กำหนดไว้ข้างต้น
+              </span>
+            </label>
           </div>
         </ConfirmDialog>
       )}

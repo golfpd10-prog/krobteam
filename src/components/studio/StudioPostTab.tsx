@@ -1171,6 +1171,13 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             // alone) and is the one that actually stamps the real
             // timestamp/actor/version.
             consentAccepted: scheduleConsentAccepted,
+            // Round 4 corrective audit (2026-08-26): the browser's own
+            // IANA timezone at the moment of confirming -- becomes one of
+            // the server-computed consent fingerprint's own input fields
+            // (see grantAutoPublishConsent). Read fresh here, not cached,
+            // so it always reflects what the confirm dialog actually
+            // displayed via formatTimezoneLabel just above.
+            consentTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           }),
         });
       } catch {

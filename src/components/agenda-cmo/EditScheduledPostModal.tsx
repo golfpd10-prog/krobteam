@@ -125,6 +125,13 @@ export default function EditScheduledPostModal({
           />
         </div>
 
+        {post.autoPublishAuthorizedAt && (
+          <p className="mb-3 text-[11.5px] leading-relaxed text-owner-ink-2">
+            รายการนี้ได้รับการยืนยันให้โพสต์อัตโนมัติไว้แล้ว -- การแก้ไขเวลาหรือแคปชั่นจะยกเลิกการยืนยันนี้
+            ท่านจะต้องยืนยันใหม่อีกครั้งที่หน้า &quot;ตรวจสอบรายการตั้งเวลาเดิม&quot;
+          </p>
+        )}
+
         {error && (
           <p className="mb-3 text-[12px] font-semibold text-owner-critical">
             {error}

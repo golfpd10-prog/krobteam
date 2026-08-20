@@ -1,3 +1,4 @@
+import { evaluateConsentIntegrity } from "@/lib/agenda-cmo-consent";
 import { db } from "@/lib/db";
 import {
   executeClaimedSchedule,
@@ -110,12 +111,40 @@ export type EligibleSchedule = {
   tenantId: number;
 };
 
+type DueScheduleRow = {
+  id: string;
+  tenant_id: string;
+  social_account_id: string;
+  studio_asset_id: string;
+  caption: string | null;
+  scheduled_at: string;
+  platform: "facebook" | "instagram";
+  account_tenant_id: string;
+  auto_publish_consent_fingerprint: string | null;
+  auto_publish_consent_timezone: string | null;
+  auto_publish_consent_version: string | null;
+};
+
 // The claim itself: one transaction, one checked-out client, no external
-// call inside it. SELECT ... FOR UPDATE SKIP LOCKED first (concurrent
-// workers never double-pick the same rows), THEN an UPDATE scoped to
-// exactly those locked ids with a WHERE status='scheduled' re-check
-// (defense in depth), THEN one 'claimed' audit-log INSERT per row, using
-// the SAME tenant_id the SELECT/UPDATE just read/wrote.
+// call inside it. SELECT ... FOR UPDATE OF ssp SKIP LOCKED first
+// (concurrent workers never double-pick the same rows; OF ssp so the join
+// to social_accounts is read-only and never blocks/is-blocked-by
+// anything else touching that table), THEN, Round 4 corrective audit
+// (2026-08-26): before any row is claimed, its consent fingerprint and
+// consent version are re-verified against its CURRENT column values --
+// see agenda-cmo-consent.ts's evaluateConsentIntegrity. A row that fails
+// (its caption/platform/account/asset/schedule/tenant drifted since
+// consent was granted, its consent version is no longer supported, or its
+// social_account_id somehow no longer belongs to its own tenant_id) is
+// never claimed -- it's blocked instead, in the SAME transaction, with a
+// 'consent_mismatch' audit event, and excluded from what this function
+// returns (so it can never reach executeClaimedSchedule, and therefore
+// never reach a Provider call). The fingerprint itself is never
+// recomputed-and-overwritten to make a mismatch pass -- only a fresh,
+// real consent grant clears one. Only rows that pass are claimed: an
+// UPDATE scoped to exactly those ids with a WHERE status='scheduled'
+// re-check (defense in depth), THEN one 'claimed' audit-log INSERT per
+// row, using the SAME tenant_id the SELECT/UPDATE just read/wrote.
 async function claimDueSchedules(params: {
   mode: AutoPublishMode;
   batchSize: number;
@@ -128,13 +157,19 @@ async function claimDueSchedules(params: {
     await client.query("BEGIN");
     await client.query(`SET LOCAL statement_timeout = '10s';`);
 
-    const dueRows = await client.query<{ id: string; tenant_id: string }>(
+    const dueRows = await client.query<DueScheduleRow>(
       `
-        SELECT id, tenant_id
-        FROM studio_scheduled_posts
+        SELECT ssp.id, ssp.tenant_id, ssp.social_account_id, ssp.studio_asset_id,
+               ssp.caption, ssp.scheduled_at, sa.platform,
+               sa.tenant_id AS account_tenant_id,
+               ssp.auto_publish_consent_fingerprint,
+               ssp.auto_publish_consent_timezone,
+               ssp.auto_publish_consent_version
+        FROM studio_scheduled_posts ssp
+        JOIN social_accounts sa ON sa.id = ssp.social_account_id
         WHERE ${ELIGIBILITY_WHERE_SQL}
         ${ELIGIBILITY_ORDER_LIMIT_SQL}
-        FOR UPDATE SKIP LOCKED;
+        FOR UPDATE OF ssp SKIP LOCKED;
       `,
       [params.overdueThresholdMs, params.batchSize],
     );
@@ -144,7 +179,58 @@ async function claimDueSchedules(params: {
       return [];
     }
 
-    const ids = dueRows.rows.map((row) => row.id);
+    const validIds: string[] = [];
+
+    for (const row of dueRows.rows) {
+      const accountTenantMismatch = Number(row.account_tenant_id) !== Number(row.tenant_id);
+
+      const integrity = accountTenantMismatch
+        ? ({ ok: false, reason: "cross_tenant_account" } as const)
+        : evaluateConsentIntegrity({
+            current: {
+              tenantId: Number(row.tenant_id),
+              scheduledPostId: Number(row.id),
+              studioAssetId: Number(row.studio_asset_id),
+              caption: row.caption,
+              platform: row.platform,
+              socialAccountId: Number(row.social_account_id),
+              scheduledAtUtc: new Date(row.scheduled_at).toISOString(),
+              timezone: row.auto_publish_consent_timezone ?? "",
+              consentVersion: row.auto_publish_consent_version ?? "",
+            },
+            storedFingerprint: row.auto_publish_consent_fingerprint,
+          });
+
+      if (integrity.ok) {
+        validIds.push(row.id);
+        continue;
+      }
+
+      const blockedRow = await client.query(
+        `
+          UPDATE studio_scheduled_posts
+          SET status = 'blocked', error_message = $1
+          WHERE id = $2 AND status = 'scheduled'
+          RETURNING id;
+        `,
+        [`consent_${integrity.reason}`, row.id],
+      );
+
+      if (blockedRow.rowCount && blockedRow.rowCount > 0) {
+        await client.query(
+          `
+            INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail)
+            VALUES ($1, $2, 'consent_mismatch', $3::jsonb);
+          `,
+          [row.id, row.tenant_id, JSON.stringify({ reason: integrity.reason, workerId: params.workerId })],
+        );
+      }
+    }
+
+    if (validIds.length === 0) {
+      await client.query("COMMIT");
+      return [];
+    }
 
     const claimedRows = await client.query<{ id: string; tenant_id: string }>(
       `
@@ -154,7 +240,7 @@ async function claimDueSchedules(params: {
         WHERE id = ANY($2::bigint[]) AND status = 'scheduled'
         RETURNING id, tenant_id;
       `,
-      [params.workerId, ids],
+      [params.workerId, validIds],
     );
 
     for (const row of claimedRows.rows) {

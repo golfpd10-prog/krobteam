@@ -41,6 +41,10 @@ function isPublicPath(pathname: string): boolean {
     // route MUST be added here, or it silently never runs.
     pathname === "/api/system/publishing/check-token-expiry" ||
     pathname === "/api/system/publishing/refresh-instagram-token" ||
+    // Agenda CMO auto-publish worker, Round 2 (2026-08-22) -- added here
+    // in the SAME commit as the route itself, specifically to avoid
+    // becoming the fourth instance of the bug described above.
+    pathname === "/api/system/publishing/auto-publish-scheduled-posts" ||
     pathname === "/api/system/marketing/retry-failed-workflows" ||
     pathname === "/api/system/commerce/sync-lazada-orders"
   );

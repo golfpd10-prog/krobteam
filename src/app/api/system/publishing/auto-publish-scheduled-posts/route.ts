@@ -34,18 +34,25 @@ export async function POST(request: NextRequest) {
   const result = await runAutoPublishWorker({ workerId });
 
   // Response is deliberately minimal: mode, counts, and only the id/
-  // tenantId of each affected schedule -- never caption, media_url,
-  // access tokens, or any other customer content. Nothing this route
-  // reads even includes a token column (the claim query only ever
-  // touches studio_scheduled_posts's own columns), so there is nothing
-  // to accidentally leak here regardless.
+  // tenantId of each affected (or, for dry_run, would-be-affected)
+  // schedule -- never caption, media_url, access tokens, or any other
+  // customer content. Nothing this route reads even includes a token
+  // column (the worker's queries only ever touch studio_scheduled_
+  // posts's own columns), so there is nothing to accidentally leak here
+  // regardless.
   return NextResponse.json({
     mode: result.mode,
     message: result.message,
+    blockedCount: result.blocked.length,
+    blocked: result.blocked,
     recoveredCount: result.recovered.length,
     recovered: result.recovered,
     claimedCount: result.claimed.length,
     claimed: result.claimed,
+    wouldClaimCount: result.wouldClaim.length,
+    wouldClaim: result.wouldClaim,
+    wouldBlockOverdueCount: result.wouldBlockOverdue.length,
+    wouldBlockOverdue: result.wouldBlockOverdue,
     workerId,
     checkedAt: new Date().toISOString(),
   });

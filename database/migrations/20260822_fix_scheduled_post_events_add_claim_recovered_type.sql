@@ -7,19 +7,24 @@ BEGIN;
 -- released back to the pool. 'retried_auto' is left in the CHECK
 -- constraint's allowed set (it's still the correct value for its
 -- original intended purpose -- a channel-level automatic retry, not yet
--- implemented) -- this migration only ADDS the two new values Round 2's
--- corrective code actually needs:
---   - 'claim_recovered': stale-claim recovery's own event, replacing the
---     'retried_auto' misuse.
---   - 'dry_run_evaluated': dry_run's read-only preview event (item 1),
---     which has no other event_type it could correctly reuse -- every
---     existing value implies either a real mutation or a real provider
---     attempt, neither of which dry_run performs.
--- No existing row can currently hold either new value (Round 2's worker
--- code was never deployed), so widening is safe -- same drop+recreate-
--- under-the-same-name pattern already used twice this session for this
--- exact table/column (the original event_type CHECK, and the 'retrying'/
--- 'needs_review' publishing_jobs.status widenings).
+-- implemented) -- this migration only ADDS the one new value Round 2's
+-- corrective code actually needs: 'claim_recovered', stale-claim
+-- recovery's own event, replacing the 'retried_auto' misuse.
+--
+-- (This migration originally also added 'dry_run_evaluated' for
+-- dry_run's preview logging. A second corrective pass on the same day
+-- removed that entirely: dry_run must perform ZERO database writes, not
+-- even an audit-log INSERT, so there is no longer any event_type it
+-- needs to log at all -- see agenda-cmo-worker.ts's evaluateDryRun().
+-- File renamed from *_add_recovery_and_dryrun_types.sql to
+-- *_add_claim_recovered_type.sql to match.)
+--
+-- No existing row can currently hold 'claim_recovered' (Round 2's
+-- worker code was never deployed), so widening is safe -- same
+-- drop+recreate-under-the-same-name pattern already used repeatedly
+-- this session for this exact table/column (the original event_type
+-- CHECK, and the 'retrying'/'needs_review' publishing_jobs.status
+-- widenings).
 ALTER TABLE scheduled_post_events
   DROP CONSTRAINT scheduled_post_events_event_type_check;
 
@@ -36,8 +41,7 @@ ALTER TABLE scheduled_post_events
     'retried_manual',
     'cancelled',
     'manual_action',
-    'claim_recovered',
-    'dry_run_evaluated'
+    'claim_recovered'
   ));
 
 COMMIT;
@@ -55,7 +59,6 @@ COMMIT;
 --   ));
 -- COMMIT;
 --
--- Only safe to roll back while no row holds 'claim_recovered' or
--- 'dry_run_evaluated' -- true throughout Round 2 (never deployed), same
--- caveat every prior CHECK-widening migration this session has
--- documented for itself.
+-- Only safe to roll back while no row holds 'claim_recovered' -- true
+-- throughout Round 2 (never deployed), same caveat every prior
+-- CHECK-widening migration this session has documented for itself.

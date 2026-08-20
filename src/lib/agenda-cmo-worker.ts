@@ -348,28 +348,22 @@ export type DryRunPreview = {
   wouldBlockOverdue: EligibleSchedule[];
 };
 
-// Corrective audit item 1: dry_run is now fully read-only with respect
-// to studio_scheduled_posts -- no status change, no claimed_at/claimed_by,
-// no attempt_count increment, no post_group/publishing_job, no provider
-// call. It uses the EXACT SAME eligibility predicate as the real claim
+// Corrective audit item 1, revised (2026-08-22, second pass): dry_run
+// performs ZERO database writes -- not even an audit-log INSERT. The
+// first corrective pass still logged a 'dry_run_evaluated' event per row
+// considered, reasoning that an audit-log row isn't "workflow state" --
+// flagged back as a real contradiction with "strictly read-only", and
+// correctly so: it was still a write on every poll, unbounded by how
+// often the worker runs. This function is now two SELECTs and nothing
+// else. It uses the EXACT SAME eligibility predicate as the real claim
 // (ELIGIBILITY_WHERE_SQL, verbatim) to report what a live run would
 // claim, and the same overdue predicate blockOverdueSchedules uses to
-// report what would be blocked -- but only ever SELECTs, never UPDATEs,
-// so nothing about the schedule's own row is ever touched. Deliberately
-// does NOT preview stale-claim recovery (item 5: dry_run must not call
-// the mutating recovery function at all; a read-only recovery preview
-// was considered and left out of this round's scope rather than added
-// speculatively).
-//
-// Audit trail: one 'dry_run_evaluated' event per row considered, tagged
-// with which outcome it would have had -- these INSERTs are the only
-// writes dry_run performs, and they never touch studio_scheduled_posts
-// itself (an audit-log row is not "workflow state" in the sense item 1
-// means it).
+// report what would be blocked. Deliberately does NOT preview stale-claim
+// recovery (item 5: dry_run must not call the mutating recovery function
+// at all).
 async function evaluateDryRun(params: {
   batchSize: number;
   overdueThresholdMs: number;
-  workerId: string;
 }): Promise<DryRunPreview> {
   const eligible = await db.query<{ id: string; tenant_id: string }>(
     `
@@ -393,19 +387,6 @@ async function evaluateDryRun(params: {
     [params.overdueThresholdMs, params.batchSize],
   );
 
-  for (const row of eligible.rows) {
-    await db.query(
-      `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'dry_run_evaluated', $3::jsonb);`,
-      [row.id, row.tenant_id, JSON.stringify({ wouldClaim: true, workerId: params.workerId })],
-    );
-  }
-  for (const row of overdue.rows) {
-    await db.query(
-      `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'dry_run_evaluated', $3::jsonb);`,
-      [row.id, row.tenant_id, JSON.stringify({ wouldBlockOverdue: true, workerId: params.workerId })],
-    );
-  }
-
   return {
     wouldClaim: eligible.rows.map((row) => ({ id: Number(row.id), tenantId: Number(row.tenant_id) })),
     wouldBlockOverdue: overdue.rows.map((row) => ({ id: Number(row.id), tenantId: Number(row.tenant_id) })),
@@ -427,10 +408,9 @@ export type WorkerRunResult = {
 // Top-level entry point. Mode dispatch (corrective audit, 2026-08-22):
 // - 'disabled': nothing runs at all -- no overdue sweep, no recovery, no
 //   claim, no status change of any kind.
-// - 'dry_run': READ-ONLY. Runs evaluateDryRun() only -- reports what
-//   would be claimed and what would be blocked as overdue, writes only
-//   'dry_run_evaluated' audit events, never touches
-//   studio_scheduled_posts's own columns, never calls recovery.
+// - 'dry_run': ZERO database writes. Runs evaluateDryRun() only -- two
+//   SELECTs reporting what would be claimed and what would be blocked as
+//   overdue. No INSERT, no UPDATE, no audit event, no recovery call.
 // - 'live': the only mode that mutates anything. Runs, in order:
 //   (1) blockOverdueSchedules -- so an overdue row is never claimed:,
 //   (2) recoverStaleClaims -- so an abandoned claim rejoins the pool,
@@ -461,7 +441,6 @@ export async function runAutoPublishWorker(params: {
     const preview = await evaluateDryRun({
       batchSize,
       overdueThresholdMs: OVERDUE_THRESHOLD_MS,
-      workerId: params.workerId,
     });
 
     return {
@@ -471,7 +450,7 @@ export async function runAutoPublishWorker(params: {
       claimed: [],
       wouldClaim: preview.wouldClaim,
       wouldBlockOverdue: preview.wouldBlockOverdue,
-      message: `Dry run: would claim ${preview.wouldClaim.length} schedule(s), would block ${preview.wouldBlockOverdue.length} as overdue. No schedule was modified, no provider was called.`,
+      message: `Dry run: would claim ${preview.wouldClaim.length} schedule(s), would block ${preview.wouldBlockOverdue.length} as overdue. Zero database writes -- no schedule was modified, no event was logged, no provider was called.`,
     };
   }
 

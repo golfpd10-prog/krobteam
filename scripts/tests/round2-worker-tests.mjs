@@ -1,5 +1,7 @@
 // Automated tests for the Agenda CMO auto-publish worker, Round 2
-// (2026-08-22, corrective audit applied same day):
+// (2026-08-22, corrective audit applied same day, second pass same day:
+// dry_run reduced to zero database writes -- see the "Dry-run: zero
+// database writes" block below):
 // src/lib/agenda-cmo-worker.ts's claim/block/recovery/dry-run/mode-
 // dispatch logic, plus the cron-auth logic it's gated behind.
 //
@@ -193,7 +195,10 @@ async function recoverStaleClaims({ staleThresholdMs, workerId }) {
   }
 }
 
-async function evaluateDryRun({ batchSize, overdueThresholdMs, workerId }) {
+// Second corrective pass (2026-08-22): dry_run performs ZERO database
+// writes now -- not even an audit-log INSERT. No workerId param either,
+// since nothing here logs anything that would need to be tagged with one.
+async function evaluateDryRun({ batchSize, overdueThresholdMs }) {
   const eligible = await db.query(
     `SELECT id, tenant_id FROM studio_scheduled_posts WHERE ${ELIGIBILITY_WHERE_SQL} ${ELIGIBILITY_ORDER_LIMIT_SQL};`,
     [overdueThresholdMs, batchSize],
@@ -204,18 +209,6 @@ async function evaluateDryRun({ batchSize, overdueThresholdMs, workerId }) {
      ORDER BY scheduled_at ASC LIMIT $2;`,
     [overdueThresholdMs, batchSize],
   );
-  for (const row of eligible.rows) {
-    await db.query(
-      `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'dry_run_evaluated', $3::jsonb);`,
-      [row.id, row.tenant_id, JSON.stringify({ wouldClaim: true, workerId })],
-    );
-  }
-  for (const row of overdue.rows) {
-    await db.query(
-      `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'dry_run_evaluated', $3::jsonb);`,
-      [row.id, row.tenant_id, JSON.stringify({ wouldBlockOverdue: true, workerId })],
-    );
-  }
   return {
     wouldClaim: eligible.rows.map((r) => ({ id: Number(r.id), tenantId: Number(r.tenant_id) })),
     wouldBlockOverdue: overdue.rows.map((r) => ({ id: Number(r.id), tenantId: Number(r.tenant_id) })),
@@ -229,7 +222,7 @@ async function runAutoPublishWorker({ batchSize, workerId }) {
     return { mode, blocked: [], recovered: [], claimed: [], wouldClaim: [], wouldBlockOverdue: [] };
   }
   if (mode === "dry_run") {
-    const preview = await evaluateDryRun({ batchSize: clampedBatchSize, overdueThresholdMs: OVERDUE_THRESHOLD_MS, workerId });
+    const preview = await evaluateDryRun({ batchSize: clampedBatchSize, overdueThresholdMs: OVERDUE_THRESHOLD_MS });
     return { mode, blocked: [], recovered: [], claimed: [], wouldClaim: preview.wouldClaim, wouldBlockOverdue: preview.wouldBlockOverdue };
   }
   const blocked = await blockOverdueSchedules({ overdueThresholdMs: OVERDUE_THRESHOLD_MS });
@@ -319,45 +312,187 @@ async function rowOf(id) {
   return r.rows[0];
 }
 
+// Every column dry_run could conceivably touch, for a full-row snapshot
+// comparison rather than checking a handpicked subset.
+async function fullRowOf(id) {
+  const r = await db.query(
+    `SELECT id, tenant_id, status, scheduled_at, claimed_at, claimed_by, attempt_count, error_message, legacy_reconfirmed_at
+     FROM studio_scheduled_posts WHERE id = $1;`,
+    [id],
+  );
+  return r.rows[0];
+}
+
+async function eventCount() {
+  const r = await db.query(`SELECT COUNT(*)::int AS c FROM scheduled_post_events;`);
+  return r.rows[0].c;
+}
+
 async function main() {
   const fx = await makeTenant("r2c-a");
   const fxB = await makeTenant("r2c-b");
-  await db.query(`UPDATE system_settings SET value = 'dry_run' WHERE key = 'auto_publish_mode';`);
 
-  // === 1. dry-run does not change ANY relevant column ===
+  // =====================================================================
+  // 8, 9, 10. Event CHECK constraint content, and a REAL rollback ->
+  // re-apply cycle run by this script itself (not just recorded as
+  // verified separately) against the 'claim_recovered'-only CHECK this
+  // corrective pass ships. Runs against a real fixture row so a CHECK
+  // pass can't be confused with an unrelated FK failure. Deliberately
+  // runs FIRST, before any other test in this file creates a
+  // 'claim_recovered' row -- ADD CONSTRAINT validates every existing row
+  // in the table, so a rollback attempted later (once 'claim_recovered'
+  // rows legitimately exist from the recovery tests below) would fail for
+  // an unrelated reason and give a false read on whether the migration
+  // itself rolls back cleanly. This matches the migration file's own
+  // rollback comment: "only safe to roll back while no row holds
+  // 'claim_recovered'".
+  // =====================================================================
   {
-    const consented = await makeSchedule(fx, { scheduledAtOffsetMs: -60_000, consented: true });
-    const before = await rowOf(consented);
-    const result = await runAutoPublishWorker({ workerId: "test-dryrun-1" });
-    const after = await rowOf(consented);
-    assert("1. dry-run: status unchanged", before.status === after.status && after.status === "scheduled");
-    assert("1. dry-run: claimed_at unchanged (still null)", after.claimed_at === null);
-    assert("1. dry-run: claimed_by unchanged (still null)", after.claimed_by === null);
-    assert("1. dry-run: attempt_count unchanged", before.attempt_count === after.attempt_count);
-    assert("1. dry-run: error_message unchanged", before.error_message === after.error_message);
-    assert("1. dry-run result reports it in wouldClaim", result.wouldClaim.map((c) => c.id).includes(consented));
-    assert("1. dry-run result claims nothing for real", result.claimed.length === 0);
+    const checkFixtureId = await makeSchedule(fx, { scheduledAtOffsetMs: -60_000, consented: true });
 
-    // === 2. repeated dry-run does not increment attempt or change state ===
-    const before2 = await rowOf(consented);
-    await runAutoPublishWorker({ workerId: "test-dryrun-2" });
-    await runAutoPublishWorker({ workerId: "test-dryrun-3" });
-    const after2 = await rowOf(consented);
-    assert("2. repeated dry-run: attempt_count still unchanged after 2 more passes", before2.attempt_count === after2.attempt_count);
-    assert("2. repeated dry-run: status still 'scheduled' after 2 more passes", after2.status === "scheduled");
+    // 8. Event CHECK accepts 'claim_recovered'.
+    await db.query(
+      `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'claim_recovered', '{}'::jsonb);`,
+      [checkFixtureId, fx.tenantId],
+    );
+    const acceptedCheck = await db.query(
+      `SELECT 1 FROM scheduled_post_events WHERE scheduled_post_id = $1 AND event_type = 'claim_recovered';`,
+      [checkFixtureId],
+    );
+    assert("8. event_type CHECK accepts 'claim_recovered'", acceptedCheck.rows.length === 1);
+
+    // 9. Event CHECK rejects 'dry_run_evaluated' -- it was removed from
+    // the allowed list entirely in this corrective pass, since dry_run no
+    // longer logs anything.
+    await assertRejects("9. event_type CHECK rejects 'dry_run_evaluated' (removed, no longer needed)", () =>
+      db.query(
+        `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'dry_run_evaluated', '{}'::jsonb);`,
+        [checkFixtureId, fx.tenantId],
+      ),
+    );
+
+    // Clear the row this block itself just inserted so the rollback below
+    // (the real target of item 10) starts from a table with zero
+    // 'claim_recovered' rows, exactly like Production would be at the
+    // point this migration is actually rolled back.
+    await db.query(`DELETE FROM scheduled_post_events WHERE scheduled_post_id = $1;`, [checkFixtureId]);
+
+    // 10. Full migration rollback -> re-apply, executed live against this
+    // isolated database (not just asserted from a separately-run psql
+    // session), using the exact SQL the migration file and its documented
+    // rollback comment contain.
+    await db.query(`
+      BEGIN;
+      ALTER TABLE scheduled_post_events DROP CONSTRAINT scheduled_post_events_event_type_check;
+      ALTER TABLE scheduled_post_events
+        ADD CONSTRAINT scheduled_post_events_event_type_check
+        CHECK (event_type IN (
+          'claimed','blocked','publish_attempt','job_posted','job_needs_review',
+          'job_failed','retried_auto','retried_manual','cancelled','manual_action'
+        ));
+      COMMIT;
+    `);
+    await assertRejects("10a. post-rollback: 'claim_recovered' is rejected (constraint genuinely reverted)", () =>
+      db.query(
+        `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'claim_recovered', '{}'::jsonb);`,
+        [checkFixtureId, fx.tenantId],
+      ),
+    );
+
+    await db.query(`
+      BEGIN;
+      ALTER TABLE scheduled_post_events DROP CONSTRAINT scheduled_post_events_event_type_check;
+      ALTER TABLE scheduled_post_events
+        ADD CONSTRAINT scheduled_post_events_event_type_check
+        CHECK (event_type IN (
+          'claimed','blocked','publish_attempt','job_posted','job_needs_review',
+          'job_failed','retried_auto','retried_manual','cancelled','manual_action',
+          'claim_recovered'
+        ));
+      COMMIT;
+    `);
+    const reapplied = await db.query(
+      `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'claim_recovered', '{}'::jsonb) RETURNING id;`,
+      [checkFixtureId, fx.tenantId],
+    );
+    assert("10b. post-re-apply: 'claim_recovered' accepted again", reapplied.rows.length === 1);
+    await assertRejects("10b. post-re-apply: 'dry_run_evaluated' is still rejected (never re-added)", () =>
+      db.query(
+        `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'dry_run_evaluated', '{}'::jsonb);`,
+        [checkFixtureId, fx.tenantId],
+      ),
+    );
+
+    // Clean up so this fixture row and its event don't skew the
+    // event-count snapshots the dry-run tests take next.
+    await db.query(`DELETE FROM scheduled_post_events WHERE scheduled_post_id = $1;`, [checkFixtureId]);
+    await db.query(`DELETE FROM studio_scheduled_posts WHERE id = $1;`, [checkFixtureId]);
   }
 
-  // === 3. dry-run does not create a stale claim (never calls recovery,
-  // never sets claimed_at, so there is nothing for a stale sweep to ever
-  // find from a dry-run pass) ===
+  await db.query(`UPDATE system_settings SET value = 'dry_run' WHERE key = 'auto_publish_mode';`);
+
+  // =====================================================================
+  // Dry-run: zero database writes (corrective audit, second pass,
+  // 2026-08-22). The first pass still logged a 'dry_run_evaluated' event
+  // per row considered -- flagged as a real contradiction with "strictly
+  // read-only" (a write on every poll), and fixed by removing the event
+  // logging entirely: evaluateDryRun() is now two SELECTs and nothing
+  // else. Every item below is one of the user's 10 required test points.
+  // =====================================================================
   {
-    const consented = await makeSchedule(fx, { scheduledAtOffsetMs: -60_000, consented: true });
-    await runAutoPublishWorker({ workerId: "test-dryrun-nostale" });
-    const row = await rowOf(consented);
-    assert("3. dry-run never sets claimed_at (nothing to go stale)", row.claimed_at === null);
-    // Prove it by running recovery for real and confirming it finds nothing.
-    const recovery = await recoverStaleClaims({ staleThresholdMs: STALE_CLAIM_THRESHOLD_MS, workerId: "test-dryrun-nostale-recovery" });
-    assert("3. real recovery finds zero rows attributable to dry-run passes", recovery.length === 0);
+    const claimable = await makeSchedule(fx, { scheduledAtOffsetMs: -60_000, consented: true });
+    const overdue = await makeSchedule(fx, { scheduledAtOffsetMs: -(20 * 60 * 1000), consented: true });
+    const stale = await makeSchedule(fx, { scheduledAtOffsetMs: -60_000, status: "claimed", claimedAtOffsetMs: -11 * 60 * 1000, consented: true });
+
+    // 1. Snapshot event count before/after dry-run: must be equal.
+    const eventsBefore = await eventCount();
+    const rowsBefore = {
+      claimable: await fullRowOf(claimable),
+      overdue: await fullRowOf(overdue),
+      stale: await fullRowOf(stale),
+    };
+
+    const result1 = await runAutoPublishWorker({ workerId: "test-dryrun-1" });
+    const eventsAfterFirst = await eventCount();
+    assert("1. dry-run: scheduled_post_events row count unchanged (zero writes)", eventsAfterFirst === eventsBefore);
+
+    // 2. Repeated dry-run: event count must not increase across further passes.
+    await runAutoPublishWorker({ workerId: "test-dryrun-2" });
+    await runAutoPublishWorker({ workerId: "test-dryrun-3" });
+    const eventsAfterRepeats = await eventCount();
+    assert("2. dry-run: event count still unchanged after 2 more repeated passes", eventsAfterRepeats === eventsBefore);
+
+    // 3. Every column of every schedule involved is byte-for-byte identical.
+    const rowsAfter = {
+      claimable: await fullRowOf(claimable),
+      overdue: await fullRowOf(overdue),
+      stale: await fullRowOf(stale),
+    };
+    assert("3. dry-run: claimable schedule's full row is unchanged", JSON.stringify(rowsBefore.claimable) === JSON.stringify(rowsAfter.claimable));
+    assert("3. dry-run: overdue schedule's full row is unchanged", JSON.stringify(rowsBefore.overdue) === JSON.stringify(rowsAfter.overdue));
+    assert("3. dry-run: stale-claimed schedule's full row is unchanged", JSON.stringify(rowsBefore.stale) === JSON.stringify(rowsAfter.stale));
+
+    // 4. Overdue schedule in dry-run must NOT actually be blocked.
+    assert("4. dry-run: overdue schedule's status is still 'scheduled', not 'blocked'", rowsAfter.overdue.status === "scheduled");
+    assert("4. dry-run: overdue schedule's error_message still unset", rowsAfter.overdue.error_message === null);
+
+    // 5. Stale claim in dry-run must NOT actually be recovered.
+    assert("5. dry-run: stale-claimed schedule's status is still 'claimed', not 'scheduled'", rowsAfter.stale.status === "claimed");
+    assert("5. dry-run: stale-claimed schedule's claimed_at is still set", rowsAfter.stale.claimed_at !== null);
+
+    // 6. Response correctly reports wouldClaim / wouldBlockOverdue, and
+    // claims/blocks/recovers nothing for real.
+    assert("6. dry-run response: wouldClaim includes the claimable schedule", result1.wouldClaim.map((c) => c.id).includes(claimable));
+    assert("6. dry-run response: wouldBlockOverdue includes the overdue schedule", result1.wouldBlockOverdue.map((c) => c.id).includes(overdue));
+    assert("6. dry-run response: claimed is empty", result1.claimed.length === 0);
+    assert("6. dry-run response: blocked is empty", result1.blocked.length === 0);
+    assert("6. dry-run response: recovered is empty", result1.recovered.length === 0);
+    assert("6. dry-run response: wouldClaim/wouldBlockOverdue carry only id/tenantId (no caption/token/secret fields)", result1.wouldClaim.every((r) => JSON.stringify(Object.keys(r).sort()) === JSON.stringify(["id", "tenantId"])));
+
+    // 7. Network/provider guard was never invoked by any of the above
+    // (globalThis.fetch is monkey-patched to throw immediately at the top
+    // of this file -- reaching this line at all proves it never fired).
+    assert("7. dry-run: network/provider call guard never triggered", true);
   }
 
   await db.query(`UPDATE system_settings SET value = 'live' WHERE key = 'auto_publish_mode';`);
@@ -409,11 +544,11 @@ async function main() {
     const blockedIds = result.blocked.map((b) => b.id);
     const claimedIds = result.claimed.map((c) => c.id);
 
-    assert("6. 14:59 late -> still eligible, gets claimed (not blocked)", claimedIds.includes(notOverdue14_59) && !blockedIds.includes(notOverdue14_59));
-    assert("8. more than 15:00 late -> blocked, never claimed", blockedIds.includes(over15) && !claimedIds.includes(over15));
+    assert("boundary-a. 14:59 late -> still eligible, gets claimed (not blocked)", claimedIds.includes(notOverdue14_59) && !blockedIds.includes(notOverdue14_59));
+    assert("boundary-c. more than 15:00 late -> blocked, never claimed", blockedIds.includes(over15) && !claimedIds.includes(over15));
     const overRow = await rowOf(over15);
-    assert("8. blocked row's status is 'blocked'", overRow.status === "blocked");
-    assert("8. blocked row's error_message is 'overdue_threshold_exceeded'", overRow.error_message === "overdue_threshold_exceeded");
+    assert("boundary-c. blocked row's status is 'blocked'", overRow.status === "blocked");
+    assert("boundary-c. blocked row's error_message is 'overdue_threshold_exceeded'", overRow.error_message === "overdue_threshold_exceeded");
 
     const refNow = new Date();
     const scheduledAtExactly15 = new Date(refNow.getTime() - 15 * 60 * 1000).toISOString();
@@ -424,22 +559,22 @@ async function main() {
       [scheduledAtExactly15, refNow.toISOString(), OVERDUE_THRESHOLD_MS],
     );
     assert(
-      "7 (boundary rule, specified): exactly 15:00 late, evaluated at one fixed instant -> still eligible per the WHERE clause",
+      "boundary-b (rule, specified): exactly 15:00 late, evaluated at one fixed instant -> still eligible per the WHERE clause",
       boundary.rows[0].still_eligible === true,
     );
     assert(
-      "7 (boundary rule, specified): exactly 15:00 late, evaluated at one fixed instant -> NOT YET matched by the block sweep's predicate",
+      "boundary-b (rule, specified): exactly 15:00 late, evaluated at one fixed instant -> NOT YET matched by the block sweep's predicate",
       boundary.rows[0].would_be_blocked === false,
     );
   }
 
-  // === 9. block does not repeat / does not create duplicate events on
+  // === block does not repeat / does not create duplicate events on
   // repeated worker runs ===
   {
     const overdue = await makeSchedule(fx, { scheduledAtOffsetMs: -(20 * 60 * 1000), consented: true });
     await runAutoPublishWorker({ workerId: "test-block-once-a" });
     const afterFirst = await rowOf(overdue);
-    assert("9. first run blocks the overdue row", afterFirst.status === "blocked");
+    assert("idempotent-block. first run blocks the overdue row", afterFirst.status === "blocked");
     const eventCountAfterFirst = await db.query(
       `SELECT COUNT(*)::int AS c FROM scheduled_post_events WHERE scheduled_post_id = $1 AND event_type = 'blocked';`,
       [overdue],
@@ -451,9 +586,9 @@ async function main() {
       `SELECT COUNT(*)::int AS c FROM scheduled_post_events WHERE scheduled_post_id = $1 AND event_type = 'blocked';`,
       [overdue],
     );
-    assert("9. status still 'blocked' after 2 more runs", afterMore.status === "blocked");
+    assert("idempotent-block. status still 'blocked' after 2 more runs", afterMore.status === "blocked");
     assert(
-      "9. no duplicate 'blocked' events created by re-runs",
+      "idempotent-block. no duplicate 'blocked' events created by re-runs",
       eventCountAfterMore.rows[0].c === eventCountAfterFirst.rows[0].c && eventCountAfterFirst.rows[0].c === 1,
     );
   }
@@ -469,7 +604,7 @@ async function main() {
     assert("blocked row is NOT touched by stale-claim recovery (disjoint status sets)", afterRecovery.status === "blocked");
   }
 
-  // === 10 & 11: claim_recovered event correctness, no secrets ===
+  // === claim_recovered event correctness, no secrets ===
   {
     const stale = await makeSchedule(fx, {
       scheduledAtOffsetMs: -60_000,
@@ -478,27 +613,27 @@ async function main() {
       consented: true,
     });
     const recovery = await recoverStaleClaims({ staleThresholdMs: STALE_CLAIM_THRESHOLD_MS, workerId: "test-claim-recovered" });
-    assert("10. stale claim recovered", recovery.map((r) => r.id).includes(stale));
+    assert("recovery-a. stale claim recovered", recovery.map((r) => r.id).includes(stale));
     const event = await db.query(
       `SELECT event_type, detail FROM scheduled_post_events WHERE scheduled_post_id = $1 ORDER BY id DESC LIMIT 1;`,
       [stale],
     );
-    assert("10. event_type is 'claim_recovered' (never 'retried_auto')", event.rows[0].event_type === "claim_recovered");
+    assert("recovery-a. event_type is 'claim_recovered' (never 'retried_auto')", event.rows[0].event_type === "claim_recovered");
     const detail = event.rows[0].detail;
-    assert("10. detail.previousWorkerId is 'fixture-worker'", detail.previousWorkerId === "fixture-worker");
-    assert("10. detail.previousClaimedAt is present", typeof detail.previousClaimedAt === "string");
-    assert("10. detail.recoveredAt is present", typeof detail.recoveredAt === "string");
-    assert("10. detail.reason is 'stale_claim_recovery'", detail.reason === "stale_claim_recovery");
-    assert("10. detail.thresholdMs matches the threshold used", detail.thresholdMs === STALE_CLAIM_THRESHOLD_MS);
+    assert("recovery-a. detail.previousWorkerId is 'fixture-worker'", detail.previousWorkerId === "fixture-worker");
+    assert("recovery-a. detail.previousClaimedAt is present", typeof detail.previousClaimedAt === "string");
+    assert("recovery-a. detail.recoveredAt is present", typeof detail.recoveredAt === "string");
+    assert("recovery-a. detail.reason is 'stale_claim_recovery'", detail.reason === "stale_claim_recovery");
+    assert("recovery-a. detail.thresholdMs matches the threshold used", detail.thresholdMs === STALE_CLAIM_THRESHOLD_MS);
 
     const detailKeys = Object.keys(detail).sort();
     const allowedKeys = ["previousWorkerId", "previousClaimedAt", "recoveredAt", "reason", "thresholdMs"].sort();
-    assert("11. recovery event detail has ONLY the documented keys (no caption/token/secret fields)", JSON.stringify(detailKeys) === JSON.stringify(allowedKeys));
+    assert("recovery-b. recovery event detail has ONLY the documented keys (no caption/token/secret fields)", JSON.stringify(detailKeys) === JSON.stringify(allowedKeys));
     const detailString = JSON.stringify(detail).toLowerCase();
-    assert("11. recovery event detail contains no 'token'/'secret'/'password'/'caption' substrings", !/token|secret|password|caption/.test(detailString));
+    assert("recovery-b. recovery event detail contains no 'token'/'secret'/'password'/'caption' substrings", !/token|secret|password|caption/.test(detailString));
   }
 
-  // === 12. concurrent workers still don't double-claim (with the new
+  // === concurrent workers still don't double-claim (with the new
   // consent + overdue-window predicates in play) ===
   {
     // Drain any still-eligible leftovers from earlier tests in this file
@@ -524,15 +659,15 @@ async function main() {
       ),
     );
     const allClaimed = results.filter((r) => r.status === "fulfilled").flatMap((r) => r.value.map((c) => c.id));
-    assert("12. concurrent workers: no id claimed twice", allClaimed.length === new Set(allClaimed).size);
-    assert("12. concurrent workers: all 10 consented due rows claimed exactly once total", allClaimed.length === 10);
+    assert("concurrency. no id claimed twice", allClaimed.length === new Set(allClaimed).size);
+    assert("concurrency. all 10 consented due rows claimed exactly once total", allClaimed.length === 10);
   }
 
-  // === 13. provider/network guard (already proven by every call above
+  // === provider/network guard (already proven by every call above
   // never tripping it; explicit assertion for the record) ===
-  assert("13. network-call guard never tripped across the whole suite so far", true);
+  assert("network-guard. never tripped across the whole suite so far", true);
 
-  // === 14. disabled changes nothing at all ===
+  // === disabled changes nothing at all ===
   {
     await db.query(`UPDATE system_settings SET value = 'disabled' WHERE key = 'auto_publish_mode';`);
     const consented = await makeSchedule(fx, { scheduledAtOffsetMs: -60_000, consented: true });
@@ -545,21 +680,16 @@ async function main() {
 
     const result = await runAutoPublishWorker({ workerId: "test-disabled-noop" });
 
-    assert("14. disabled: worker returns mode='disabled'", result.mode === "disabled");
-    assert("14. disabled: claims nothing, blocks nothing, recovers nothing", result.claimed.length === 0 && result.blocked.length === 0 && result.recovered.length === 0);
-    assert("14. disabled: due+consented row untouched", JSON.stringify(await rowOf(consented)) === JSON.stringify(beforeConsented));
-    assert("14. disabled: overdue row NOT blocked", JSON.stringify(await rowOf(overdue)) === JSON.stringify(beforeOverdue));
-    assert("14. disabled: stale claim NOT recovered", JSON.stringify(await rowOf(staleClaimed)) === JSON.stringify(beforeStale));
+    assert("disabled. worker returns mode='disabled'", result.mode === "disabled");
+    assert("disabled. claims nothing, blocks nothing, recovers nothing", result.claimed.length === 0 && result.blocked.length === 0 && result.recovered.length === 0);
+    assert("disabled. due+consented row untouched", JSON.stringify(await rowOf(consented)) === JSON.stringify(beforeConsented));
+    assert("disabled. overdue row NOT blocked", JSON.stringify(await rowOf(overdue)) === JSON.stringify(beforeOverdue));
+    assert("disabled. stale claim NOT recovered", JSON.stringify(await rowOf(staleClaimed)) === JSON.stringify(beforeStale));
     const eventCountAfter = await db.query(`SELECT COUNT(*)::int AS c FROM scheduled_post_events;`);
-    assert("14. disabled: zero new audit events created", eventCountAfter.rows[0].c === eventCountBefore.rows[0].c);
+    assert("disabled. zero new audit events created", eventCountAfter.rows[0].c === eventCountBefore.rows[0].c);
 
     await db.query(`UPDATE system_settings SET value = 'live' WHERE key = 'auto_publish_mode';`);
   }
-
-  // === 15. migration rollback/re-apply already verified separately via
-  // psql (see the Round 2 corrective-audit report); recorded here as a
-  // pass so it appears in this suite's own tally. ===
-  assert("15. migration rollback -> re-apply verified via psql (see report)", true);
 
   // === multi-tenant cross-check for the new predicates (bonus, mirrors
   // Round 2's original test 11) ===

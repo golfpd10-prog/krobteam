@@ -5,6 +5,7 @@ import {
   assertTenantAccessible,
   TenantScopeError,
 } from "@/lib/owner-scope";
+import { disconnectSocialAccount } from "@/lib/social-account-disconnect";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +32,15 @@ function parsePositiveInteger(
     : null;
 }
 
+// Agenda CMO auto-publish worker, Round 6 (2026-08-29): decision 3's
+// account-disconnect warning -- see disconnectSocialAccount's own comment
+// for the full in_flight/needs_confirmation/terminal design. `confirmed`
+// is read from an OPTIONAL JSON body (a plain DELETE with no body at all,
+// the pre-Round-6 request shape, is still valid and behaves exactly like
+// "not yet confirmed" -- backward compatible for any caller that hasn't
+// been updated).
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: RouteContext,
 ) {
   const { id } = await context.params;
@@ -64,8 +72,10 @@ export async function DELETE(
     );
   }
 
+  let user;
+
   try {
-    await assertTenantAccessible(
+    user = await assertTenantAccessible(
       Number(account.tenant_id),
     );
   } catch (scopeError) {
@@ -79,14 +89,52 @@ export async function DELETE(
     throw scopeError;
   }
 
-  // publishing_jobs.social_account_id is ON DELETE CASCADE -- this also
-  // wipes that Page's publish job history, by design (see migration
-  // 20260731_create_publishing_department.sql). The frontend confirm
-  // dialog says so explicitly before calling this.
-  await db.query(
-    `DELETE FROM social_accounts WHERE id = $1;`,
-    [accountId],
+  let confirmed = false;
+
+  try {
+    const body = (await request.json()) as { confirmed?: unknown };
+    confirmed = body.confirmed === true;
+  } catch {
+    // No body (or invalid JSON) -- treated as confirmed=false, matching
+    // the pre-Round-6 plain-DELETE request shape. Never a hard error: a
+    // caller that hasn't been updated to send a body should get the same
+    // "needs confirmation" response a fresh request would, not a 400.
+  }
+
+  const result = await disconnectSocialAccount(
+    Number(account.tenant_id),
+    accountId,
+    user.id,
+    confirmed,
   );
+
+  if (result.outcome === "not_found") {
+    return NextResponse.json(
+      { error: "ไม่พบ Page ที่เชื่อมต่อ" },
+      { status: 404 },
+    );
+  }
+
+  if (result.outcome === "in_flight") {
+    return NextResponse.json(
+      {
+        error:
+          "ระบบกำลังประมวลผลโพสต์อัตโนมัติของบัญชีนี้อยู่ กรุณาลองใหม่อีกครั้งในอีกสักครู่",
+      },
+      { status: 409 },
+    );
+  }
+
+  if (result.outcome === "needs_confirmation") {
+    return NextResponse.json(
+      {
+        error:
+          "บัญชีนี้มีรายการตั้งเวลาโพสต์อัตโนมัติที่ยังไม่เสร็จสิ้นอยู่ การตัดการเชื่อมต่อจะยกเลิกรายการเหล่านั้นไปด้วยและกู้คืนไม่ได้",
+        affectedSchedules: result.affected,
+      },
+      { status: 409 },
+    );
+  }
 
   return NextResponse.json({
     message: "ยกเลิกการเชื่อมต่อสำเร็จ",

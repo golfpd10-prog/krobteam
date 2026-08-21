@@ -4,6 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import ConfirmDialog from "@/components/studio/ConfirmDialog";
+
+// Agenda CMO auto-publish worker, Round 6 (2026-08-29): decision 3's
+// account-disconnect warning -- shape of the 409 response's
+// affectedSchedules array from DELETE /api/app/publishing/accounts/[id]
+// (see social-account-disconnect.ts's own comment for the full design).
+type AffectedScheduleSummary = {
+  id: number;
+  scheduledAt: string;
+  status: string;
+};
+
 export type SocialAccountSummary = {
   id: number;
   pageId: string;
@@ -573,29 +585,52 @@ export default function ConnectionsManager({
     number | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  // Round 6 (2026-08-29): set only when the backend reports pending
+  // auto-publish schedules that would be lost -- drives the warning
+  // dialog below instead of the old plain window.confirm(), which never
+  // mentioned schedules at all.
+  const [disconnectTarget, setDisconnectTarget] =
+    useState<SocialAccountSummary | null>(null);
+  const [affectedSchedules, setAffectedSchedules] = useState<
+    AffectedScheduleSummary[] | null
+  >(null);
 
-  async function handleDisconnect(account: SocialAccountSummary) {
-    const confirmed = window.confirm(
-      `Disconnect "${account.pageName}"? This Page's post history will also be deleted and cannot be recovered.`,
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
+  // Round 6 (2026-08-29): two-step flow. First call (confirmed=false, the
+  // default) either succeeds outright (nothing pending) or comes back 409
+  // with the affected-schedule list, which opens the dialog below instead
+  // of disconnecting. The dialog's own confirm button re-calls this with
+  // confirmed=true. A 409 with NO affectedSchedules field (the "in_flight"
+  // case -- the worker may be actively processing this account right now)
+  // is surfaced as a plain error instead, since that case can never be
+  // overridden by confirming -- only waiting and retrying can.
+  async function handleDisconnect(
+    account: SocialAccountSummary,
+    confirmed = false,
+  ) {
     setError(null);
     setDeletingId(account.id);
 
     try {
       const response = await fetch(
         `/api/app/publishing/accounts/${account.id}`,
-        { method: "DELETE" },
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmed }),
+        },
       );
 
       const body = (await response.json()) as {
         message?: string;
         error?: string;
+        affectedSchedules?: AffectedScheduleSummary[];
       };
+
+      if (response.status === 409 && body.affectedSchedules) {
+        setDisconnectTarget(account);
+        setAffectedSchedules(body.affectedSchedules);
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(
@@ -603,6 +638,8 @@ export default function ConnectionsManager({
         );
       }
 
+      setDisconnectTarget(null);
+      setAffectedSchedules(null);
       router.refresh();
     } catch (caughtError) {
       setError(
@@ -610,6 +647,8 @@ export default function ConnectionsManager({
           ? caughtError.message
           : "An error occurred while disconnecting",
       );
+      setDisconnectTarget(null);
+      setAffectedSchedules(null);
     } finally {
       setDeletingId(null);
     }
@@ -849,6 +888,43 @@ export default function ConnectionsManager({
         </Link>{" "}
         page.
       </div>
+
+      {/* Round 6 (2026-08-29): decision 3's account-disconnect warning --
+          only rendered once the backend has confirmed there's something
+          pending to warn about (see handleDisconnect's own comment). */}
+      {disconnectTarget && affectedSchedules && (
+        <ConfirmDialog
+          title="ยืนยันตัดการเชื่อมต่อ"
+          description={`บัญชี "${disconnectTarget.pageName}" มีรายการตั้งเวลาโพสต์อัตโนมัติที่ยังไม่เสร็จสิ้นอยู่ ${affectedSchedules.length} รายการ การตัดการเชื่อมต่อจะยกเลิกรายการเหล่านั้นทั้งหมดทันทีและกู้คืนไม่ได้`}
+          confirmLabel={
+            deletingId === disconnectTarget.id
+              ? "กำลังดำเนินการ..."
+              : "ยืนยันตัดการเชื่อมต่อ"
+          }
+          isConfirming={deletingId === disconnectTarget.id}
+          onConfirm={() => void handleDisconnect(disconnectTarget, true)}
+          onCancel={() => {
+            setDisconnectTarget(null);
+            setAffectedSchedules(null);
+          }}
+        >
+          <ul className="max-h-[40vh] space-y-1.5 overflow-y-auto pr-0.5">
+            {affectedSchedules.map((schedule) => (
+              <li
+                key={schedule.id}
+                className="rounded-[10px] border border-owner-border p-2 text-[12px] text-owner-ink"
+              >
+                กำหนดโพสต์:{" "}
+                {new Date(schedule.scheduledAt).toLocaleString("th-TH", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}{" "}
+                -- สถานะ: {schedule.status}
+              </li>
+            ))}
+          </ul>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

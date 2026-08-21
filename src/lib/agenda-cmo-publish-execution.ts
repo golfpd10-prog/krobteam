@@ -760,11 +760,27 @@ export async function finalizeScheduleAggregate(params: {
     return { terminal: false, aggregate };
   }
 
+  // Corrective audit, Round 7 (2026-08-31): "AND status IS DISTINCT FROM
+  // $1" added -- root-cause fix for the disclosed needs_review-self-
+  // transition risk. Before this, a needs_review aggregate re-evaluating
+  // to needs_review AGAIN (schedule already at 'needs_review', nothing
+  // about ITS OWN value changing) still matched the WHERE clause via the
+  // 'needs_review' branch, writing the SAME value and firing a fresh
+  // audit event + notification for no real change. This condition makes
+  // the UPDATE (and therefore the audit event + notification below) only
+  // fire on a genuine value change: 'publishing' -> needs_review/
+  // published/failed/partially_failed always qualifies (a real
+  // transition), and needs_review -> needs_review is now correctly
+  // suppressed as a no-op. A schedule that's genuinely reopened and
+  // retried (reopenScheduleIfTerminal resets it to 'publishing' first)
+  // and lands back on needs_review still fires -- that IS a real,
+  // distinct value change ('publishing' -> 'needs_review'), exactly the
+  // "edited/retried for real" case the audit says must still notify.
   const updated = await db.query(
     `
       UPDATE studio_scheduled_posts
       SET status = $1, completed_at = NOW()
-      WHERE id = $2 AND status IN ('publishing', 'needs_review');
+      WHERE id = $2 AND status IN ('publishing', 'needs_review') AND status IS DISTINCT FROM $1;
     `,
     [aggregate, params.scheduledPostId],
   );

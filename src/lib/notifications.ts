@@ -139,30 +139,48 @@ function mapNotification(row: NotificationRow): NotificationSummary {
 
 const LIST_NOTIFICATIONS_LIMIT_MAX = 50;
 
+// Corrective audit, Round 7 (2026-08-31): read state is per-(notification,
+// user) now, via a LEFT JOIN against notification_reads scoped to the
+// CALLING user only -- notifications is still one tenant-wide broadcast
+// table (unchanged), but whether THIS session's user has personally read
+// a given row is looked up independently per user_id. userId must always
+// come from the server-derived session (see each API route's own
+// resolveAuthorizedTenantId call), never from a client-supplied value.
 export async function listNotifications(
   tenantId: number,
+  userId: number,
   limit = 20,
 ): Promise<NotificationSummary[]> {
   const clampedLimit = Math.min(Math.max(1, limit), LIST_NOTIFICATIONS_LIMIT_MAX);
 
   const result = await db.query<NotificationRow>(
     `
-      SELECT id, event_type, severity, title, message, target_url, scheduled_post_id, created_at, read_at
-      FROM notifications
-      WHERE tenant_id = $1
-      ORDER BY created_at DESC
-      LIMIT $2;
+      SELECT n.id, n.event_type, n.severity, n.title, n.message, n.target_url,
+             n.scheduled_post_id, n.created_at, nr.read_at
+      FROM notifications n
+      LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.user_id = $2
+      WHERE n.tenant_id = $1
+      ORDER BY n.created_at DESC
+      LIMIT $3;
     `,
-    [tenantId, clampedLimit],
+    [tenantId, userId, clampedLimit],
   );
 
   return result.rows.map(mapNotification);
 }
 
-export async function countUnreadNotifications(tenantId: number): Promise<number> {
+export async function countUnreadNotifications(tenantId: number, userId: number): Promise<number> {
   const result = await db.query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM notifications WHERE tenant_id = $1 AND read_at IS NULL;`,
-    [tenantId],
+    `
+      SELECT COUNT(*)::text AS count
+      FROM notifications n
+      WHERE n.tenant_id = $1
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_reads nr
+          WHERE nr.notification_id = n.id AND nr.user_id = $2
+        );
+    `,
+    [tenantId, userId],
   );
 
   return Number(result.rows[0]?.count ?? 0);
@@ -170,42 +188,56 @@ export async function countUnreadNotifications(tenantId: number): Promise<number
 
 export type MarkReadOutcome = "marked" | "already_read" | "not_found";
 
-// Tenant-scoped read+write -- a notification id from another tenant is
-// indistinguishable from one that doesn't exist at all (not_found in
-// both cases), never a 403 that would confirm the id belongs to someone
-// else. Idempotent: marking an already-read notification again is a
-// successful no-op (already_read), not an error.
+// Tenant-scoped existence check + per-user read receipt insert -- a
+// notification id from another tenant is indistinguishable from one that
+// doesn't exist at all (not_found in both cases), never a 403 that would
+// confirm the id belongs to someone else. Idempotent AND
+// concurrency-safe: the INSERT's own ON CONFLICT (notification_id,
+// user_id) DO NOTHING is a single atomic statement, not a
+// check-then-write race -- two concurrent mark-read calls for the same
+// (notification, user) always converge on exactly one read_at.
 export async function markNotificationRead(
   tenantId: number,
+  userId: number,
   notificationId: number,
 ): Promise<MarkReadOutcome> {
-  const existing = await db.query<{ read_at: string | null }>(
-    `SELECT read_at FROM notifications WHERE tenant_id = $1 AND id = $2;`,
+  const existing = await db.query<{ id: string }>(
+    `SELECT id FROM notifications WHERE tenant_id = $1 AND id = $2;`,
     [tenantId, notificationId],
   );
 
-  const row = existing.rows[0];
-
-  if (!row) {
+  if (existing.rows.length === 0) {
     return "not_found";
   }
 
-  if (row.read_at !== null) {
-    return "already_read";
-  }
-
-  await db.query(
-    `UPDATE notifications SET read_at = NOW() WHERE tenant_id = $1 AND id = $2 AND read_at IS NULL;`,
-    [tenantId, notificationId],
+  const inserted = await db.query(
+    `INSERT INTO notification_reads (notification_id, user_id) VALUES ($1, $2) ON CONFLICT (notification_id, user_id) DO NOTHING;`,
+    [notificationId, userId],
   );
 
-  return "marked";
+  return (inserted.rowCount ?? 0) > 0 ? "marked" : "already_read";
 }
 
-export async function markAllNotificationsRead(tenantId: number): Promise<number> {
+// Single atomic statement (no read-then-write) -- every currently-unread
+// notification for this tenant gets a read_at for THIS user only, in one
+// INSERT ... SELECT ... ON CONFLICT DO NOTHING. Idempotent under a
+// double-click and safe under concurrency for the same reason
+// markNotificationRead is: the conflict target does the deduplication,
+// not application logic.
+export async function markAllNotificationsRead(tenantId: number, userId: number): Promise<number> {
   const result = await db.query(
-    `UPDATE notifications SET read_at = NOW() WHERE tenant_id = $1 AND read_at IS NULL;`,
-    [tenantId],
+    `
+      INSERT INTO notification_reads (notification_id, user_id)
+      SELECT n.id, $2
+      FROM notifications n
+      WHERE n.tenant_id = $1
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_reads nr
+          WHERE nr.notification_id = n.id AND nr.user_id = $2
+        )
+      ON CONFLICT (notification_id, user_id) DO NOTHING;
+    `,
+    [tenantId, userId],
   );
 
   return result.rowCount ?? 0;

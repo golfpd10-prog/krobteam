@@ -27,7 +27,14 @@ export function isValidTimeZone(timezone: string): boolean {
   }
 }
 
-async function getTenantTimezone(tenantId: number): Promise<string> {
+// Corrective audit, Round 7 (2026-08-31): now returns whether the
+// fallback was actually applied, not just the resolved zone -- "ต้อง
+// บันทึก/สังเกตได้ แต่ห้ามทำให้ request ล้ม" (must be logged/observable,
+// but must never fail the request). The request still always succeeds
+// with a usable timezone either way; fallbackApplied is surfaced on the
+// returned preview and logged server-side so a corrupted/missing
+// tenants.timezone value is visible without ever being fatal.
+async function getTenantTimezone(tenantId: number): Promise<{ timezone: string; fallbackApplied: boolean }> {
   const result = await db.query<{ timezone: string | null }>(
     `SELECT timezone FROM tenants WHERE id = $1;`,
     [tenantId],
@@ -36,10 +43,13 @@ async function getTenantTimezone(tenantId: number): Promise<string> {
   const raw = result.rows[0]?.timezone;
 
   if (!raw || !isValidTimeZone(raw)) {
-    return DEFAULT_TIMEZONE_FALLBACK;
+    console.warn(
+      `[morning-brief] tenant ${tenantId} has an invalid/missing timezone (${JSON.stringify(raw)}) -- falling back to ${DEFAULT_TIMEZONE_FALLBACK}.`,
+    );
+    return { timezone: DEFAULT_TIMEZONE_FALLBACK, fallbackApplied: true };
   }
 
-  return raw;
+  return { timezone: raw, fallbackApplied: false };
 }
 
 // Computes "midnight on {year}-{month}-{day} in {timeZone}" as a real UTC
@@ -101,10 +111,37 @@ function addCalendarDays(parts: { year: number; month: number; day: number }, da
 export type MorningBriefPreview = {
   tenantId: number;
   timezone: string;
+  // Corrective audit, Round 7 (2026-08-31): surfaces whether
+  // getTenantTimezone had to fall back -- see that function's own
+  // comment. Always false in practice today (tenants.timezone is NOT
+  // NULL DEFAULT 'Asia/Bangkok'), but never silently swallowed.
+  timezoneFallbackApplied: boolean;
   // "งานพร้อมตรวจ" -- studio_scheduled_posts.review_status = 'pending',
   // the pre-existing internal-review gate (distinct from needs_review,
   // the auto-publish worker's own ambiguous-outcome status, which has
   // its own separate field below).
+  //
+  // Corrective audit, Round 7 (2026-08-31), requirement #5 (verified,
+  // disclosed, not changed): review_status and the worker's own `status`
+  // column are independent -- the real claim-eligibility query
+  // (agenda-cmo-worker.ts's ELIGIBILITY_WHERE_SQL) does NOT check
+  // review_status at all, only status/scheduled_at/
+  // auto_publish_authorized_at. A row could in principle be BOTH
+  // review_status='pending' (counted here) AND status='needs_review'/
+  // 'failed'/etc (counted below) at the same time -- these two counts are
+  // not guaranteed mutually exclusive by the schema. In practice this
+  // never happens today: grepped the whole codebase and nothing anywhere
+  // ever sets review_status to 'pending' (it defaults to 'approved' and
+  // stays there), so readyForReview is always 0 and no real overlap is
+  // reachable. If a future feature starts creating pending-review rows
+  // that are ALSO auto-publish-eligible, this boundary would need a real
+  // product decision (should the worker skip pending-review rows? should
+  // "ready for review" exclude rows the worker already processed?) --
+  // deliberately not guessed at here. failed/needsReview/overdue ARE
+  // mutually exclusive with each other and with publishingToday/
+  // publishingTomorrow (status is a single-valued column; today/tomorrow
+  // date ranges are disjoint), verified directly against the CHECK
+  // constraint.
   readyForReview: number;
   publishingToday: number;
   publishingTomorrow: number;
@@ -135,7 +172,7 @@ export async function computeMorningBriefPreview(
   tenantId: number,
   now: Date = new Date(),
 ): Promise<MorningBriefPreview> {
-  const timezone = await getTenantTimezone(tenantId);
+  const { timezone, fallbackApplied } = await getTenantTimezone(tenantId);
 
   const todayParts = zonedDateParts(now, timezone);
   const tomorrowParts = addCalendarDays(todayParts, 1);
@@ -183,6 +220,7 @@ export async function computeMorningBriefPreview(
   return {
     tenantId,
     timezone,
+    timezoneFallbackApplied: fallbackApplied,
     readyForReview: Number(row?.ready_for_review ?? 0),
     publishingToday: Number(row?.publishing_today ?? 0),
     publishingTomorrow: Number(row?.publishing_tomorrow ?? 0),

@@ -213,3 +213,160 @@ export async function cancelOutboxEntry(
 
   return "cancelled";
 }
+
+// =====================================================================
+// Corrective audit, Round 7 (2026-08-31), requirement #6: atomic claim +
+// stale-processing recovery, designed and tested even though no delivery
+// worker exists yet this round -- nothing here is wired to a cron or
+// called automatically. Same FOR UPDATE SKIP LOCKED mutual-exclusion
+// pattern the main auto-publish worker's own claimDueSchedules
+// (agenda-cmo-worker.ts) already uses, so a future delivery worker can
+// run multiple instances concurrently without claiming the same row
+// twice -- proven by scripts/tests/round7-notification-tests.mjs, not
+// just asserted.
+// =====================================================================
+
+export type ClaimedOutboxEntry = {
+  id: number;
+  tenantId: number;
+  eventId: string;
+  eventType: string;
+  recipient: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  attemptCount: number;
+};
+
+type ClaimedOutboxRow = {
+  id: string;
+  tenant_id: string;
+  event_id: string;
+  event_type: string;
+  recipient: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  attempt_count: number;
+};
+
+function mapClaimedRow(row: ClaimedOutboxRow): ClaimedOutboxEntry {
+  return {
+    id: Number(row.id),
+    tenantId: Number(row.tenant_id),
+    eventId: row.event_id,
+    eventType: row.event_type,
+    recipient: row.recipient,
+    payload: row.payload,
+    attemptCount: row.attempt_count,
+  };
+}
+
+// pending -> processing, atomically, up to `limit` rows whose
+// next_attempt_at has elapsed (or was never set). Logs a
+// 'processing_started' audit event per claimed row in the same
+// transaction as the claim itself, so the two can never disagree about
+// what got claimed.
+export async function claimNextPendingOutboxEntries(limit: number): Promise<ClaimedOutboxEntry[]> {
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL statement_timeout = '10s';`);
+
+    const candidates = await client.query<{ id: string }>(
+      `
+        SELECT id FROM notification_outbox
+        WHERE status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
+        ORDER BY created_at ASC
+        LIMIT $1
+        FOR UPDATE SKIP LOCKED;
+      `,
+      [limit],
+    );
+
+    if (candidates.rows.length === 0) {
+      await client.query("COMMIT");
+      return [];
+    }
+
+    const ids = candidates.rows.map((row) => row.id);
+
+    const claimed = await client.query<ClaimedOutboxRow>(
+      `
+        UPDATE notification_outbox
+        SET status = 'processing', updated_at = NOW()
+        WHERE id = ANY($1::bigint[]) AND status = 'pending'
+        RETURNING id, tenant_id, event_id, event_type, recipient, payload, attempt_count;
+      `,
+      [ids],
+    );
+
+    for (const row of claimed.rows) {
+      await client.query(
+        `INSERT INTO notification_outbox_events (outbox_id, tenant_id, event_type, detail) VALUES ($1, $2, 'processing_started', '{}'::jsonb);`,
+        [row.id, row.tenant_id],
+      );
+    }
+
+    await client.query("COMMIT");
+
+    return claimed.rows.map(mapClaimedRow);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// A row stuck at 'processing' past staleThresholdMs (a delivery worker
+// that claimed it crashed before recording delivered/failed) is presumed
+// abandoned and put back into the claimable pool -- same "stale claim
+// recovery" concept as agenda-cmo-worker.ts's recoverStaleClaims, applied
+// here to the outbox. Logs 'delivery_failed' (not a real delivery
+// attempt, but the closest existing, already-declared event_type for
+// "this processing attempt did not complete") with a reason distinguishing
+// it from an actual failed delivery call.
+export async function recoverStaleProcessingOutboxEntries(staleThresholdMs: number): Promise<number> {
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL statement_timeout = '10s';`);
+
+    const stale = await client.query<{ id: string; tenant_id: string }>(
+      `
+        SELECT id, tenant_id FROM notification_outbox
+        WHERE status = 'processing'
+          AND updated_at < NOW() - ($1 || ' milliseconds')::interval
+        FOR UPDATE SKIP LOCKED;
+      `,
+      [staleThresholdMs],
+    );
+
+    if (stale.rows.length === 0) {
+      await client.query("COMMIT");
+      return 0;
+    }
+
+    const ids = stale.rows.map((row) => Number(row.id));
+
+    await client.query(
+      `UPDATE notification_outbox SET status = 'pending', updated_at = NOW() WHERE id = ANY($1::bigint[]) AND status = 'processing';`,
+      [ids],
+    );
+
+    for (const row of stale.rows) {
+      await client.query(
+        `INSERT INTO notification_outbox_events (outbox_id, tenant_id, event_type, detail) VALUES ($1, $2, 'delivery_failed', $3::jsonb);`,
+        [row.id, row.tenant_id, JSON.stringify({ reason: "stale_processing_recovery", thresholdMs: staleThresholdMs })],
+      );
+    }
+
+    await client.query("COMMIT");
+
+    return ids.length;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

@@ -21,11 +21,15 @@ function parsePositiveInteger(value: string): number | null {
 
 type ReadBody = { tenantId?: unknown };
 
-// Agenda CMO auto-publish worker, Round 7 (2026-08-30): mark a single
-// notification read. markNotificationRead itself is tenant-scoped on
-// both the SELECT and the UPDATE -- a notification id belonging to
-// another tenant returns "not_found" here, mapped to a plain 404, never a
-// 403 that would confirm the id exists under someone else's tenant.
+// Agenda CMO auto-publish worker, Round 7 (2026-08-30, corrective audit
+// 2026-08-31): mark a single notification read FOR THE CALLING USER
+// ONLY. markNotificationRead itself is tenant-scoped on the existence
+// check -- a notification id belonging to another tenant returns
+// "not_found" here, mapped to a plain 404, never a 403 that would
+// confirm the id exists under someone else's tenant. The read receipt is
+// keyed on the session's own user id, never a client-supplied one, so
+// one user marking a notification read can never affect another user's
+// unread state, even within the same tenant.
 export async function POST(request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   const notificationId = parsePositiveInteger(id);
@@ -48,10 +52,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const requestedTenantId = typeof body.tenantId === "number" ? body.tenantId : null;
 
   let tenantId: number;
+  let userId: number;
 
   try {
     const resolved = await resolveAuthorizedTenantId(requestedTenantId);
     tenantId = resolved.tenantId;
+    userId = resolved.user.id;
   } catch (scopeError) {
     if (scopeError instanceof TenantScopeError) {
       return NextResponse.json({ error: scopeError.message }, { status: scopeError.status });
@@ -60,7 +66,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     throw scopeError;
   }
 
-  const outcome = await markNotificationRead(tenantId, notificationId);
+  const outcome = await markNotificationRead(tenantId, userId, notificationId);
 
   if (outcome === "not_found") {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

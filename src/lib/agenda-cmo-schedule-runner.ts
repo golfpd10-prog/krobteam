@@ -328,7 +328,7 @@ export async function executeClaimedSchedule(params: {
     // so this is safe to surface as needs_review rather than silently
     // stalling forever -- a human must resolve it (re-upload or cancel),
     // same as the manual retry endpoint's own 410 case.
-    await db.query(
+    const mediaMissingUpdate = await db.query(
       `
         UPDATE publishing_jobs
         SET status = 'needs_review', error_message = 'Original media file could not be found on disk'
@@ -337,19 +337,31 @@ export async function executeClaimedSchedule(params: {
       [prepared.jobId],
     );
 
-    await logEvent({
-      scheduledPostId: params.scheduledPostId,
-      tenantId,
-      eventType: "channel_needs_review",
-      detail: { jobId: prepared.jobId, reason: "media_missing", workerId: params.workerId },
-    });
+    // Corrective audit, Round 7 (2026-08-31): gated on rowCount -- this
+    // whole branch is resume-safe by construction (a second
+    // executeClaimedSchedule call for a schedule whose media is STILL
+    // missing would previously re-log 'channel_needs_review' and
+    // re-invoke finalizeScheduleAggregate unconditionally, even though
+    // the job was already 'needs_review' and nothing changed). Only log
+    // a fresh audit event when the job's own status actually just
+    // transitioned; finalizeScheduleAggregate is idempotent-safe on its
+    // own now too (see its own comment), but skipping it here as well
+    // when nothing changed avoids the redundant re-query.
+    if ((mediaMissingUpdate.rowCount ?? 0) > 0) {
+      await logEvent({
+        scheduledPostId: params.scheduledPostId,
+        tenantId,
+        eventType: "channel_needs_review",
+        detail: { jobId: prepared.jobId, reason: "media_missing", workerId: params.workerId },
+      });
 
-    await finalizeScheduleAggregate({
-      scheduledPostId: params.scheduledPostId,
-      tenantId,
-      postGroupId: prepared.postGroupId,
-      workerId: params.workerId,
-    });
+      await finalizeScheduleAggregate({
+        scheduledPostId: params.scheduledPostId,
+        tenantId,
+        postGroupId: prepared.postGroupId,
+        workerId: params.workerId,
+      });
+    }
 
     return { outcome: "no_media" };
   }

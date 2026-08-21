@@ -22,10 +22,12 @@ export async function POST(request: NextRequest) {
   const requestedTenantId = typeof body.tenantId === "number" ? body.tenantId : null;
 
   let tenantId: number;
+  let userId: number;
 
   try {
     const resolved = await resolveAuthorizedTenantId(requestedTenantId);
     tenantId = resolved.tenantId;
+    userId = resolved.user.id;
   } catch (scopeError) {
     if (scopeError instanceof TenantScopeError) {
       return NextResponse.json({ error: scopeError.message }, { status: scopeError.status });
@@ -34,7 +36,10 @@ export async function POST(request: NextRequest) {
     throw scopeError;
   }
 
-  const count = await markAllNotificationsRead(tenantId);
+  // Corrective audit, Round 7 (2026-08-31): marks read for THIS user only
+  // -- see notifications.ts's own comment. Another user in the same
+  // tenant is completely unaffected by this call.
+  const count = await markAllNotificationsRead(tenantId, userId);
 
   return NextResponse.json({ ok: true, count });
 }

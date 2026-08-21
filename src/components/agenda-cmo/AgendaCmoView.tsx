@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { SCHEDULE_STATUS_PRESENTATION } from "@/lib/agenda-cmo-status-labels";
 import { planIncludesDepartment } from "@/lib/plan-access";
 import type { ScheduledPost } from "@/lib/studio-schedule-types";
 
@@ -357,21 +358,42 @@ function PostCard({
           <span className="text-[13px] font-semibold text-owner-ink">
             {formatScheduledAt(post.scheduledAt)}
           </span>
-          {isOverdue ? (
-            <span className="rounded-full bg-owner-critical-bg px-2 py-0.5 text-[10.5px] font-semibold text-owner-critical">
-              เลยกำหนดแล้ว
-            </span>
+          {post.status === "scheduled" ? (
+            <>
+              {isOverdue ? (
+                <span className="rounded-full bg-owner-critical-bg px-2 py-0.5 text-[10.5px] font-semibold text-owner-critical">
+                  เลยกำหนดแล้ว
+                </span>
+              ) : (
+                <span className="rounded-full bg-owner-plane px-2 py-0.5 text-[10.5px] font-semibold text-owner-ink-2">
+                  กำลังจะถึง
+                </span>
+              )}
+              {(workflowTab === "published" || workflowTab === "issues") && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${WORKFLOW_BADGE_CLASS[workflowTab]}`}
+                >
+                  {WORKFLOW_TAB_LABEL[workflowTab]}
+                </span>
+              )}
+            </>
           ) : (
-            <span className="rounded-full bg-owner-plane px-2 py-0.5 text-[10.5px] font-semibold text-owner-ink-2">
-              กำลังจะถึง
-            </span>
-          )}
-          {(workflowTab === "published" || workflowTab === "issues") && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${WORKFLOW_BADGE_CLASS[workflowTab]}`}
-            >
-              {WORKFLOW_TAB_LABEL[workflowTab]}
-            </span>
+            // Agenda CMO auto-publish worker, Round 5 (2026-08-27): once
+            // the worker has actually touched this row (any status other
+            // than 'scheduled'), the real lifecycle status is shown
+            // instead of the old fuzzy caption-match badge above -- text +
+            // icon, never color alone (item 8's own requirement).
+            (() => {
+              const statusInfo = SCHEDULE_STATUS_PRESENTATION[post.status];
+              return (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${statusInfo.className}`}
+                >
+                  <span aria-hidden>{statusInfo.icon}</span>
+                  {statusInfo.label}
+                </span>
+              );
+            })()
           )}
         </div>
         <div className="text-[11.5px] text-owner-ink-2">
@@ -397,6 +419,13 @@ function PostCard({
             {isApproving ? "กำลังอนุมัติ..." : "อนุมัติ"}
           </button>
         )}
+        <Link
+          href={`/app/agenda-cmo/${post.id}`}
+          style={{ color: "#4C5771" }}
+          className="rounded-full border border-owner-border px-3.5 py-1.5 text-[12px] font-semibold"
+        >
+          รายละเอียด
+        </Link>
         <button
           type="button"
           onClick={onEdit}

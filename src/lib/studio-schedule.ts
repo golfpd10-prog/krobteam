@@ -8,7 +8,11 @@ import { db } from "@/lib/db";
 import { IdempotencyConflictError, isUniqueViolationOn } from "@/lib/idempotency";
 import type {
   ScheduledPost,
+  ScheduledPostDetail,
+  ScheduledPostEventDetail,
+  ScheduledPostJobDetail,
   ScheduledPostReviewStatus,
+  ScheduledPostStatus,
 } from "@/lib/studio-schedule-types";
 
 // Server-only (imports db.ts/pg) -- never import this from a "use client"
@@ -52,6 +56,12 @@ type ScheduledPostRow = {
   review_status: ScheduledPostReviewStatus;
   auto_publish_authorized_at: string | null;
   legacy_reconfirmed_at: string | null;
+  status: ScheduledPostStatus;
+  post_group_id: string | null;
+  claimed_at: string | null;
+  completed_at: string | null;
+  attempt_count: number;
+  error_message: string | null;
 };
 
 function mapScheduledPost(row: ScheduledPostRow): ScheduledPost {
@@ -73,6 +83,12 @@ function mapScheduledPost(row: ScheduledPostRow): ScheduledPost {
     reviewStatus: row.review_status,
     autoPublishAuthorizedAt: row.auto_publish_authorized_at,
     legacyReconfirmedAt: row.legacy_reconfirmed_at,
+    status: row.status,
+    postGroupId: row.post_group_id === null ? null : Number(row.post_group_id),
+    claimedAt: row.claimed_at,
+    completedAt: row.completed_at,
+    claimAttemptCount: row.attempt_count,
+    errorMessage: row.error_message,
   };
 }
 
@@ -83,7 +99,9 @@ const SCHEDULED_POST_SELECT = `
     sp.studio_asset_id, asset.file_url,
     sp.studio_product_id, sprod.name AS product_name,
     sp.caption, sp.scheduled_at, sp.created_at, sp.review_status,
-    sp.auto_publish_authorized_at, sp.legacy_reconfirmed_at
+    sp.auto_publish_authorized_at, sp.legacy_reconfirmed_at,
+    sp.status, sp.post_group_id, sp.claimed_at, sp.completed_at,
+    sp.attempt_count, sp.error_message
   FROM studio_scheduled_posts sp
   JOIN social_accounts sa ON sa.id = sp.social_account_id
   JOIN studio_assets asset ON asset.id = sp.studio_asset_id
@@ -762,4 +780,106 @@ export async function bulkReconfirmLegacySchedules(
   } finally {
     client.release();
   }
+}
+
+// =====================================================================
+// Agenda CMO auto-publish worker, Round 5 (2026-08-27): Status & Manual
+// Recovery UX. Full job-detail read -- content/schedule (this row),
+// per-channel breakdown (publishing_jobs via post_group_id), and audit
+// history (scheduled_post_events). Client-safe by construction: the
+// per-channel SELECT never touches access_token_ciphertext/
+// access_token_iv, and every event's `detail` is already secret-free at
+// the writer (see every INSERT site across this codebase this session) --
+// this function does not need to redact anything itself, only avoid
+// selecting a secret column in the first place.
+// =====================================================================
+
+type PublishingJobRow = {
+  id: string;
+  social_account_id: string;
+  page_id: string;
+  page_name: string;
+  platform: "facebook" | "instagram";
+  status: ScheduledPostJobDetail["status"];
+  attempt_count: number;
+  retry_disposition: ScheduledPostJobDetail["retryDisposition"];
+  next_retry_at: string | null;
+  error_message: string | null;
+  posted_at: string | null;
+  facebook_post_id: string | null;
+};
+
+function mapJobRow(row: PublishingJobRow): ScheduledPostJobDetail {
+  return {
+    id: Number(row.id),
+    socialAccountId: Number(row.social_account_id),
+    pageId: row.page_id,
+    pageName: row.page_name,
+    platform: row.platform,
+    status: row.status,
+    attemptCount: row.attempt_count,
+    retryDisposition: row.retry_disposition,
+    nextRetryAt: row.next_retry_at,
+    errorMessage: row.error_message,
+    postedAt: row.posted_at,
+    externalPostId: row.facebook_post_id,
+  };
+}
+
+export async function getScheduledPostDetail(
+  tenantId: number,
+  scheduledPostId: number,
+): Promise<ScheduledPostDetail | null> {
+  const postResult = await db.query<ScheduledPostRow>(
+    `${SCHEDULED_POST_SELECT} WHERE sp.tenant_id = $1 AND sp.id = $2;`,
+    [tenantId, scheduledPostId],
+  );
+
+  const postRow = postResult.rows[0];
+
+  if (!postRow) {
+    return null;
+  }
+
+  const jobsResult = await db.query<PublishingJobRow>(
+    `
+      SELECT pj.id, pj.social_account_id, sa.page_id, sa.page_name, sa.platform, pj.status,
+             pj.attempt_count, pj.retry_disposition, pj.next_retry_at, pj.error_message,
+             pj.posted_at, pj.facebook_post_id
+      FROM publishing_jobs pj
+      JOIN social_accounts sa ON sa.id = pj.social_account_id
+      WHERE pj.tenant_id = $1
+        AND pj.post_group_id = (SELECT post_group_id FROM studio_scheduled_posts WHERE id = $2)
+      ORDER BY pj.id ASC;
+    `,
+    [tenantId, scheduledPostId],
+  );
+
+  const eventsResult = await db.query<{
+    id: string;
+    event_type: string;
+    detail: Record<string, unknown> | null;
+    created_at: string;
+  }>(
+    `
+      SELECT id, event_type, detail, created_at
+      FROM scheduled_post_events
+      WHERE tenant_id = $1 AND scheduled_post_id = $2
+      ORDER BY id DESC;
+    `,
+    [tenantId, scheduledPostId],
+  );
+
+  const events: ScheduledPostEventDetail[] = eventsResult.rows.map((row) => ({
+    id: Number(row.id),
+    eventType: row.event_type,
+    detail: row.detail ?? {},
+    createdAt: row.created_at,
+  }));
+
+  return {
+    ...mapScheduledPost(postRow),
+    jobs: jobsResult.rows.map(mapJobRow),
+    events,
+  };
 }

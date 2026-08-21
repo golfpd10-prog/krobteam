@@ -691,10 +691,26 @@ export type FinalizeResult = {
 };
 
 // Idempotent by construction: re-running this against the same
-// post_group_id after it has already reached a terminal parent status is
-// a no-op (the UPDATE's WHERE clause only matches status = 'publishing',
-// so a second call finds nothing to update and returns the same
-// aggregate it would have computed either way).
+// post_group_id after it has already reached a terminal parent status
+// that isn't 'needs_review' is a no-op (the UPDATE's WHERE clause only
+// matches status IN ('publishing', 'needs_review'), so a second call
+// finds nothing to update and returns the same aggregate it would have
+// computed either way).
+//
+// Round 5 (2026-08-27) widened the WHERE clause to also match FROM
+// 'needs_review' -- previously 'publishing' only. Reason: once a
+// schedule's aggregate reaches 'needs_review' (Round 3), it's a real,
+// stored status, not a transient one -- but resolving the ambiguous job
+// (Round 5's manual confirm-posted/confirm-not-posted actions,
+// agenda-cmo-manual-recovery.ts) needs this function to be able to
+// re-settle the schedule a SECOND time once that job's own status
+// changes. Callers that reopen an already-terminal ('failed'/
+// 'partially_failed') schedule back to 'publishing' first (see
+// reopenScheduleIfTerminal in agenda-cmo-manual-recovery.ts) still rely
+// on the original 'publishing' branch; 'needs_review' is the one
+// terminal-ish status that can transition again WITHOUT that reopen
+// step, since a manual resolution of its own blocking job is itself the
+// trigger.
 export async function finalizeScheduleAggregate(params: {
   scheduledPostId: number;
   tenantId: number;
@@ -726,7 +742,7 @@ export async function finalizeScheduleAggregate(params: {
     `
       UPDATE studio_scheduled_posts
       SET status = $1, completed_at = NOW()
-      WHERE id = $2 AND status = 'publishing';
+      WHERE id = $2 AND status IN ('publishing', 'needs_review');
     `,
     [aggregate, params.scheduledPostId],
   );

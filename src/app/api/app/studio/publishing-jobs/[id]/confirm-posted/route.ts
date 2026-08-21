@@ -34,10 +34,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 
-  let body: { tenantId?: unknown };
+  let body: { tenantId?: unknown; evidenceUrl?: unknown; evidenceNote?: unknown };
 
   try {
-    body = (await request.json()) as { tenantId?: unknown };
+    body = (await request.json()) as { tenantId?: unknown; evidenceUrl?: unknown; evidenceNote?: unknown };
   } catch {
     return NextResponse.json(
       { error: "Request body must be valid JSON" },
@@ -71,6 +71,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     jobId,
     actorUserId,
     `manual-owner-${actorUserId}`,
+    {
+      url: typeof body.evidenceUrl === "string" ? body.evidenceUrl : null,
+      note: typeof body.evidenceNote === "string" ? body.evidenceNote : null,
+    },
   );
 
   if (result.outcome === "not_found") {

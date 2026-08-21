@@ -113,6 +113,8 @@ export default function ScheduledPostDetailView({
     toDatetimeLocalValue(initialDetail.scheduledAt),
   );
   const [rescheduleConsentAccepted, setRescheduleConsentAccepted] = useState(false);
+  const [confirmEvidenceUrl, setConfirmEvidenceUrl] = useState("");
+  const [confirmEvidenceNote, setConfirmEvidenceNote] = useState("");
 
   async function refetchDetail() {
     const response = await fetch(
@@ -207,7 +209,10 @@ export default function ScheduledPostDetailView({
       case "confirmPosted":
         result = await runAction(
           `/api/app/studio/publishing-jobs/${pendingAction.jobId}/confirm-posted`,
-          {},
+          {
+            evidenceUrl: confirmEvidenceUrl.trim() || null,
+            evidenceNote: confirmEvidenceNote.trim() || null,
+          },
         );
         break;
       case "confirmNotPosted":
@@ -224,6 +229,8 @@ export default function ScheduledPostDetailView({
     if (result.ok) {
       setPendingAction(null);
       setRescheduleConsentAccepted(false);
+      setConfirmEvidenceUrl("");
+      setConfirmEvidenceNote("");
     }
   }
 
@@ -340,17 +347,51 @@ export default function ScheduledPostDetailView({
               )}
 
               {job.status === "posted" && (
-                <p className="mt-1.5 text-[12px] text-owner-ink-2">
-                  {link ? (
-                    <a href={link} target="_blank" rel="noreferrer" className="font-semibold text-[#146BFF]">
-                      เปิดโพสต์จริง ↗
-                    </a>
-                  ) : job.externalPostId ? (
-                    `รหัสโพสต์: ${job.externalPostId} (ยังไม่รองรับลิงก์โดยตรงสำหรับ Instagram)`
+                <div className="mt-1.5 text-[12px] text-owner-ink-2">
+                  {job.externalPostId ? (
+                    <>
+                      <p className="font-semibold text-owner-good">✅ ระบบยืนยันผ่าน Provider API</p>
+                      {link ? (
+                        <a href={link} target="_blank" rel="noreferrer" className="font-semibold text-[#146BFF]">
+                          เปิดโพสต์จริง ↗
+                        </a>
+                      ) : (
+                        <p>รหัสโพสต์: {job.externalPostId} (ยังไม่รองรับลิงก์โดยตรงสำหรับ Instagram)</p>
+                      )}
+                    </>
                   ) : (
-                    "ยืนยันโดยผู้ใช้ว่าโพสต์สำเร็จ (ไม่มีรหัสโพสต์จากระบบ)"
+                    (() => {
+                      const confirmingEvent = detail.events.find(
+                        (event) =>
+                          event.eventType === "manual_action" &&
+                          event.detail.action === "confirmed_posted" &&
+                          event.detail.jobId === job.id,
+                      );
+                      const evidenceUrl =
+                        typeof confirmingEvent?.detail.evidenceUrl === "string" ? confirmingEvent.detail.evidenceUrl : null;
+                      const evidenceNote =
+                        typeof confirmingEvent?.detail.evidenceNote === "string" ? confirmingEvent.detail.evidenceNote : null;
+
+                      return (
+                        <>
+                          <p className="font-semibold text-[#8A6116]">
+                            🧑 ยืนยันโดยผู้ใช้ (ไม่ใช่ระบบตรวจพบ) -- ไม่มีรหัสโพสต์จาก Provider
+                          </p>
+                          {evidenceUrl && (
+                            <p>
+                              หลักฐานที่ระบุ:{" "}
+                              <a href={evidenceUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#146BFF]">
+                                {evidenceUrl}
+                              </a>
+                            </p>
+                          )}
+                          {evidenceNote && <p>หมายเหตุ: {evidenceNote}</p>}
+                          {!evidenceUrl && !evidenceNote && <p>ยืนยันโดยผู้ใช้ ไม่มีหลักฐานเพิ่มเติม</p>}
+                        </>
+                      );
+                    })()
                   )}
-                </p>
+                </div>
               )}
 
               {/* needs_review: 4 actions -- open the account's own Page/
@@ -484,36 +525,93 @@ export default function ScheduledPostDetailView({
         </p>
       )}
 
-      {/* Simple confirm dialogs (post now / cancel / needs_review actions / retry) */}
-      {pendingAction && pendingAction.kind !== "reschedule" && (
+      {/* Simple confirm dialogs (post now / needs_review-not-posted / retry) */}
+      {pendingAction &&
+        (pendingAction.kind === "postNow" ||
+          pendingAction.kind === "confirmNotPosted" ||
+          pendingAction.kind === "retryJob") && (
+          <ConfirmDialog
+            title={
+              pendingAction.kind === "postNow"
+                ? "ยืนยันโพสต์ตอนนี้"
+                : pendingAction.kind === "confirmNotPosted"
+                  ? "ยืนยันว่าไม่พบโพสต์บนแพลตฟอร์ม"
+                  : "ยืนยันลองโพสต์อีกครั้ง"
+            }
+            description={
+              pendingAction.kind === "postNow"
+                ? "ระบบจะโพสต์เนื้อหานี้ทันที ท่านยืนยันสิทธิ์โพสต์อัตโนมัติไว้แล้วก่อนหน้านี้"
+                : pendingAction.kind === "confirmNotPosted"
+                  ? "กรุณายืนยันเฉพาะเมื่อท่านตรวจสอบบนแพลตฟอร์มแล้วว่าไม่พบโพสต์นี้ การยืนยันนี้จะยังไม่ลองโพสต์ใหม่ทันที -- ท่านต้องกด \"ลองโพสต์อีกครั้ง\" แยกต่างหากอีกขั้นตอนหนึ่ง"
+                  : "ระบบจะพยายามโพสต์เนื้อหานี้อีกครั้งทันที"
+            }
+            confirmLabel={isSubmitting ? "กำลังดำเนินการ..." : "ยืนยัน"}
+            isConfirming={isSubmitting}
+            onConfirm={() => void handleConfirmedAction()}
+            onCancel={() => setPendingAction(null)}
+          />
+        )}
+
+      {/* Cancel -- warning copy differs for needs_review: the post may
+          already be live on the real platform, and cancelling here never
+          removes it there. */}
+      {pendingAction?.kind === "cancelSchedule" && (
         <ConfirmDialog
-          title={
-            pendingAction.kind === "postNow"
-              ? "ยืนยันโพสต์ตอนนี้"
-              : pendingAction.kind === "cancelSchedule"
-                ? "ยืนยันยกเลิกรายการนี้"
-                : pendingAction.kind === "confirmPosted"
-                  ? "ยืนยันว่าโพสต์สำเร็จแล้ว"
-                  : pendingAction.kind === "confirmNotPosted"
-                    ? "ยืนยันว่าไม่พบโพสต์บนแพลตฟอร์ม"
-                    : "ยืนยันลองโพสต์อีกครั้ง"
-          }
+          title="ยืนยันยกเลิกรายการนี้"
           description={
-            pendingAction.kind === "postNow"
-              ? "ระบบจะโพสต์เนื้อหานี้ทันที ท่านยืนยันสิทธิ์โพสต์อัตโนมัติไว้แล้วก่อนหน้านี้"
-              : pendingAction.kind === "cancelSchedule"
-                ? "รายการนี้จะถูกยกเลิกและจะไม่ถูกโพสต์อีก การยกเลิกนี้จะถูกบันทึกไว้"
-                : pendingAction.kind === "confirmPosted"
-                  ? "กรุณายืนยันเฉพาะเมื่อท่านตรวจสอบบนแพลตฟอร์มแล้วว่าโพสต์นี้เผยแพร่จริง"
-                  : pendingAction.kind === "confirmNotPosted"
-                    ? "กรุณายืนยันเฉพาะเมื่อท่านตรวจสอบบนแพลตฟอร์มแล้วว่าไม่พบโพสต์นี้ ระบบจะอนุญาตให้ลองโพสต์ใหม่"
-                    : "ระบบจะพยายามโพสต์เนื้อหานี้อีกครั้งทันที"
+            detail.status === "needs_review"
+              ? "คำเตือน: โพสต์นี้อาจถูกเผยแพร่บน Facebook/Instagram ไปแล้วจริง แม้ระบบจะยังไม่สามารถยืนยันได้ก็ตาม การยกเลิกที่นี่เป็นเพียงการยกเลิกรายการใน KrobTeam เท่านั้น จะไม่ลบหรือถอดโพสต์ออกจากแพลตฟอร์มแต่อย่างใด กรุณาตรวจสอบบนแพลตฟอร์มด้วยตนเองหากต้องการลบโพสต์จริง"
+              : "รายการนี้จะถูกยกเลิกและจะไม่ถูกโพสต์อีก การยกเลิกนี้จะถูกบันทึกไว้"
           }
-          confirmLabel={isSubmitting ? "กำลังดำเนินการ..." : "ยืนยัน"}
+          confirmLabel={isSubmitting ? "กำลังดำเนินการ..." : "ยืนยันยกเลิก"}
           isConfirming={isSubmitting}
           onConfirm={() => void handleConfirmedAction()}
           onCancel={() => setPendingAction(null)}
         />
+      )}
+
+      {/* Confirm posted -- optional evidence (URL and/or note). Neither
+          field is required; leaving both empty is itself a valid,
+          explicitly-recorded state ("confirmed with no evidence
+          provided"), never silently treated the same as having evidence. */}
+      {pendingAction?.kind === "confirmPosted" && (
+        <ConfirmDialog
+          title="ยืนยันว่าโพสต์สำเร็จแล้ว"
+          description="กรุณายืนยันเฉพาะเมื่อท่านตรวจสอบบนแพลตฟอร์มแล้วว่าโพสต์นี้เผยแพร่จริง การยืนยันนี้เป็นการยืนยันโดยท่านเอง ไม่ใช่การตรวจพบโดยระบบ -- หากมีลิงก์โพสต์ กรุณาระบุไว้เป็นหลักฐาน"
+          confirmLabel={isSubmitting ? "กำลังดำเนินการ..." : "ยืนยันว่าโพสต์สำเร็จ"}
+          isConfirming={isSubmitting}
+          onConfirm={() => void handleConfirmedAction()}
+          onCancel={() => setPendingAction(null)}
+        >
+          <div className="space-y-3">
+            <div>
+              <label htmlFor="confirm-evidence-url" className="mb-1 block text-[12px] font-semibold text-owner-ink-2">
+                ลิงก์โพสต์ (ถ้ามี)
+              </label>
+              <input
+                id="confirm-evidence-url"
+                type="url"
+                inputMode="url"
+                value={confirmEvidenceUrl}
+                onChange={(event) => setConfirmEvidenceUrl(event.target.value)}
+                placeholder="https://facebook.com/..."
+                className="min-h-11 w-full rounded-[10px] border border-owner-border px-2.5 py-1.5 text-[12.5px]"
+              />
+            </div>
+            <div>
+              <label htmlFor="confirm-evidence-note" className="mb-1 block text-[12px] font-semibold text-owner-ink-2">
+                หมายเหตุ (ถ้ามี)
+              </label>
+              <textarea
+                id="confirm-evidence-note"
+                value={confirmEvidenceNote}
+                onChange={(event) => setConfirmEvidenceNote(event.target.value)}
+                rows={2}
+                className="w-full rounded-[10px] border border-owner-border px-2.5 py-1.5 text-[12.5px]"
+              />
+            </div>
+          </div>
+        </ConfirmDialog>
       )}
 
       {/* Reschedule dialog -- its own fresh consent step, same pattern as

@@ -92,6 +92,18 @@ export async function cancelSchedule(
       throw new ManualActionError(404, "not_found", "ไม่พบรายการที่ตั้งเวลาไว้");
     }
 
+    // Round 5 corrective audit (2026-08-28): a double-click/retried
+    // request landing on an ALREADY-cancelled row is the same intent
+    // succeeding twice, not a real conflict -- treated as an idempotent
+    // success rather than surfacing an alarming "conflict" for an action
+    // that already achieved exactly what was asked. Any OTHER status is
+    // still a real conflict (the row moved to a state cancel was never
+    // valid for).
+    if (row.status === "cancelled") {
+      await client.query("ROLLBACK");
+      return { outcome: "cancelled" };
+    }
+
     if (row.status !== "blocked" && row.status !== "needs_review") {
       await client.query("ROLLBACK");
       return { outcome: "conflict", currentStatus: row.status };
@@ -120,7 +132,12 @@ export async function cancelSchedule(
       scheduledPostId,
       tenantId,
       eventType: "cancelled",
-      detail: { actorUserId, reason: reason ?? null, previousStatus: row.status },
+      detail: {
+        actorUserId,
+        reason: reason ?? null,
+        previousStatus: row.status,
+        nextStatus: "cancelled",
+      },
     });
 
     await client.query("COMMIT");
@@ -238,7 +255,13 @@ export async function postScheduleNow(
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
-      detail: { actorUserId, action: "post_now", previousStatus: "blocked" },
+      detail: {
+        actorUserId,
+        action: "post_now",
+        previousStatus: "blocked",
+        nextStatus: "claimed",
+        reason: "Owner-initiated post-now for an overdue schedule",
+      },
     });
 
     await client.query("COMMIT");
@@ -375,7 +398,14 @@ export async function rescheduleBlockedSchedule(
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
-      detail: { actorUserId, action: "reschedule_blocked", newScheduledAt },
+      detail: {
+        actorUserId,
+        action: "reschedule_blocked",
+        previousStatus: "blocked",
+        nextStatus: "scheduled",
+        reason: "Owner rescheduled an overdue-blocked item; consent was revoked and re-granted at the new time",
+        newScheduledAt,
+      },
     });
 
     await client.query("COMMIT");
@@ -414,11 +444,20 @@ async function loadOwnedJob(
   tenantId: number,
   jobId: number,
 ): Promise<JobOwnershipRow | null> {
+  // Round 5 corrective audit (2026-08-28): the join to
+  // studio_scheduled_posts is keyed by post_group_id alone -- pj.tenant_id
+  // is already checked directly, but the LEFT JOIN itself carries no
+  // tenant condition of its own. Adding ssp.tenant_id = $2 explicitly is
+  // defense in depth against the 1:1:1 (schedule:group:job) architectural
+  // invariant ever being violated by a bug or direct tamper -- same
+  // "belt and suspenders" pattern as every other cross-table ownership
+  // check this session (e.g. agenda-cmo-consent.ts's account_tenant_id
+  // checks), not a response to any known way to actually trigger it today.
   const result = await client.query<JobOwnershipRow>(
     `
       SELECT pj.id, pj.tenant_id, pj.status, ssp.id AS scheduled_post_id, ssp.status AS scheduled_post_status
       FROM publishing_jobs pj
-      LEFT JOIN studio_scheduled_posts ssp ON ssp.post_group_id = pj.post_group_id
+      LEFT JOIN studio_scheduled_posts ssp ON ssp.post_group_id = pj.post_group_id AND ssp.tenant_id = pj.tenant_id
       WHERE pj.id = $1 AND pj.tenant_id = $2;
     `,
     [jobId, tenantId],
@@ -437,7 +476,33 @@ async function reopenScheduleIfTerminal(
   );
 }
 
-export type ConfirmChannelResult = { outcome: "confirmed" } | { outcome: "conflict"; currentStatus: string } | { outcome: "not_found" };
+export type ConfirmChannelResult =
+  | { outcome: "confirmed" }
+  | { outcome: "conflict"; currentStatus: string }
+  | { outcome: "not_found" };
+
+// Round 5 corrective audit (2026-08-28): freeform evidence the Owner
+// typed in while confirming -- never trusted as a verified fact, only
+// recorded as WHAT THE OWNER SAID they saw. Length-capped to keep the
+// audit-log detail bounded (same discipline as every other event this
+// codebase writes); never validated as a real URL/reachable resource --
+// this is a human's claim, not a system-verified one, and the UI/API
+// must never present it as if it were.
+const EVIDENCE_URL_MAX_LENGTH = 500;
+const EVIDENCE_NOTE_MAX_LENGTH = 1000;
+
+export type ConfirmPostedEvidence = { url?: string | null; note?: string | null };
+
+function normalizeEvidence(evidence: ConfirmPostedEvidence | null | undefined): {
+  hasEvidence: boolean;
+  evidenceUrl: string | null;
+  evidenceNote: string | null;
+} {
+  const url = evidence?.url?.trim().slice(0, EVIDENCE_URL_MAX_LENGTH) || null;
+  const note = evidence?.note?.trim().slice(0, EVIDENCE_NOTE_MAX_LENGTH) || null;
+
+  return { hasEvidence: Boolean(url || note), evidenceUrl: url, evidenceNote: note };
+}
 
 // Owner manually verified on the platform that the post IS live.
 // Deliberately does NOT set facebook_post_id -- there was never a
@@ -446,12 +511,18 @@ export type ConfirmChannelResult = { outcome: "confirmed" } | { outcome: "confli
 // id would be worse than recording none. The manual_action event is what
 // distinguishes "the worker confirmed this" (a channel_published event)
 // from "the Owner confirmed this by checking themselves" (this event) --
-// a future reader of the audit trail can always tell which happened.
+// a future reader of the audit trail can always tell which happened, and
+// evidence (a pasted URL and/or a note) is recorded as exactly that: what
+// the Owner said, not a system-verified fact. hasEvidence is recorded
+// explicitly even when both fields are empty, so "confirmed with no
+// evidence provided" is its own distinguishable, honestly-labeled state
+// rather than being indistinguishable from "confirmed with evidence".
 export async function confirmChannelPosted(
   tenantId: number,
   jobId: number,
   actorUserId: number,
   workerId: string,
+  evidence: ConfirmPostedEvidence | null,
 ): Promise<ConfirmChannelResult> {
   const client = await db.connect();
 
@@ -463,6 +534,18 @@ export async function confirmChannelPosted(
     if (!job || !job.scheduled_post_id) {
       await client.query("ROLLBACK");
       return { outcome: "not_found" };
+    }
+
+    // Round 5 corrective audit (2026-08-28): a job can still show
+    // 'needs_review' after its OWN schedule was already cancelled --
+    // cancelSchedule only ever touches studio_scheduled_posts, never the
+    // underlying publishing_jobs row, so the two can drift apart. Once
+    // the schedule is cancelled, no further job-state mutation through
+    // this action is valid; reject outright rather than silently
+    // resurrecting a cancelled schedule's job.
+    if (job.scheduled_post_status === "cancelled") {
+      await client.query("ROLLBACK");
+      return { outcome: "conflict", currentStatus: "cancelled" };
     }
 
     if (job.status !== "needs_review") {
@@ -481,12 +564,23 @@ export async function confirmChannelPosted(
     }
 
     const scheduledPostId = Number(job.scheduled_post_id);
+    const { hasEvidence, evidenceUrl, evidenceNote } = normalizeEvidence(evidence);
 
     await logEvent(client, {
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
-      detail: { actorUserId, action: "confirmed_posted", jobId },
+      detail: {
+        actorUserId,
+        action: "confirmed_posted",
+        jobId,
+        previousStatus: "needs_review",
+        nextStatus: "posted",
+        reason: "Owner manually verified the post is live on the platform",
+        hasEvidence,
+        evidenceUrl,
+        evidenceNote,
+      },
     });
 
     await reopenScheduleIfTerminal(client, scheduledPostId);
@@ -541,6 +635,13 @@ export async function confirmChannelNotPosted(
       return { outcome: "not_found" };
     }
 
+    // Same cancelled-schedule guard as confirmChannelPosted -- see its
+    // own comment.
+    if (job.scheduled_post_status === "cancelled") {
+      await client.query("ROLLBACK");
+      return { outcome: "conflict", currentStatus: "cancelled" };
+    }
+
     if (job.status !== "needs_review") {
       await client.query("ROLLBACK");
       return { outcome: "conflict", currentStatus: job.status };
@@ -567,7 +668,14 @@ export async function confirmChannelNotPosted(
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
-      detail: { actorUserId, action: "confirmed_not_posted", jobId },
+      detail: {
+        actorUserId,
+        action: "confirmed_not_posted",
+        jobId,
+        previousStatus: "needs_review",
+        nextStatus: "failed",
+        reason: "Owner manually verified no post exists on the platform; marked retriable, not retried automatically",
+      },
     });
 
     await reopenScheduleIfTerminal(client, scheduledPostId);
@@ -626,6 +734,7 @@ export async function manualRetryJob(
     social_account_id: string;
     caption: string | null;
     scheduled_post_id: string | null;
+    scheduled_post_status: string | null;
     scheduled_post_studio_asset_id: string | null;
     scheduled_post_scheduled_at: string | null;
     auto_publish_consent_fingerprint: string | null;
@@ -641,7 +750,8 @@ export async function manualRetryJob(
   }>(
     `
       SELECT pj.id, pj.tenant_id, pj.status, pj.social_account_id, pj.caption,
-             ssp.id AS scheduled_post_id, ssp.studio_asset_id AS scheduled_post_studio_asset_id,
+             ssp.id AS scheduled_post_id, ssp.status AS scheduled_post_status,
+             ssp.studio_asset_id AS scheduled_post_studio_asset_id,
              ssp.scheduled_at AS scheduled_post_scheduled_at,
              ssp.auto_publish_consent_fingerprint, ssp.auto_publish_consent_timezone,
              ssp.auto_publish_consent_version,
@@ -650,7 +760,7 @@ export async function manualRetryJob(
              pj.post_group_id
       FROM publishing_jobs pj
       JOIN social_accounts sa ON sa.id = pj.social_account_id
-      LEFT JOIN studio_scheduled_posts ssp ON ssp.post_group_id = pj.post_group_id
+      LEFT JOIN studio_scheduled_posts ssp ON ssp.post_group_id = pj.post_group_id AND ssp.tenant_id = pj.tenant_id
       LEFT JOIN studio_assets asset ON asset.id = ssp.studio_asset_id
       WHERE pj.id = $1 AND pj.tenant_id = $2;
     `,
@@ -664,6 +774,23 @@ export async function manualRetryJob(
   }
 
   const scheduledPostId = Number(row.scheduled_post_id);
+
+  // Round 5 corrective audit (2026-08-28): the schedule this job belongs
+  // to must itself be in a state where a retry is meaningful --
+  // specifically NOT 'cancelled'. cancelSchedule only ever touches
+  // studio_scheduled_posts, never the underlying publishing_jobs row, so
+  // a job can still show 'failed'+retriable (retry-eligible by its OWN
+  // status alone) after its schedule was already cancelled. Without this
+  // check, a stale UI tab or a direct API call against that job id could
+  // reach a REAL Provider call for a schedule the Owner already cancelled
+  // -- exactly the class of bug this audit was asked to find. The
+  // allowlist mirrors reopenScheduleIfTerminal's own FROM-states plus
+  // 'publishing' (already-open, no reopen needed).
+  const RETRY_ELIGIBLE_SCHEDULE_STATUSES = new Set(["publishing", "failed", "partially_failed", "needs_review"]);
+
+  if (!row.scheduled_post_status || !RETRY_ELIGIBLE_SCHEDULE_STATUSES.has(row.scheduled_post_status)) {
+    return { outcome: "not_eligible", currentStatus: row.scheduled_post_status ?? "unknown" };
+  }
 
   // Same fingerprint re-check as post-now/reschedule -- item 9's own
   // general requirement ("ตรวจ plan/consent/fingerprint ก่อน action ที่
@@ -723,7 +850,17 @@ export async function manualRetryJob(
 
   await db.query(
     `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'retried_manual', $3::jsonb);`,
-    [scheduledPostId, tenantId, JSON.stringify({ actorUserId, jobId, outcome: outcome.outcome })],
+    [
+      scheduledPostId,
+      tenantId,
+      JSON.stringify({
+        actorUserId,
+        jobId,
+        previousStatus: row.status,
+        nextStatus: outcome.outcome,
+        reason: "Owner-initiated manual retry",
+      }),
+    ],
   );
 
   await finalizeScheduleAggregate({

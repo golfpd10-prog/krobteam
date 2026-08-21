@@ -16,6 +16,12 @@ const PUBLIC_PATHS = new Set([
   "/terms",
   "/data-deletion",
   "/contact",
+  // TikTok for Developers domain verification (Content Posting API app,
+  // separate credentials from the existing TikTok Shop integration) --
+  // TikTok's verifier fetches this with no session/cookies at all, same
+  // reasoning as the Facebook/TikTok App Review paths below. Static file
+  // lives at public/tiktokZF4W1UVWQRd4s933i8SwRF9GF3bJeaOn.txt.
+  "/tiktokZF4W1UVWQRd4s933i8SwRF9GF3bJeaOn.txt",
 ]);
 
 function isPublicPath(pathname: string): boolean {

@@ -2,9 +2,24 @@ import { randomBytes } from "node:crypto";
 
 import { db } from "@/lib/db";
 import { hashIdempotencyPayload, isUniqueViolationOn } from "@/lib/idempotency";
+import { createNotification, getScheduleNotificationContext } from "@/lib/notifications";
 import { describePublishError, publishToChannel } from "@/lib/publishing-job";
 import { classifyPublishError } from "@/lib/provider-outcome-classification";
 import { decryptToken } from "@/lib/token-encryption";
+
+// Round 7 (2026-08-30): a notification failure must never roll back or
+// throw out of an otherwise-successful pipeline step (requirement E11) --
+// every notify*() call site in this file wraps createNotification in this
+// helper instead of awaiting it bare, so a broken notifications table (or
+// any other unexpected error) never surfaces as a publish-pipeline
+// failure to the worker/manual-recovery caller above it.
+async function notifySafely(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch {
+    // Deliberately swallowed -- see the comment above.
+  }
+}
 
 // post_groups.created_by / publishing_jobs.created_by are NOT NULL FKs to
 // users, but studio_scheduled_posts carries no user/creator column at
@@ -255,16 +270,23 @@ export function computeAggregateParentStatus(
   return "partially_failed";
 }
 
+// Round 7 (2026-08-30): now RETURNING id -- notification hook sites derive
+// their dedup_key from this specific event row's id, so a genuinely new
+// occurrence of the same event_type for the same schedule (e.g. 'failed'
+// reached a second time after a manual retry) gets its own distinct key
+// rather than colliding with the earlier notification.
 async function logEvent(params: {
   scheduledPostId: number;
   tenantId: number;
   eventType: string;
   detail: Record<string, unknown>;
-}): Promise<void> {
-  await db.query(
-    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, $3, $4::jsonb);`,
+}): Promise<number> {
+  const result = await db.query<{ id: string }>(
+    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, $3, $4::jsonb) RETURNING id;`,
     [params.scheduledPostId, params.tenantId, params.eventType, JSON.stringify(params.detail)],
   );
+
+  return Number(result.rows[0].id);
 }
 
 export type PreparedPostGroup = {
@@ -748,11 +770,79 @@ export async function finalizeScheduleAggregate(params: {
   );
 
   if (updated.rowCount && updated.rowCount > 0) {
-    await logEvent({
+    const eventId = await logEvent({
       scheduledPostId: params.scheduledPostId,
       tenantId: params.tenantId,
       eventType: aggregate === "partially_failed" ? "publishing_partially_failed" : "publishing_completed",
       detail: { aggregateStatus: aggregate, jobCount: jobs.length, workerId: params.workerId },
+    });
+
+    // Covers 4 of the 11 required events (schedule_published,
+    // schedule_partially_failed, schedule_failed, schedule_needs_review)
+    // from ONE hook, regardless of whether the automatic worker or a
+    // manual-recovery action (confirm-posted/confirm-not-posted/manual
+    // retry) triggered this settle -- both paths funnel through this same
+    // function. dedup_key is tied to the fresh scheduled_post_events row
+    // just inserted above, which only happens once per real UPDATE
+    // (guarded by the WHERE clause / rowCount check), so a crash-retry of
+    // the SAME settle never double-notifies for the three terminal
+    // aggregates (published/failed/partially_failed, which can each only
+    // be reached once per schedule lifetime absent an explicit reopen).
+    // needs_review is a disclosed exception -- see this function's own
+    // Round 5 comment on why its WHERE clause allows a self-transition;
+    // a crash between this INSERT and the notification below could in
+    // theory produce an extra (still contextually correct, non-corrupting)
+    // needs_review notification on retry. Documented, not solved here.
+    await notifySafely(async () => {
+      const context = await getScheduleNotificationContext(params.tenantId, params.scheduledPostId);
+      if (!context) return;
+
+      const targetUrl = `/app/agenda-cmo/${params.scheduledPostId}`;
+      const dedupKey = `schedule_finalize:${params.scheduledPostId}:${eventId}`;
+
+      if (aggregate === "published") {
+        await createNotification(db, {
+          tenantId: params.tenantId,
+          data: { type: "schedule_published", pageName: context.pageName },
+          targetUrl,
+          scheduledPostId: params.scheduledPostId,
+          socialAccountId: context.socialAccountId,
+          dedupKey,
+        });
+      } else if (aggregate === "partially_failed") {
+        const failedCount = jobs.filter((job) => job.status === "failed").length;
+        await createNotification(db, {
+          tenantId: params.tenantId,
+          data: {
+            type: "schedule_partially_failed",
+            pageName: context.pageName,
+            failedCount,
+            totalCount: jobs.length,
+          },
+          targetUrl,
+          scheduledPostId: params.scheduledPostId,
+          socialAccountId: context.socialAccountId,
+          dedupKey,
+        });
+      } else if (aggregate === "failed") {
+        await createNotification(db, {
+          tenantId: params.tenantId,
+          data: { type: "schedule_failed", pageName: context.pageName },
+          targetUrl,
+          scheduledPostId: params.scheduledPostId,
+          socialAccountId: context.socialAccountId,
+          dedupKey,
+        });
+      } else if (aggregate === "needs_review") {
+        await createNotification(db, {
+          tenantId: params.tenantId,
+          data: { type: "schedule_needs_review", pageName: context.pageName },
+          targetUrl,
+          scheduledPostId: params.scheduledPostId,
+          socialAccountId: context.socialAccountId,
+          dedupKey,
+        });
+      }
     });
   }
 

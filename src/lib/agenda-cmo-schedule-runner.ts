@@ -7,6 +7,17 @@ import {
   preparePostGroupForSchedule,
 } from "@/lib/agenda-cmo-publish-execution";
 import { readMediaFileFromUrl } from "@/lib/media-storage";
+import { createNotification, getScheduleNotificationContext } from "@/lib/notifications";
+
+// Round 7 (2026-08-30): same "swallow, never throw" contract as the other
+// two hook sites (agenda-cmo-worker.ts, agenda-cmo-publish-execution.ts).
+async function notifySafely(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch {
+    // Deliberately swallowed.
+  }
+}
 
 // Agenda CMO auto-publish worker, Round 3 (2026-08-23): orchestrates one
 // claimed studio_scheduled_posts row through pre-flight -> prepare ->
@@ -24,19 +35,26 @@ async function logEvent(params: {
   tenantId: number;
   eventType: string;
   detail: Record<string, unknown>;
-}): Promise<void> {
-  await db.query(
-    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, $3, $4::jsonb);`,
+}): Promise<number> {
+  const result = await db.query<{ id: string }>(
+    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, $3, $4::jsonb) RETURNING id;`,
     [params.scheduledPostId, params.tenantId, params.eventType, JSON.stringify(params.detail)],
   );
+
+  return Number(result.rows[0].id);
 }
 
+// Returns the new scheduled_post_events.id when a real transition
+// happened (used as the notification dedup_key anchor by the two
+// call sites below that notify), or null when the UPDATE's WHERE clause
+// didn't match (already blocked / raced with something else -- no new
+// event, so no new notification either).
 async function blockSchedule(params: {
   scheduledPostId: number;
   tenantId: number;
   reason: string;
   fromStatuses: string[];
-}): Promise<void> {
+}): Promise<number | null> {
   const updated = await db.query(
     `
       UPDATE studio_scheduled_posts
@@ -47,13 +65,15 @@ async function blockSchedule(params: {
   );
 
   if (updated.rowCount && updated.rowCount > 0) {
-    await logEvent({
+    return await logEvent({
       scheduledPostId: params.scheduledPostId,
       tenantId: params.tenantId,
       eventType: "blocked",
       detail: { reason: params.reason },
     });
   }
+
+  return null;
 }
 
 type ScheduleForExecution = {
@@ -137,12 +157,28 @@ export async function executeClaimedSchedule(params: {
   // schema today -- there is no separate billing-plan-lapse column) --
   // disclosed simplification, not a guess dressed up as certainty.
   if (schedule.tenant_status !== "active") {
-    await blockSchedule({
+    const eventId = await blockSchedule({
       scheduledPostId: params.scheduledPostId,
       tenantId,
       reason: "tenant_inactive",
       fromStatuses: claimableStatuses,
     });
+
+    if (eventId !== null) {
+      await notifySafely(async () => {
+        const context = await getScheduleNotificationContext(tenantId, params.scheduledPostId);
+        if (!context) return;
+
+        await createNotification(db, {
+          tenantId,
+          data: { type: "schedule_blocked_plan", pageName: context.pageName },
+          targetUrl: `/app/agenda-cmo/${params.scheduledPostId}`,
+          scheduledPostId: params.scheduledPostId,
+          socialAccountId: context.socialAccountId,
+          dedupKey: `schedule_blocked_plan:${params.scheduledPostId}:${eventId}`,
+        });
+      });
+    }
 
     return { outcome: "blocked", reason: "tenant_inactive" };
   }
@@ -151,12 +187,28 @@ export async function executeClaimedSchedule(params: {
     schedule.expires_at !== null && new Date(schedule.expires_at).getTime() <= Date.now();
 
   if (schedule.account_status === "inactive" || isPastExpiry) {
-    await blockSchedule({
+    const eventId = await blockSchedule({
       scheduledPostId: params.scheduledPostId,
       tenantId,
       reason: "connection_expired",
       fromStatuses: claimableStatuses,
     });
+
+    if (eventId !== null) {
+      await notifySafely(async () => {
+        const context = await getScheduleNotificationContext(tenantId, params.scheduledPostId);
+        if (!context) return;
+
+        await createNotification(db, {
+          tenantId,
+          data: { type: "schedule_blocked_connection", pageName: context.pageName },
+          targetUrl: `/app/agenda-cmo/${params.scheduledPostId}`,
+          scheduledPostId: params.scheduledPostId,
+          socialAccountId: context.socialAccountId,
+          dedupKey: `schedule_blocked_connection:${params.scheduledPostId}:${eventId}`,
+        });
+      });
+    }
 
     return { outcome: "blocked", reason: "connection_expired" };
   }

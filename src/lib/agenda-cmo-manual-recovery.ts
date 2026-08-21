@@ -8,6 +8,18 @@ import { executeClaimedSchedule } from "@/lib/agenda-cmo-schedule-runner";
 import { OVERDUE_THRESHOLD_MS } from "@/lib/agenda-cmo-worker";
 import { db } from "@/lib/db";
 import { readMediaFileFromUrl } from "@/lib/media-storage";
+import { createNotification, getScheduleNotificationContext } from "@/lib/notifications";
+
+// Round 7 (2026-08-30): same "swallow, never throw" contract as every
+// other hook site this round -- a notification failure must never fail
+// an otherwise-successful manual action the Owner just took.
+async function notifySafely(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch {
+    // Deliberately swallowed.
+  }
+}
 
 // Agenda CMO auto-publish worker, Round 5 (2026-08-27): "Status & Manual
 // Recovery UX". Everything in this file is an OWNER-INITIATED action on a
@@ -37,11 +49,13 @@ export class ManualActionError extends Error {
 async function logEvent(
   executor: Pick<typeof db, "query">,
   params: { scheduledPostId: number; tenantId: number; eventType: string; detail: Record<string, unknown> },
-): Promise<void> {
-  await executor.query(
-    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, $3, $4::jsonb);`,
+): Promise<number> {
+  const result = await executor.query<{ id: string }>(
+    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, $3, $4::jsonb) RETURNING id;`,
     [params.scheduledPostId, params.tenantId, params.eventType, JSON.stringify(params.detail)],
   );
+
+  return Number(result.rows[0].id);
 }
 
 const OVERDUE_BLOCK_REASON = "overdue_threshold_exceeded";
@@ -128,7 +142,7 @@ export async function cancelSchedule(
       return { outcome: "conflict", currentStatus: row.status };
     }
 
-    await logEvent(client, {
+    const eventId = await logEvent(client, {
       scheduledPostId,
       tenantId,
       eventType: "cancelled",
@@ -141,6 +155,20 @@ export async function cancelSchedule(
     });
 
     await client.query("COMMIT");
+
+    await notifySafely(async () => {
+      const context = await getScheduleNotificationContext(tenantId, scheduledPostId);
+      if (!context) return;
+
+      await createNotification(db, {
+        tenantId,
+        data: { type: "schedule_cancelled", pageName: context.pageName, reason },
+        targetUrl: `/app/agenda-cmo/${scheduledPostId}`,
+        scheduledPostId,
+        socialAccountId: context.socialAccountId,
+        dedupKey: `schedule_cancelled:${scheduledPostId}:${eventId}`,
+      });
+    });
 
     return { outcome: "cancelled" };
   } catch (error) {
@@ -394,7 +422,7 @@ export async function rescheduleBlockedSchedule(
       isLegacy: false,
     });
 
-    await logEvent(client, {
+    const eventId = await logEvent(client, {
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
@@ -409,6 +437,20 @@ export async function rescheduleBlockedSchedule(
     });
 
     await client.query("COMMIT");
+
+    await notifySafely(async () => {
+      const context = await getScheduleNotificationContext(tenantId, scheduledPostId);
+      if (!context) return;
+
+      await createNotification(db, {
+        tenantId,
+        data: { type: "schedule_rescheduled", pageName: context.pageName },
+        targetUrl: `/app/agenda-cmo/${scheduledPostId}`,
+        scheduledPostId,
+        socialAccountId: context.socialAccountId,
+        dedupKey: `schedule_rescheduled:${scheduledPostId}:${eventId}`,
+      });
+    });
 
     return { outcome: "rescheduled" };
   } catch (error) {
@@ -566,7 +608,7 @@ export async function confirmChannelPosted(
     const scheduledPostId = Number(job.scheduled_post_id);
     const { hasEvidence, evidenceUrl, evidenceNote } = normalizeEvidence(evidence);
 
-    await logEvent(client, {
+    const eventId = await logEvent(client, {
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
@@ -586,6 +628,25 @@ export async function confirmChannelPosted(
     await reopenScheduleIfTerminal(client, scheduledPostId);
 
     await client.query("COMMIT");
+
+    // Distinct from finalizeScheduleAggregate's own schedule_published
+    // notification below (event #1 in this round's list, "post
+    // succeeded") -- this one is event #9, "user confirmed posted": the
+    // fact that a HUMAN made this determination, not the automated
+    // pipeline. Both are required, both fire, on separate dedup keys.
+    await notifySafely(async () => {
+      const context = await getScheduleNotificationContext(tenantId, scheduledPostId);
+      if (!context) return;
+
+      await createNotification(db, {
+        tenantId,
+        data: { type: "schedule_confirmed_posted", pageName: context.pageName },
+        targetUrl: `/app/agenda-cmo/${scheduledPostId}`,
+        scheduledPostId,
+        socialAccountId: context.socialAccountId,
+        dedupKey: `schedule_confirmed_posted:${scheduledPostId}:${eventId}`,
+      });
+    });
 
     const postGroup = await db.query<{ post_group_id: string }>(
       `SELECT post_group_id FROM studio_scheduled_posts WHERE id = $1;`,
@@ -664,7 +725,7 @@ export async function confirmChannelNotPosted(
 
     const scheduledPostId = Number(job.scheduled_post_id);
 
-    await logEvent(client, {
+    const eventId = await logEvent(client, {
       scheduledPostId,
       tenantId,
       eventType: "manual_action",
@@ -681,6 +742,20 @@ export async function confirmChannelNotPosted(
     await reopenScheduleIfTerminal(client, scheduledPostId);
 
     await client.query("COMMIT");
+
+    await notifySafely(async () => {
+      const context = await getScheduleNotificationContext(tenantId, scheduledPostId);
+      if (!context) return;
+
+      await createNotification(db, {
+        tenantId,
+        data: { type: "schedule_confirmed_not_posted", pageName: context.pageName },
+        targetUrl: `/app/agenda-cmo/${scheduledPostId}`,
+        scheduledPostId,
+        socialAccountId: context.socialAccountId,
+        dedupKey: `schedule_confirmed_not_posted:${scheduledPostId}:${eventId}`,
+      });
+    });
 
     const postGroup = await db.query<{ post_group_id: string }>(
       `SELECT post_group_id FROM studio_scheduled_posts WHERE id = $1;`,
@@ -848,8 +923,8 @@ export async function manualRetryJob(
     return { outcome: "not_eligible", currentStatus: row.status };
   }
 
-  await db.query(
-    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'retried_manual', $3::jsonb);`,
+  const retriedEventResult = await db.query<{ id: string }>(
+    `INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail) VALUES ($1, $2, 'retried_manual', $3::jsonb) RETURNING id;`,
     [
       scheduledPostId,
       tenantId,
@@ -862,6 +937,25 @@ export async function manualRetryJob(
       }),
     ],
   );
+  const retriedEventId = Number(retriedEventResult.rows[0].id);
+
+  // Event #11 ("user triggered retry") -- distinct from whatever terminal
+  // notification finalizeScheduleAggregate below fires if this retry
+  // resolves the schedule, same "both fire, separate dedup keys" pattern
+  // as confirmChannelPosted.
+  await notifySafely(async () => {
+    const context = await getScheduleNotificationContext(tenantId, scheduledPostId);
+    if (!context) return;
+
+    await createNotification(db, {
+      tenantId,
+      data: { type: "schedule_retried_manually", pageName: context.pageName, outcome: outcome.outcome },
+      targetUrl: `/app/agenda-cmo/${scheduledPostId}`,
+      scheduledPostId,
+      socialAccountId: context.socialAccountId,
+      dedupKey: `schedule_retried_manually:${scheduledPostId}:${retriedEventId}`,
+    });
+  });
 
   await finalizeScheduleAggregate({
     scheduledPostId,

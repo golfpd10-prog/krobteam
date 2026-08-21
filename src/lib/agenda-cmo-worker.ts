@@ -6,6 +6,18 @@ import {
   resumeStalePublishingSchedules,
   runRetrySweep,
 } from "@/lib/agenda-cmo-schedule-runner";
+import { createNotification, getScheduleNotificationContext } from "@/lib/notifications";
+
+// Round 7 (2026-08-30): same "swallow, never throw" contract as
+// agenda-cmo-publish-execution.ts's own notifySafely -- a notification
+// failure must never fail an otherwise-successful worker sweep.
+async function notifySafely(fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch {
+    // Deliberately swallowed.
+  }
+}
 
 // Agenda CMO auto-publish worker -- Round 2 (2026-08-22, corrective audit
 // applied same day) added the claim mechanism. Round 3 (2026-08-23) adds
@@ -309,11 +321,16 @@ async function blockOverdueSchedules(params: {
       [params.overdueThresholdMs],
     );
 
+    // Round 7 (2026-08-30): event ids captured here, notifications created
+    // AFTER commit (below) -- see that block's own comment for why.
+    const eventIds: number[] = [];
+
     for (const row of blockedRows.rows) {
-      await client.query(
+      const eventRow = await client.query<{ id: string }>(
         `
           INSERT INTO scheduled_post_events (scheduled_post_id, tenant_id, event_type, detail)
-          VALUES ($1, $2, 'blocked', $3::jsonb);
+          VALUES ($1, $2, 'blocked', $3::jsonb)
+          RETURNING id;
         `,
         [
           row.id,
@@ -325,14 +342,42 @@ async function blockOverdueSchedules(params: {
           }),
         ],
       );
+
+      eventIds.push(Number(eventRow.rows[0].id));
     }
 
     await client.query("COMMIT");
 
-    return blockedRows.rows.map((row) => ({
+    const blocked = blockedRows.rows.map((row) => ({
       id: Number(row.id),
       tenantId: Number(row.tenant_id),
     }));
+
+    // Notification creation happens strictly AFTER the COMMIT above and
+    // through the plain db pool (not this function's own transaction
+    // client) -- the block itself must never roll back because a
+    // notification write failed (requirement E11, generalized here beyond
+    // just "post result" to any otherwise-successful worker action).
+    for (let i = 0; i < blocked.length; i += 1) {
+      const schedule = blocked[i];
+      const eventId = eventIds[i];
+
+      await notifySafely(async () => {
+        const context = await getScheduleNotificationContext(schedule.tenantId, schedule.id);
+        if (!context) return;
+
+        await createNotification(db, {
+          tenantId: schedule.tenantId,
+          data: { type: "schedule_blocked_overdue", pageName: context.pageName },
+          targetUrl: `/app/agenda-cmo/${schedule.id}`,
+          scheduledPostId: schedule.id,
+          socialAccountId: context.socialAccountId,
+          dedupKey: `schedule_blocked_overdue:${schedule.id}:${eventId}`,
+        });
+      });
+    }
+
+    return blocked;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;

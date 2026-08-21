@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 
 import { useMobileSidebar } from "@/components/layout/MobileSidebarProvider";
+import NotificationBell from "@/components/layout/NotificationBell";
 import { resolveCompanyLogo } from "@/lib/company-logo";
 
 // Mirrors docs/owner-mode-mockup-v3.html's `titles` object exactly -- the
@@ -62,11 +63,13 @@ export default function OwnerTopbar({
   email,
   logoKey,
   logoUrl,
+  tenantId,
 }: {
   tenantName: string | null;
   email: string;
   logoKey: string | null;
   logoUrl: string | null;
+  tenantId: number | null;
 }) {
   const pathname = usePathname();
   const matched = PAGE_TITLES.find((entry) =>
@@ -114,6 +117,8 @@ export default function OwnerTopbar({
       </div>
 
       <div className="flex min-w-0 items-center gap-2.5">
+        <NotificationBell tenantId={tenantId} />
+
         <div className="min-w-0 text-right text-[12.5px] text-owner-ink-2">
           <b className="block truncate text-[13px] text-owner-ink">
             {tenantName ?? "โหมดพรีวิวแอดมิน"}

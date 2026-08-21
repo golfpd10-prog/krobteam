@@ -47,6 +47,7 @@ export default async function OwnerLayout({
               email={user.email}
               logoKey={companyInfo?.logoKey ?? null}
               logoUrl={companyInfo?.logoUrl ?? null}
+              tenantId={user.tenantId}
             />
 
             <main className="min-w-0 flex-1 overflow-x-hidden">

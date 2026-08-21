@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import AgendaCmoView from "@/components/agenda-cmo/AgendaCmoView";
 import AdminPreviewNotice from "@/components/layout/AdminPreviewNotice";
 import { db } from "@/lib/db";
@@ -39,6 +41,11 @@ export default async function AgendaCmoPage() {
   ]);
 
   return (
-    <AgendaCmoView tenantId={user.tenantId} plan={plan} initialPosts={posts} />
+    // Suspense boundary required by useSearchParams() -- see
+    // AgendaCmoView.tsx's own comment on its Round 7 deep-link handling
+    // (?status=...), same pattern as BillingView.tsx's page.tsx.
+    <Suspense fallback={null}>
+      <AgendaCmoView tenantId={user.tenantId} plan={plan} initialPosts={posts} />
+    </Suspense>
   );
 }

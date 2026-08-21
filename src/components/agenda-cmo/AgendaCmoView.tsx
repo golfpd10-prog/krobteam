@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { SCHEDULE_STATUS_PRESENTATION } from "@/lib/agenda-cmo-status-labels";
+import { isOverdueBlocked, SCHEDULE_STATUS_PRESENTATION } from "@/lib/agenda-cmo-status-labels";
 import { planIncludesDepartment } from "@/lib/plan-access";
 import type { ScheduledPost } from "@/lib/studio-schedule-types";
 
@@ -627,6 +628,23 @@ export default function AgendaCmoView({
     new Set(),
   );
 
+  // Round 7 (2026-08-30): deep links from the Notification Center / Morning
+  // Brief preview (?status=pending_review|today|tomorrow|failed|needs_review|overdue)
+  // land here. Same useSearchParams()-driven lazy-initial-state pattern as
+  // BillingView.tsx's own ?tab= handling (its page.tsx wraps it in
+  // <Suspense>, and AgendaCmoPage now does the same) -- computed once
+  // synchronously during the initial render, not in an effect, so there's
+  // no react-hooks/set-state-in-effect violation and no extra render
+  // needed to pick it up. Doesn't touch pageFilter/productFilter/
+  // statusFilter/workflowTab at all -- see deepLinkFilteredPosts below,
+  // which bypasses those entirely so the deep link shows exactly what it
+  // promised, independent of whatever tab the Owner had open before. `view`
+  // already defaults to "list", so no separate reset is needed for it.
+  const searchParams = useSearchParams();
+  const [deepLinkStatus, setDeepLinkStatus] = useState<string | null>(() =>
+    searchParams.get("status"),
+  );
+
   useEffect(() => {
     if (!hasGrowthAccess) {
       return;
@@ -814,6 +832,57 @@ export default function AgendaCmoView({
       ),
     [filteredPosts, loggedPosts, workflowTab],
   );
+
+  // Deep-link filter (see the effect above) -- bypasses pageFilter/
+  // productFilter/search/statusFilter/workflowTab on purpose: those are
+  // legacy list-view concepts keyed on reviewStatus/loggedPosts, which
+  // don't reliably bucket the worker's real ScheduledPostStatus values
+  // (a 'needs_review' or 'blocked' post can land in any workflowTab
+  // depending on unrelated reviewStatus/loggedPost state) -- see
+  // getWorkflowTab's own logic above. A deep link promising "5 needs review"
+  // must show exactly those 5, not whatever subset happens to also match
+  // today's tab selection.
+  const deepLinkFilteredPosts = useMemo(() => {
+    if (!deepLinkStatus) return null;
+
+    const nowMs = now.getTime();
+    const todayKey = new Date(nowMs).toDateString();
+    const tomorrowKey = new Date(nowMs + 24 * 60 * 60 * 1000).toDateString();
+
+    return posts.filter((post) => {
+      switch (deepLinkStatus) {
+        case "pending_review":
+          return post.reviewStatus === "pending";
+        case "today":
+          return (
+            post.status === "scheduled" &&
+            new Date(post.scheduledAt).toDateString() === todayKey
+          );
+        case "tomorrow":
+          return (
+            post.status === "scheduled" &&
+            new Date(post.scheduledAt).toDateString() === tomorrowKey
+          );
+        case "failed":
+          return post.status === "failed";
+        case "needs_review":
+          return post.status === "needs_review";
+        case "overdue":
+          return isOverdueBlocked(post.status, post.errorMessage);
+        default:
+          return true;
+      }
+    });
+  }, [deepLinkStatus, posts, now]);
+
+  const DEEP_LINK_LABEL: Record<string, string> = {
+    pending_review: "รอตรวจ",
+    today: "โพสต์วันนี้",
+    tomorrow: "โพสต์พรุ่งนี้",
+    failed: "ล้มเหลว",
+    needs_review: "ต้องตรวจสอบผล",
+    overdue: "เลยกำหนด (บล็อก)",
+  };
 
   const filteredLoggedPosts = useMemo(() => {
     return loggedPosts.filter(
@@ -1044,7 +1113,22 @@ export default function AgendaCmoView({
 
       {view === "calendar" && !hasGrowthAccess && <GrowthUpsellNote />}
 
-      {view === "list" && posts.length > 0 && (
+      {view === "list" && deepLinkStatus && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-owner-brand-soft bg-owner-plane px-3 py-2">
+          <span className="text-[12.5px] font-semibold text-owner-ink">
+            กรองตาม: {DEEP_LINK_LABEL[deepLinkStatus] ?? deepLinkStatus}
+          </span>
+          <button
+            type="button"
+            onClick={() => setDeepLinkStatus(null)}
+            className="text-[12.5px] text-owner-brand"
+          >
+            ล้างตัวกรอง
+          </button>
+        </div>
+      )}
+
+      {view === "list" && !deepLinkStatus && posts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
           {(Object.keys(WORKFLOW_TAB_LABEL) as WorkflowTab[]).map((tab) => (
             <button
@@ -1063,7 +1147,7 @@ export default function AgendaCmoView({
         </div>
       )}
 
-      {view === "list" && posts.length > 0 && (
+      {view === "list" && !deepLinkStatus && posts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-owner-plane px-2.5 py-1 text-[12px] font-semibold text-owner-ink-2">
             กำลังจะถึง {listStatusSummary.upcoming}
@@ -1080,13 +1164,13 @@ export default function AgendaCmoView({
             ยังไม่มีโพสต์ที่ตั้งเวลาไว้ — ไปที่ Studio &gt; โพสต์ แล้วกด
             &quot;ตั้งเวลา&quot; เพื่อเพิ่มรายการที่นี่
           </div>
-        ) : workflowFilteredPosts.length === 0 ? (
+        ) : (deepLinkFilteredPosts ?? workflowFilteredPosts).length === 0 ? (
           <div className="rounded-[14px] border border-dashed border-owner-border bg-owner-plane px-5 py-10 text-center text-[13px] text-owner-muted">
             ไม่มีรายการที่ตรงกับตัวกรองที่เลือก
           </div>
         ) : (
           <div className="space-y-2.5">
-            {workflowFilteredPosts.map((post) => (
+            {(deepLinkFilteredPosts ?? workflowFilteredPosts).map((post) => (
               <PostCard
                 key={post.id}
                 post={post}

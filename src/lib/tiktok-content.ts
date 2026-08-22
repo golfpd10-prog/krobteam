@@ -49,12 +49,12 @@ export class TikTokContentError extends Error {
 // the credential pair that can only ever reach Target-User test accounts
 // rather than the one that can post to real sellers' TikTok accounts.
 // Only the literal string "false" (case-insensitive) opts into production.
-function useSandboxCredentials(): boolean {
+function isSandboxModeEnabled(): boolean {
   return process.env.TIKTOK_CONTENT_USE_SANDBOX?.trim().toLowerCase() !== "false";
 }
 
 function requireCredentials(): { clientKey: string; clientSecret: string } {
-  const sandbox = useSandboxCredentials();
+  const sandbox = isSandboxModeEnabled();
 
   const clientKey = (
     sandbox
@@ -291,9 +291,45 @@ export async function queryCreatorInfo(
   };
 }
 
+// TikTok's own hard ceiling for a single video via the Content Posting
+// API (FILE_UPLOAD or PULL_FROM_URL) -- confirmed against TikTok's Media
+// Transfer Guide, 2026-09-03. Not enforced here as a throw -- this app's
+// own MAX_FILE_SIZE (publishing/post/route.ts) is far below it (200MB),
+// so TikTok's 4GB ceiling is never actually the binding constraint;
+// exported only so a future caller can reference the real number instead
+// of a guess if that app-level cap is ever raised again.
+export const TIKTOK_MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024 * 1024;
+
+const MAX_CHUNK_SIZE_BYTES = 64 * 1024 * 1024;
+
+type ChunkPlan = { chunkSize: number; totalChunkCount: number };
+
+// TikTok's own chunking rules (Media Transfer Guide): each chunk must be
+// 5MB-64MB, except the final chunk, which may run up to 128MB to absorb
+// the remainder; a video no larger than one chunk (<=64MB, not just the
+// <5MB some third-party guides describe) is uploaded whole, as a single
+// chunk equal to the video's own size.
+//
+// For anything larger, this fixes chunk_size at the 64MB ceiling and lets
+// total_chunk_count = floor(video_size / chunk_size) per TikTok's own
+// formula -- by construction the leftover final chunk is always in
+// [chunkSize, 2*chunkSize), i.e. at most ~127MB here, comfortably inside
+// TikTok's 128MB final-chunk allowance without any special-casing.
+function planChunks(videoSizeBytes: number): ChunkPlan {
+  if (videoSizeBytes <= MAX_CHUNK_SIZE_BYTES) {
+    return { chunkSize: videoSizeBytes, totalChunkCount: 1 };
+  }
+
+  const totalChunkCount = Math.floor(videoSizeBytes / MAX_CHUNK_SIZE_BYTES);
+
+  return { chunkSize: MAX_CHUNK_SIZE_BYTES, totalChunkCount };
+}
+
 export type InboxVideoInitResult = {
   publishId: string;
   uploadUrl: string | null;
+  chunkSize: number;
+  totalChunkCount: number;
 };
 
 // Draft-to-inbox upload (video.upload scope) -- NOT Direct Post. Lands in
@@ -303,17 +339,13 @@ export type InboxVideoInitResult = {
 //
 // FILE_UPLOAD only (see this module's own top comment for why: PULL_FROM_
 // URL needs confirmed domain verification, not yet confirmed as of this
-// build). TikTok requires chunk_size between 5MB-64MB and, for a single
-// chunk, video_size === chunk_size with total_chunk_count = 1 -- valid
-// for any file up to 64MB. This app's own publish route already caps
-// uploads at 50MB (MAX_FILE_SIZE in publishing/post/route.ts), so every
-// call here is always single-chunk; multi-chunk upload is intentionally
-// not implemented since nothing in this codebase can produce a file large
-// enough to need it.
+// build).
 export async function initInboxVideoUpload(args: {
   accessToken: string;
   videoSizeBytes: number;
 }): Promise<InboxVideoInitResult> {
+  const { chunkSize, totalChunkCount } = planChunks(args.videoSizeBytes);
+
   const data = await apiPost<{
     publish_id?: string;
     upload_url?: string;
@@ -321,8 +353,8 @@ export async function initInboxVideoUpload(args: {
     source_info: {
       source: "FILE_UPLOAD",
       video_size: args.videoSizeBytes,
-      chunk_size: args.videoSizeBytes,
-      total_chunk_count: 1,
+      chunk_size: chunkSize,
+      total_chunk_count: totalChunkCount,
     },
   });
 
@@ -333,35 +365,59 @@ export async function initInboxVideoUpload(args: {
     );
   }
 
-  return { publishId: data.publish_id, uploadUrl: data.upload_url };
+  return {
+    publishId: data.publish_id,
+    uploadUrl: data.upload_url,
+    chunkSize,
+    totalChunkCount,
+  };
 }
 
-// PUT the whole file as a single chunk to the upload_url video/init
-// returned -- see initInboxVideoUpload's comment for the single-chunk
-// constraint this relies on.
-export async function uploadVideoChunk(args: {
+// PUTs the file to the SAME upload_url video/init returned, split into
+// exactly the chunkSize/totalChunkCount plan that call computed (via
+// planChunks) -- TikTok expects every chunk of one upload session PUT to
+// that one url, each scoped to its own byte range via Content-Range.
+// Sequential, not parallel -- nothing here is latency-sensitive enough to
+// justify the added complexity/risk of concurrent PUTs against the same
+// upload session (a partial failure mid-chunk is also far easier to
+// reason about/retry as a whole when chunks go out one at a time).
+export async function uploadVideoChunks(args: {
   uploadUrl: string;
   fileBuffer: Buffer;
   mimeType: string;
+  chunkSize: number;
+  totalChunkCount: number;
 }): Promise<void> {
-  const response = await fetch(args.uploadUrl, {
-    method: "PUT",
-    headers: {
-      "Content-Type": args.mimeType,
-      "Content-Length": String(args.fileBuffer.byteLength),
-      "Content-Range": `bytes 0-${args.fileBuffer.byteLength - 1}/${args.fileBuffer.byteLength}`,
-    },
-    body: new Uint8Array(args.fileBuffer),
-  });
+  const totalSize = args.fileBuffer.byteLength;
 
-  if (!response.ok) {
-    const bodyText = await response.text().catch(() => "");
+  for (let index = 0; index < args.totalChunkCount; index += 1) {
+    const start = index * args.chunkSize;
+    // Last chunk absorbs whatever remains (see planChunks' own comment
+    // for why that's always < 2*chunkSize) -- every other chunk is
+    // exactly chunkSize.
+    const isLastChunk = index === args.totalChunkCount - 1;
+    const end = isLastChunk ? totalSize : start + args.chunkSize;
+    const chunk = args.fileBuffer.subarray(start, end);
 
-    throw new TikTokContentError(
-      `TikTok video chunk upload failed (${response.status}): ${bodyText}`,
-      undefined,
-      { status: response.status },
-    );
+    const response = await fetch(args.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": args.mimeType,
+        "Content-Length": String(chunk.byteLength),
+        "Content-Range": `bytes ${start}-${end - 1}/${totalSize}`,
+      },
+      body: new Uint8Array(chunk),
+    });
+
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => "");
+
+      throw new TikTokContentError(
+        `TikTok video chunk upload failed on chunk ${index + 1}/${args.totalChunkCount} (${response.status}): ${bodyText}`,
+        undefined,
+        { status: response.status },
+      );
+    }
   }
 }
 

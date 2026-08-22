@@ -13,7 +13,7 @@ import {
   initInboxVideoUpload,
   queryCreatorInfo,
   TikTokContentError,
-  uploadVideoChunk,
+  uploadVideoChunks,
   waitForInboxVideoResolved,
 } from "@/lib/tiktok-content";
 
@@ -95,10 +95,12 @@ async function realPublishToChannel(
       );
     }
 
-    await uploadVideoChunk({
+    await uploadVideoChunks({
       uploadUrl: init.uploadUrl,
       fileBuffer: target.fileBuffer,
       mimeType: target.mimeType,
+      chunkSize: init.chunkSize,
+      totalChunkCount: init.totalChunkCount,
     });
 
     await waitForInboxVideoResolved({

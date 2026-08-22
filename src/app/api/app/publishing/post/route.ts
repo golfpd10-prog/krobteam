@@ -16,9 +16,24 @@ import { decryptToken } from "@/lib/token-encryption";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Generous for a short App-Review demo clip; Graph API's own synchronous
-// /videos upload limit is well above this anyway.
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
+// Real seller video sizes (modern phone/camera footage), not just a short
+// App-Review demo clip -- raised from 50MB, 2026-09-03. Chosen against
+// each channel's own real ceiling, not a guess: Facebook Graph API's
+// direct (non-resumable) multipart /videos upload supports up to ~1GB;
+// Instagram's Reels video_url spec caps at 300MB (developers.facebook.com/
+// docs/instagram-platform/.../reference/ig-user/media/); TikTok's Content
+// Posting API supports up to 4GB via proper FILE_UPLOAD chunking
+// (TIKTOK_MAX_VIDEO_SIZE_BYTES, tiktok-content.ts -- chunking only
+// implemented as of this change, previously silently assumed single-chunk
+// only). 200MB clears all three with real margin, so this is Owner
+// product judgement (how big a file to accept at all), not a
+// platform-imposed ceiling. Must stay below next.config.ts's
+// proxyClientMaxBodySize or every upload above this line 500s with an
+// opaque "Failed to parse body as FormData" instead of this route's own
+// clean 400 below -- see that config's own comment for the incident that
+// surfaced this (any file above the OLD 10MB default silently truncated
+// before this check ever ran).
+const MAX_FILE_SIZE = 200 * 1024 * 1024;
 
 const IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
@@ -402,7 +417,7 @@ export async function POST(request: NextRequest) {
 
     if (fileEntry.size > MAX_FILE_SIZE) {
       return NextResponse.json(
-        { error: "File size must not exceed 50 MB" },
+        { error: "File size must not exceed 200 MB" },
         { status: 400 },
       );
     }

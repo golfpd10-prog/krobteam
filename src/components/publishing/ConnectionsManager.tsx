@@ -714,11 +714,33 @@ export default function ConnectionsManager({
         },
       );
 
-      const body = (await response.json()) as {
+      let body: {
         message?: string;
         error?: string;
         affectedSchedules?: AffectedScheduleSummary[];
       };
+
+      try {
+        body = (await response.json()) as {
+          message?: string;
+          error?: string;
+          affectedSchedules?: AffectedScheduleSummary[];
+        };
+      } catch {
+        // The route never intentionally returns an empty/non-JSON body
+        // (every branch in accounts/[id]/route.ts returns NextResponse.
+        // json()) -- reaching here means an uncaught exception on the
+        // server produced a bodyless error response instead. Distinct
+        // from the "got a real error message" case below: this route's
+        // own DELETE has no side effect until its very last statement, so
+        // -- unlike StudioPostTab.tsx's post/schedule actions -- there's
+        // no ambiguity to preserve here; a failed request never partially
+        // disconnected the account. Safe to just say so and let a normal
+        // retry (or page refresh) show the real current state.
+        throw new Error(
+          `ไม่สามารถอ่านผลลัพธ์จากเซิร์ฟเวอร์ได้ (รหัส ${response.status}) -- กรุณารีเฟรชหน้าเพื่อตรวจสอบสถานะปัจจุบัน แล้วลองใหม่อีกครั้ง`,
+        );
+      }
 
       if (response.status === 409 && body.affectedSchedules) {
         setDisconnectTarget(account);

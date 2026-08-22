@@ -53,12 +53,23 @@ export async function DELETE(
     );
   }
 
+  // Originally Facebook-only (this route predates Instagram/TikTok
+  // Content) -- widened 2026-09-03 after TikTok's "Disconnect" button
+  // (ConnectionsManager.tsx's TikTokCard, wired to this same generic-
+  // looking endpoint) hit the old `platform = 'facebook'` filter, found no
+  // row for a tiktok account, and returned a Facebook-specific 404 without
+  // ever reaching disconnectSocialAccount() below -- so nothing was
+  // actually deleted. Scoped to the same platform set
+  // publishing/accounts/route.ts (GET) already exposes, not a bare
+  // wildcard -- keeps this DELETE consistent with what's actually
+  // connectable/listed, and any future platform added there needs the
+  // same explicit addition here rather than silently working by accident.
   const accountResult =
     await db.query<SocialAccountRow>(
       `
         SELECT id, tenant_id
         FROM social_accounts
-        WHERE id = $1 AND platform = 'facebook';
+        WHERE id = $1 AND platform IN ('facebook', 'instagram', 'tiktok');
       `,
       [accountId],
     );
@@ -67,7 +78,7 @@ export async function DELETE(
 
   if (!account) {
     return NextResponse.json(
-      { error: "ไม่พบ Page ที่เชื่อมต่อ" },
+      { error: "ไม่พบบัญชีที่เชื่อมต่อ" },
       { status: 404 },
     );
   }
@@ -110,7 +121,7 @@ export async function DELETE(
 
   if (result.outcome === "not_found") {
     return NextResponse.json(
-      { error: "ไม่พบ Page ที่เชื่อมต่อ" },
+      { error: "ไม่พบบัญชีที่เชื่อมต่อ" },
       { status: 404 },
     );
   }

@@ -306,59 +306,51 @@ export async function queryCreatorInfo(
 // of a guess if that app-level cap is ever raised again.
 export const TIKTOK_MAX_VIDEO_SIZE_BYTES = 4 * 1024 * 1024 * 1024;
 
-const MIN_CHUNK_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_CHUNK_SIZE_BYTES = 64 * 1024 * 1024;
 
 type ChunkPlan = { chunkSize: number; totalChunkCount: number };
 
 // TikTok's own chunking rules (Media Transfer Guide): each chunk must be
 // 5MB-64MB, except the final chunk, which may run up to 128MB to absorb
-// the remainder (the 5MB MINIMUM still applies to the final chunk too --
-// the exception only relaxes the upper bound); a video no larger than
-// one chunk (<=64MB, not just the <5MB some third-party guides describe)
-// is uploaded whole, as a single chunk equal to the video's own size.
+// the remainder; a video no larger than one chunk (<=64MB, not just the
+// <5MB some third-party guides describe) is uploaded whole, as a single
+// chunk equal to the video's own size.
 //
-// CORRECTION (2026-09-03): the original version of this function used
-// Math.floor() here, on the (wrong) assumption that total_chunk_count
-// would always come out >=2 in this branch. It doesn't, whenever
-// videoSizeBytes falls in (chunkSize, 2*chunkSize) -- e.g. a 88.4MB
-// file: floor(92,714,927 / 67,108,864) = 1, which collided with (but
-// didn't satisfy) the single-whole-chunk case above: chunk_size was
-// still declared as 67,108,864 while the real file is 92,714,927 bytes.
-// TikTok rejected the resulting init call with "The chunk size is
-// invalid" -- root-caused live against that exact failing request.
-// Math.ceil() is the correct formula; verified by hand against several
-// sizes (video/init did not exist to unit-test against, so no automated
-// test was added for this one pure function -- see this commit's own
-// message for the by-hand verification table).
+// SECOND CORRECTION (2026-09-03): the prior version of this function
+// fixed chunk_size at a constant 64MB and derived total_chunk_count from
+// it (first Math.floor(), then Math.ceil() after that broke the 88.4MB
+// case). Both were wrong for a different reason: TikTok's own docs state
+// the validation formula explicitly -- "total_chunk_count should be
+// equal to video_size divided by chunk_size, rounded DOWN" -- and
+// re-derive total_chunk_count from OUR declared chunk_size themselves.
+// With chunk_size pinned to exactly 64MB, floor(video_size / 67,108,864)
+// is mathematically stuck at 1 for ANY video_size in (64MB, 128MB) --
+// e.g. this exact 88.4MB file: floor(92,714,927 / 67,108,864) = 1, no
+// matter what total_chunk_count we ourselves declared (2, after the
+// first correction). TikTok recomputed 1, saw it didn't match our
+// declared 2, and rejected with "The total chunk count is invalid" --
+// root-caused live against that exact failing request.
+//
+// Fixed by inverting the calculation: decide the number of chunks FIRST
+// (the minimum needed to keep each one <=64MB), then derive chunk_size
+// by dividing back down with Math.floor(). This makes TikTok's own
+// formula hold by construction -- floor(videoSizeBytes / chunkSize) is
+// guaranteed to equal totalChunkCount again (proven by hand for every
+// case in this commit's own message), which also makes the previous
+// correction's "merge a too-small final chunk" special case
+// unnecessary: chunk_size from an even split is never smaller than
+// roughly MAX_CHUNK_SIZE_BYTES/2 (~32MB) for any file size that reaches
+// this branch, comfortably above TikTok's 5MB floor with no edge case
+// left to special-case.
 function planChunks(videoSizeBytes: number): ChunkPlan {
   if (videoSizeBytes <= MAX_CHUNK_SIZE_BYTES) {
     return { chunkSize: videoSizeBytes, totalChunkCount: 1 };
   }
 
-  let totalChunkCount = Math.ceil(videoSizeBytes / MAX_CHUNK_SIZE_BYTES);
-  const remainder = videoSizeBytes - (totalChunkCount - 1) * MAX_CHUNK_SIZE_BYTES;
+  const totalChunkCount = Math.ceil(videoSizeBytes / MAX_CHUNK_SIZE_BYTES);
+  const chunkSize = Math.floor(videoSizeBytes / totalChunkCount);
 
-  // A too-small final chunk (e.g. a 68MB file naively splits into
-  // 64MB + 4MB, and 4MB < TikTok's 5MB floor) is folded into the
-  // second-to-last chunk instead -- one fewer chunk, whose new final
-  // chunk (remainder + one more MAX_CHUNK_SIZE_BYTES) is always well
-  // under TikTok's 128MB final-chunk ceiling. videoSizeBytes >
-  // MAX_CHUNK_SIZE_BYTES here (the <= case already returned above), so
-  // Math.ceil() always starts this at >=2 -- this can only bring it down
-  // to >=1, never to/below 0.
-  if (remainder < MIN_CHUNK_SIZE_BYTES) {
-    totalChunkCount -= 1;
-  }
-
-  if (totalChunkCount === 1) {
-    // Collapsed to a single chunk by the merge above -- same rule as the
-    // <=64MB branch: total_chunk_count = 1 requires chunk_size to equal
-    // the video's exact byte size, not the 64MB constant.
-    return { chunkSize: videoSizeBytes, totalChunkCount: 1 };
-  }
-
-  return { chunkSize: MAX_CHUNK_SIZE_BYTES, totalChunkCount };
+  return { chunkSize, totalChunkCount };
 }
 
 export type InboxVideoInitResult = {

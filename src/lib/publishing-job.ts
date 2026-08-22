@@ -75,18 +75,54 @@ async function realPublishToChannel(
   target: PublishJobTarget,
 ): Promise<{ externalPostId: string }> {
   if (target.platform === "tiktok") {
+    // TEMPORARY DIAGNOSTIC LOGGING (2026-09-03) -- root-causing the
+    // recurring "The user did not authorize the scope required for
+    // completing this request" error. Tags which of the 4 TikTok calls in
+    // this branch actually threw (the error message alone is identical
+    // regardless of which one failed) and dumps the full raw response
+    // TikTok returned (already redacted of secrets by TikTokContentError's
+    // own constructor) -- neither is captured anywhere today. Remove this
+    // wrapper once the failing call + its error.code is confirmed.
+    async function withDiagnosticLogging<T>(
+      phase: string,
+      fn: () => Promise<T>,
+    ): Promise<T> {
+      try {
+        return await fn();
+      } catch (error) {
+        if (error instanceof TikTokContentError) {
+          console.error(
+            `[TEMP DIAGNOSTIC] TikTok call failed at phase "${phase}"`,
+            JSON.stringify({
+              phase,
+              message: error.message,
+              status: error.status,
+              tiktokErrorCode: error.tiktokErrorCode,
+              response: error.response,
+            }),
+          );
+        }
+
+        throw error;
+      }
+    }
+
     // TikTok requires this pre-check before every single post attempt,
     // not just at connect time -- see queryCreatorInfo's own comment.
     // Draft-to-inbox (video.upload scope) only in this phase: no
     // Direct Post, so nothing from creator_info's response (privacy
     // options, duet/stitch flags) is actually acted on here, but the call
     // itself is still mandatory.
-    await queryCreatorInfo(target.pageAccessToken);
+    await withDiagnosticLogging("creator_info/query", () =>
+      queryCreatorInfo(target.pageAccessToken),
+    );
 
-    const init = await initInboxVideoUpload({
-      accessToken: target.pageAccessToken,
-      videoSizeBytes: target.fileBuffer.byteLength,
-    });
+    const init = await withDiagnosticLogging("inbox/video/init", () =>
+      initInboxVideoUpload({
+        accessToken: target.pageAccessToken,
+        videoSizeBytes: target.fileBuffer.byteLength,
+      }),
+    );
 
     if (!init.uploadUrl) {
       throw new TikTokContentError(
@@ -95,18 +131,22 @@ async function realPublishToChannel(
       );
     }
 
-    await uploadVideoChunks({
-      uploadUrl: init.uploadUrl,
-      fileBuffer: target.fileBuffer,
-      mimeType: target.mimeType,
-      chunkSize: init.chunkSize,
-      totalChunkCount: init.totalChunkCount,
-    });
+    await withDiagnosticLogging("upload_chunks", () =>
+      uploadVideoChunks({
+        uploadUrl: init.uploadUrl!,
+        fileBuffer: target.fileBuffer,
+        mimeType: target.mimeType,
+        chunkSize: init.chunkSize,
+        totalChunkCount: init.totalChunkCount,
+      }),
+    );
 
-    await waitForInboxVideoResolved({
-      accessToken: target.pageAccessToken,
-      publishId: init.publishId,
-    });
+    await withDiagnosticLogging("publish/status/fetch", () =>
+      waitForInboxVideoResolved({
+        accessToken: target.pageAccessToken,
+        publishId: init.publishId,
+      }),
+    );
 
     // publish_id, not a real TikTok video id -- an inbox/draft upload has
     // no public video id until the creator actually posts it themselves

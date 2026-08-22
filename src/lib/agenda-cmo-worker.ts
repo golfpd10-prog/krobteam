@@ -110,13 +110,33 @@ export async function readAutoPublishMode(): Promise<AutoPublishMode> {
 // preview (corrective audit item 1: "ใช้ eligibility query เดียวกับ Live")
 // so the two can never drift apart. $1 = overdue threshold in
 // milliseconds, $2 = batch size.
+//
+// Root-cause bug fix (Round 8 corrective audit, 2026-09-08): every column
+// here is qualified to studio_scheduled_posts's "ssp" alias. It was NOT
+// qualified before, which was silently safe only as long as no query this
+// constant was interpolated into joined another table with a same-named
+// column. That stopped being true the moment claimDueSchedules (below)
+// joined social_accounts, which has its own status column (added
+// 2026-08-01, BEFORE this constant existed) -- "status = 'scheduled'"
+// unqualified is genuinely ambiguous the instant both tables are in
+// scope. Confirmed via EXPLAIN against an isolated schema clone: Postgres
+// rejects it outright with "column reference \"status\" is ambiguous"
+// (42702), a parse-time error independent of data -- so this was not a
+// theoretical risk. claimDueSchedules has thrown on EVERY invocation
+// since Round 2 shipped (2026-08-22), meaning live mode has never
+// successfully claimed a single row in production. It went undetected
+// because round2-worker-tests.mjs's hand-maintained mirror queried
+// studio_scheduled_posts alone (no join), so the mirror never reproduced
+// the real query's ambiguity. Every consumer of this constant must alias
+// studio_scheduled_posts as "ssp" (both do; see claimDueSchedules and
+// evaluateDryRun below).
 const ELIGIBILITY_WHERE_SQL = `
-  status = 'scheduled'
-  AND scheduled_at <= NOW()
-  AND scheduled_at >= NOW() - ($1 || ' milliseconds')::interval
-  AND auto_publish_authorized_at IS NOT NULL
+  ssp.status = 'scheduled'
+  AND ssp.scheduled_at <= NOW()
+  AND ssp.scheduled_at >= NOW() - ($1 || ' milliseconds')::interval
+  AND ssp.auto_publish_authorized_at IS NOT NULL
 `;
-const ELIGIBILITY_ORDER_LIMIT_SQL = `ORDER BY scheduled_at ASC LIMIT $2`;
+const ELIGIBILITY_ORDER_LIMIT_SQL = `ORDER BY ssp.scheduled_at ASC LIMIT $2`;
 
 export type EligibleSchedule = {
   id: number;
@@ -513,8 +533,8 @@ async function evaluateDryRun(params: {
 }): Promise<DryRunPreview> {
   const eligible = await db.query<{ id: string; tenant_id: string }>(
     `
-      SELECT id, tenant_id
-      FROM studio_scheduled_posts
+      SELECT ssp.id, ssp.tenant_id
+      FROM studio_scheduled_posts ssp
       WHERE ${ELIGIBILITY_WHERE_SQL}
       ${ELIGIBILITY_ORDER_LIMIT_SQL};
     `,

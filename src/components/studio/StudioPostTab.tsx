@@ -49,10 +49,16 @@ type JobResult = {
   // a REPLAY response (see publishing/post/route.ts's buildReplayResponse)
   // -- a job the server found still 'pending' (never actually attempted,
   // most often a crash-orphaned row) or 'retrying' (a concurrent retry is
-  // already in flight for it). The normal synchronous fan-out never
-  // produces this value, since publishToAccount always resolves to a
-  // terminal state before the route responds.
-  status: "posted" | "failed" | "in_progress";
+  // already in flight for it).
+  // "processing" (2026-09-03): TikTok only. The synchronous fan-out DOES
+  // produce this one directly (not just on replay) -- chunk upload
+  // succeeded and TikTok issued a publish_id, but TikTok itself hasn't
+  // confirmed a terminal outcome yet (its own processing/moderation can
+  // take anywhere from seconds to hours). poll-tiktok-processing-cron.sh
+  // resolves this asynchronously to posted/failed/needs_review; this page
+  // only shows whatever the DB says as of the last load/refresh, same as
+  // every other status here.
+  status: "posted" | "failed" | "in_progress" | "processing";
   externalPostId?: string;
   error?: string;
 };
@@ -997,8 +1003,9 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       );
 
       const body = (await response.json()) as {
-        status?: "posted";
+        status?: "posted" | "processing";
         externalPostId?: string;
+        providerJobId?: string;
         error?: string;
       };
 
@@ -1018,7 +1025,12 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                     externalPostId: body.externalPostId,
                     error: undefined,
                   }
-                : { ...job, status: "failed", error: body.error ?? "Retry failed" }
+                : response.ok && body.status === "processing"
+                  ? // TikTok only (2026-09-03) -- retry re-uploaded
+                    // successfully and is now waiting on TikTok's own
+                    // processing, same as the initial post path.
+                    { ...job, status: "processing", error: undefined }
+                  : { ...job, status: "failed", error: body.error ?? "Retry failed" }
               : job,
           ),
         };
@@ -1611,6 +1623,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
               {job.status === "posted" ? (
                 <span className="font-semibold text-[#0CA30C]">
                   ✅ Posted{job.externalPostId ? ` (ID: ${job.externalPostId})` : ""}
+                </span>
+              ) : job.status === "processing" ? (
+                // TikTok only (2026-09-03) -- distinct from "in_progress"
+                // on purpose: this isn't ambiguous, we KNOW the upload
+                // reached TikTok successfully (publish_id in hand), we're
+                // just waiting on TikTok's own processing/moderation,
+                // which resolves in the background (poll-tiktok-
+                // processing-cron.sh) independent of this page being
+                // open. No Retry button -- retrying would just re-upload
+                // a video that's already sitting in the creator's TikTok
+                // inbox.
+                <span className="font-semibold text-[#146BFF]">
+                  ⏳ อัปโหลดสำเร็จ — TikTok กำลังประมวลผล ตรวจสอบใน TikTok inbox ภายหลัง
                 </span>
               ) : job.status === "in_progress" ? (
                 // Only reachable via a replayed response -- no Retry

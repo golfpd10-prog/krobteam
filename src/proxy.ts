@@ -52,6 +52,10 @@ function isPublicPath(pathname: string): boolean {
     // becoming the fourth instance of the "cron route silently 401s
     // forever" bug this allowlist's own comment above describes.
     pathname === "/api/system/publishing/refresh-tiktok-content-token" ||
+    // TikTok Content async-processing poll cron (2026-09-03) -- added
+    // here in the SAME commit as the route itself, same reasoning as
+    // refresh-tiktok-content-token above.
+    pathname === "/api/system/publishing/poll-tiktok-processing" ||
     // Agenda CMO auto-publish worker, Round 2 (2026-08-22) -- added here
     // in the SAME commit as the route itself, specifically to avoid
     // becoming the fourth instance of the bug described above.

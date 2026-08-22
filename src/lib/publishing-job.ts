@@ -13,7 +13,6 @@ import {
   initInboxVideoUpload,
   TikTokContentError,
   uploadVideoChunks,
-  waitForInboxVideoResolved,
 } from "@/lib/tiktok-content";
 
 // Shared by publishing/post/route.ts's fan-out loop AND
@@ -37,9 +36,20 @@ export type PublishJobTarget = {
 
 export { FacebookGraphError, InstagramGraphError, TikTokContentError };
 
+// TikTok Content async processing (2026-09-03): a "processing" outcome
+// means the chunk upload itself succeeded and TikTok issued a
+// publish_id, but TikTok has not yet reported a terminal result --
+// distinct from "posted", which every OTHER caller (Facebook, Instagram)
+// still returns synchronously, unchanged. Callers must handle both
+// branches; see publishing/post/route.ts and publishing/jobs/[id]/
+// retry/route.ts for how each maps to a publishing_jobs row.
+export type PublishToChannelResult =
+  | { outcome: "posted"; externalPostId: string }
+  | { outcome: "processing"; providerJobId: string };
+
 export type PublishToChannelFn = (
   target: PublishJobTarget,
-) => Promise<{ externalPostId: string }>;
+) => Promise<PublishToChannelResult>;
 
 // Agenda CMO auto-publish worker, Round 1 testability seam (2026-08-22) --
 // no worker code exists yet to use this; this exists so the worker's own
@@ -55,7 +65,7 @@ let activePublishToChannel: PublishToChannelFn = realPublishToChannel;
 
 export function publishToChannel(
   target: PublishJobTarget,
-): Promise<{ externalPostId: string }> {
+): Promise<PublishToChannelResult> {
   return activePublishToChannel(target);
 }
 
@@ -72,7 +82,7 @@ export function __setPublishToChannelForTesting(
 
 async function realPublishToChannel(
   target: PublishJobTarget,
-): Promise<{ externalPostId: string }> {
+): Promise<PublishToChannelResult> {
   if (target.platform === "tiktok") {
     // Root-caused 2026-09-03: this branch used to call queryCreatorInfo()
     // unconditionally first, on the mistaken assumption (this comment's
@@ -109,15 +119,16 @@ async function realPublishToChannel(
       totalChunkCount: init.totalChunkCount,
     });
 
-    await waitForInboxVideoResolved({
-      accessToken: target.pageAccessToken,
-      publishId: init.publishId,
-    });
-
-    // publish_id, not a real TikTok video id -- an inbox/draft upload has
-    // no public video id until the creator actually posts it themselves
-    // inside the TikTok app, which this app has no visibility into.
-    return { externalPostId: init.publishId };
+    // Does NOT wait for TikTok to finish processing the upload -- that
+    // used to be a blocking 60s poll loop here (waitForInboxVideoResolved,
+    // removed) that timed out on a real upload TikTok simply took longer
+    // than 60s to process (it succeeded moments later regardless). The
+    // chunk upload succeeding IS the definitive outcome of this HTTP
+    // request; the caller (publishing/post/route.ts) records this as
+    // publishing_jobs.status='processing' and returns immediately.
+    // poll-tiktok-processing-cron.sh resolves it to posted/failed/
+    // needs_review asynchronously from here.
+    return { outcome: "processing", providerJobId: init.publishId };
   }
 
   if (target.platform === "instagram") {
@@ -163,7 +174,7 @@ async function realPublishToChannel(
       creationId: container.id,
     });
 
-    return { externalPostId: published.id };
+    return { outcome: "posted", externalPostId: published.id };
   }
 
   const result = target.isVideo
@@ -184,7 +195,7 @@ async function realPublishToChannel(
         caption: target.caption,
       });
 
-  return { externalPostId: result.id };
+  return { outcome: "posted", externalPostId: result.id };
 }
 
 export function describePublishError(

@@ -564,7 +564,7 @@ export async function attemptChannelPublish(params: {
   );
 
   try {
-    const { externalPostId } = await publishToChannel({
+    const result = await publishToChannel({
       platform: params.platform,
       pageId: params.pageId,
       pageAccessToken,
@@ -575,6 +575,25 @@ export async function attemptChannelPublish(params: {
       isVideo: params.isVideo,
       absoluteMediaUrl: params.absoluteMediaUrl,
     });
+
+    if (result.outcome === "processing") {
+      // TikTok Content async processing (2026-09-03) is NOT wired into
+      // the Agenda CMO auto-publish worker -- deliberately out of scope
+      // (TikTok schedules are already hard-blocked at createScheduledPost,
+      // studio-schedule.ts), and this worker is itself fully dormant (no
+      // cron trigger, kill switch defaults to 'disabled', see
+      // system_settings). This whole function should be unreachable for
+      // platform='tiktok' today. Thrown (not silently ignored) so a
+      // future change that DID start routing TikTok through this worker
+      // without updating it for the async outcome fails loudly via the
+      // existing retry/needs_review classification below, rather than
+      // being misrecorded as a plain failure.
+      throw new Error(
+        "attemptChannelPublish: TikTok's 'processing' outcome is not supported by the Agenda CMO worker yet",
+      );
+    }
+
+    const externalPostId = result.externalPostId;
 
     await db.query(
       `

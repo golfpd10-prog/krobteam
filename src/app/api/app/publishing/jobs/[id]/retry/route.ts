@@ -188,7 +188,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   );
 
   try {
-    const { externalPostId } = await publishToChannel({
+    const result = await publishToChannel({
       platform: job.platform,
       pageId: job.page_id,
       pageAccessToken,
@@ -200,19 +200,34 @@ export async function POST(request: NextRequest, context: RouteContext) {
       absoluteMediaUrl: `${getAppUrl(request)}${job.media_url}`,
     });
 
+    if (result.outcome === "processing") {
+      // TikTok-only (2026-09-03) -- same "not yet resolved" outcome the
+      // main publish route handles; see that route's own comment.
+      await db.query(
+        `UPDATE publishing_jobs SET status = 'processing', facebook_post_id = $1, error_message = NULL WHERE id = $2;`,
+        [result.providerJobId, jobId],
+      );
+
+      return NextResponse.json({
+        jobId,
+        status: "processing",
+        providerJobId: result.providerJobId,
+      });
+    }
+
     await db.query(
       `
         UPDATE publishing_jobs
         SET status = 'posted', facebook_post_id = $1, error_message = NULL, posted_at = NOW()
         WHERE id = $2;
       `,
-      [externalPostId, jobId],
+      [result.externalPostId, jobId],
     );
 
     return NextResponse.json({
       jobId,
       status: "posted",
-      externalPostId,
+      externalPostId: result.externalPostId,
     });
   } catch (postError) {
     const message = describePublishError(job.platform, postError);

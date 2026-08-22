@@ -454,56 +454,52 @@ type PublishStatusResponse = {
   fail_reason?: string;
 };
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+// CORRECTION (2026-09-03): this used to be waitForInboxVideoResolved(), a
+// blocking poll loop (3s x 20 = 60s cap) called inline from the publish
+// request itself. Removed after a real upload that TikTok took longer
+// than 60s to process (confirmed still succeeded -- SEND_TO_USER_INBOX
+// moments after our own loop had already given up and thrown a timeout
+// error) -- TikTok's own docs describe processing as usually under a
+// minute but occasionally taking hours, which no synchronous HTTP
+// request can reasonably block for. publishing-job.ts's TikTok branch no
+// longer waits at all: it returns as soon as the chunk upload itself
+// succeeds. This single-shot check is called instead by the
+// poll-tiktok-processing cron (every 1-2 min, see that route's own
+// comment for the full async design and the 6h deadline it enforces) --
+// one call in, one status out, no looping or sleeping here at all.
+export type InboxVideoStatusResult =
+  | { resolved: true; success: true }
+  | { resolved: true; success: false; failReason: string | null }
+  | { resolved: false };
 
-// Same poll-with-cap shape as instagram-graph.ts's waitForContainerReady
-// -- TERMINAL_SUCCESS/TERMINAL_FAILURE are confirmed outcomes;running out
-// of attempts is a distinct "still don't know" outcome the caller (
-// publishing-job.ts) surfaces differently, same as Instagram's
-// container_timeout vs container_error split.
-const PUBLISH_STATUS_POLL_INTERVAL_MS = 3_000;
-const PUBLISH_STATUS_POLL_MAX_ATTEMPTS = 20;
-
-export async function waitForInboxVideoResolved(args: {
+export async function checkInboxVideoStatus(args: {
   accessToken: string;
   publishId: string;
-}): Promise<void> {
-  for (
-    let attempt = 0;
-    attempt < PUBLISH_STATUS_POLL_MAX_ATTEMPTS;
-    attempt += 1
-  ) {
-    const data = await apiPost<PublishStatusResponse>(
-      "/post/publish/status/fetch/",
-      args.accessToken,
-      { publish_id: args.publishId },
-    );
+}): Promise<InboxVideoStatusResult> {
+  const data = await apiPost<PublishStatusResponse>(
+    "/post/publish/status/fetch/",
+    args.accessToken,
+    { publish_id: args.publishId },
+  );
 
-    // SEND_TO_USER_INBOX is the terminal success state for an inbox
-    // (draft) upload -- distinct from PUBLISH_COMPLETE, which only
-    // applies to Direct Post.
-    if (data.status === "SEND_TO_USER_INBOX") {
-      return;
-    }
-
-    if (data.status === "FAILED") {
-      throw new TikTokContentError(
-        `TikTok inbox video upload ${args.publishId} failed: ${data.fail_reason ?? "unknown reason"}`,
-        data,
-        { tiktokErrorCode: "publish_failed" },
-      );
-    }
-
-    if (attempt < PUBLISH_STATUS_POLL_MAX_ATTEMPTS - 1) {
-      await sleep(PUBLISH_STATUS_POLL_INTERVAL_MS);
-    }
+  // SEND_TO_USER_INBOX is the terminal success state for an inbox
+  // (draft) upload -- distinct from PUBLISH_COMPLETE, which only applies
+  // to Direct Post.
+  if (data.status === "SEND_TO_USER_INBOX") {
+    return { resolved: true, success: true };
   }
 
-  throw new TikTokContentError(
-    `TikTok inbox video upload ${args.publishId} did not resolve within ${(PUBLISH_STATUS_POLL_MAX_ATTEMPTS * PUBLISH_STATUS_POLL_INTERVAL_MS) / 1000}s`,
-    { publishId: args.publishId },
-    { tiktokErrorCode: "publish_timeout" },
-  );
+  if (data.status === "FAILED") {
+    return {
+      resolved: true,
+      success: false,
+      failReason: data.fail_reason ?? null,
+    };
+  }
+
+  // PROCESSING_DOWNLOAD/PROCESSING_UPLOAD or any other non-terminal
+  // status -- still waiting, not an error. The caller decides what to do
+  // about it (poll-tiktok-processing-cron.sh checks this job's own
+  // deadline).
+  return { resolved: false };
 }

@@ -70,7 +70,7 @@ type JobResult = {
   jobId: number | null;
   platform: "facebook" | "instagram" | "tiktok" | null;
   pageName: string | null;
-  status: "posted" | "failed";
+  status: "posted" | "failed" | "processing";
   externalPostId?: string;
   error?: string;
 };
@@ -78,7 +78,7 @@ type JobResult = {
 type ReplayJobRow = {
   id: string;
   social_account_id: string;
-  status: "pending" | "retrying" | "posted" | "failed";
+  status: "pending" | "retrying" | "posted" | "failed" | "processing";
   facebook_post_id: string | null;
   error_message: string | null;
   platform: "facebook" | "instagram" | "tiktok";
@@ -110,15 +110,21 @@ async function buildReplayResponse(postGroupId: number) {
     postGroupId,
     mediaUrl: groupResult.rows[0]?.media_url ?? null,
     // 2026-08-20 corrective audit fix: unlike the synchronous fan-out
-    // path below (which only ever reports a job as "posted" or "failed",
-    // since publishToAccount always resolves to a terminal state before
-    // this route responds), a REPLAY can observe a job mid-flight --
-    // e.g. a crash orphaned it at 'pending', or a concurrent retry has it
-    // at 'retrying'. Previously this collapsed anything non-'posted'
-    // into "failed", which would show a Retry button for a job that was
-    // never actually attempted or is already being retried right now.
-    // "in_progress" is a client-facing label distinct from both; it
-    // carries no retry button (see StudioPostTab.tsx's rendering).
+    // path below (which used to only ever report "posted" or "failed" --
+    // now also "processing" for TikTok, see publishToAccount's own
+    // comment), a REPLAY can observe a job mid-flight for a reason that
+    // still has nothing to do with TikTok processing -- e.g. a crash
+    // orphaned it at 'pending', or a concurrent retry has it at
+    // 'retrying'. Previously this collapsed anything non-'posted' into
+    // "failed", which would show a Retry button for a job that was never
+    // actually attempted or is already being retried right now.
+    // "in_progress" is that client-facing label, distinct from both --
+    // and distinct from "processing" too: "in_progress" means we
+    // genuinely don't know what's happening (no retry button, ambiguous),
+    // "processing" means we know the TikTok upload succeeded and TikTok
+    // itself is still working on it (also no retry button, but a
+    // different, more specific message -- see StudioPostTab.tsx's
+    // rendering for both).
     jobs: jobsResult.rows.map((row) => ({
       socialAccountId: Number(row.social_account_id),
       jobId: Number(row.id),
@@ -129,7 +135,9 @@ async function buildReplayResponse(postGroupId: number) {
           ? ("posted" as const)
           : row.status === "failed"
             ? ("failed" as const)
-            : ("in_progress" as const),
+            : row.status === "processing"
+              ? ("processing" as const)
+              : ("in_progress" as const),
       externalPostId: row.facebook_post_id ?? undefined,
       error: row.error_message ?? undefined,
     })),
@@ -642,7 +650,7 @@ export async function POST(request: NextRequest) {
       );
 
       try {
-        const { externalPostId } = await publishToChannel({
+        const result = await publishToChannel({
           platform: account.platform,
           pageId: account.page_id,
           pageAccessToken,
@@ -654,13 +662,34 @@ export async function POST(request: NextRequest) {
           absoluteMediaUrl,
         });
 
+        if (result.outcome === "processing") {
+          // TikTok-only (2026-09-03): chunk upload succeeded, but TikTok
+          // hasn't reported a terminal outcome yet -- facebook_post_id
+          // holds the publish_id so poll-tiktok-processing-cron.sh knows
+          // which TikTok job to check. Not an error, not yet a success.
+          await db.query(
+            `UPDATE publishing_jobs SET status = 'processing', facebook_post_id = $1 WHERE id = $2;`,
+            [result.providerJobId, jobId],
+          );
+
+          results.push({
+            socialAccountId: Number(account.id),
+            jobId,
+            platform: account.platform,
+            pageName: account.page_name,
+            status: "processing",
+          });
+
+          return;
+        }
+
         await db.query(
           `
             UPDATE publishing_jobs
             SET status = 'posted', facebook_post_id = $1, posted_at = NOW()
             WHERE id = $2;
           `,
-          [externalPostId, jobId],
+          [result.externalPostId, jobId],
         );
 
         results.push({
@@ -669,7 +698,7 @@ export async function POST(request: NextRequest) {
           platform: account.platform,
           pageName: account.page_name,
           status: "posted",
-          externalPostId,
+          externalPostId: result.externalPostId,
         });
       } catch (postError) {
         const message = describePublishError(account.platform, postError);

@@ -269,14 +269,20 @@ export async function fetchTikTokUserInfo(
   };
 }
 
-// TikTok requires this pre-check before every single post attempt (not
-// just at connect time) -- creator_info can change between posts (privacy
-// options, whether the creator disabled duet/stitch, an unaudited app's
-// max post duration). This phase doesn't act on most of these fields
-// (draft-to-inbox has no post_info at all -- see initInboxVideoUpload
-// below), but the call itself is still mandatory per TikTok's own docs,
-// and a non-ok response here is the first place an unauthorized/expired
-// token or a creator who revoked access shows up.
+// CORRECTION (2026-09-03): this was originally called unconditionally
+// before every TikTok post, on the mistaken belief that TikTok requires
+// it as a pre-check for every Content Posting API flow. It doesn't --
+// confirmed against TikTok's own docs, this endpoint is scoped to
+// video.publish specifically (it renders the Direct Post "Export to
+// TikTok" privacy/duet/stitch options screen before a PUBLIC post), and
+// TikTok's own draft-to-inbox guide never calls it, going straight to
+// video/init. publishing-job.ts's draft-to-inbox flow no longer calls
+// this -- an app holding only video.upload scope (no Direct Post) gets
+// scope_not_authorized here on every single call, unconditionally,
+// regardless of consent or token freshness (root-caused live, see that
+// file's own comment). Kept here, unused for now, for a future Direct
+// Post (video.publish) flow, which is the one case this genuinely is a
+// required pre-check for.
 export async function queryCreatorInfo(
   accessToken: string,
 ): Promise<{ creatorUsername: string; creatorNickname: string }> {

@@ -27,6 +27,19 @@ type KnowledgeBaseDetail = {
 
 type CompanyTab = "profile" | "brand" | "knowledge" | "connections";
 
+// TikTok Content Posting connect flow (2026-09-01) -- tiktok-content/
+// callback/route.ts redirects back here with one of these two query
+// params. Same "known codes get a friendlier message, anything else
+// falls back to the raw string" shape as PublishingStatusBanner.tsx's
+// FB_ERROR_MESSAGES, but inlined here (not that shared component) since
+// this tab has no other reason to import a Facebook-flow-specific banner
+// and the two error vocabularies don't overlap.
+const TIKTOK_ERROR_MESSAGES: Record<string, string> = {
+  invalid_state:
+    "Your connection session expired or is invalid. Please try connecting again.",
+  access_denied: "TikTok connection was cancelled.",
+};
+
 export default function CompanyTabs({
   tenantId,
   companyInfo,
@@ -35,6 +48,7 @@ export default function CompanyTabs({
   socialAccounts,
   lazadaShops,
   instagramAccounts,
+  tiktokAccounts,
   initialTab = "profile",
 }: {
   tenantId: number;
@@ -44,6 +58,7 @@ export default function CompanyTabs({
   socialAccounts: SocialAccountSummary[];
   lazadaShops: CommerceShopSummary[];
   instagramAccounts: InstagramAccountSummary[];
+  tiktokAccounts: SocialAccountSummary[];
   initialTab?: CompanyTab;
 }) {
   const router = useRouter();
@@ -56,6 +71,9 @@ export default function CompanyTabs({
     tabParam === "brand"
       ? tabParam
       : initialTab;
+
+  const tiktokConnected = searchParams.get("tiktok_connected");
+  const tiktokError = searchParams.get("tiktok_error");
 
   function setTab(next: CompanyTab) {
     const params = new URLSearchParams(searchParams.toString());
@@ -134,11 +152,26 @@ export default function CompanyTabs({
       ) : tab === "brand" ? (
         <BrandIdentityTab tenantId={tenantId} initial={brandIdentity} />
       ) : tab === "connections" ? (
-        <ConnectionsManager
-          initialAccounts={socialAccounts}
-          initialLazadaShops={lazadaShops}
-          initialInstagramAccounts={instagramAccounts}
-        />
+        <>
+          {tiktokConnected ? (
+            <p className="mb-5 rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-800">
+              TikTok account connected successfully
+            </p>
+          ) : null}
+
+          {tiktokError ? (
+            <p className="mb-5 rounded-lg bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
+              {TIKTOK_ERROR_MESSAGES[tiktokError] ?? tiktokError}
+            </p>
+          ) : null}
+
+          <ConnectionsManager
+            initialAccounts={socialAccounts}
+            initialLazadaShops={lazadaShops}
+            initialInstagramAccounts={instagramAccounts}
+            initialTikTokAccounts={tiktokAccounts}
+          />
+        </>
       ) : knowledgeBase ? (
         <KnowledgeBaseManager
           knowledgeBaseId={knowledgeBase.id}

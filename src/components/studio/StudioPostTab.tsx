@@ -30,7 +30,7 @@ type StudioProduct = {
 
 type SocialAccount = {
   id: number;
-  platform: "facebook" | "instagram";
+  platform: "facebook" | "instagram" | "tiktok";
   pageId: string;
   pageName: string;
   // Round 4 (2026-08-25): shown in the schedule consent dialog's
@@ -43,7 +43,7 @@ type SocialAccount = {
 type JobResult = {
   socialAccountId: number;
   jobId: number | null;
-  platform: "facebook" | "instagram" | null;
+  platform: "facebook" | "instagram" | "tiktok" | null;
   pageName: string | null;
   // "in_progress" (2026-08-20 corrective audit fix): only ever appears on
   // a REPLAY response (see publishing/post/route.ts's buildReplayResponse)
@@ -718,6 +718,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   const selectedProduct =
     products.find((product) => product.id === selectedProductId) ?? null;
 
+  // TikTok Content Posting is video.upload scope only in this phase --
+  // used by openPostConfirm/handlePost below to reject a TikTok channel
+  // + image combination before ever hitting the server-side check
+  // publishing/post/route.ts also does (that one's the real guard; this
+  // is just a faster/friendlier error for the common case).
+  function selectedMediaIsImage(): boolean {
+    if (selectedAsset) {
+      return selectedAsset.type === "image";
+    }
+
+    return uploadedFile ? !uploadedFile.type.startsWith("video/") : false;
+  }
+
   // Recomputed on every render (cheap, no useMemo needed) -- re-evaluates
   // against the current wall-clock time each time scheduledAt or anything
   // else changes, so a value that was valid when typed but has since
@@ -787,6 +800,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       return;
     }
 
+    if (
+      selectedMediaIsImage() &&
+      selectedAccountIds.some(
+        (id) => accounts.find((a) => a.id === id)?.platform === "tiktok",
+      )
+    ) {
+      setPostResult({
+        status: "error",
+        message: "TikTok only supports video posts, not images",
+      });
+      return;
+    }
+
     setPostResult({ status: "idle" });
     setPostIdempotencyKey(
       resolveIdempotencyKey(
@@ -821,6 +847,19 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       setPostResult({
         status: "error",
         message: "Please select an asset from the library or upload a new file",
+      });
+      return;
+    }
+
+    if (
+      selectedMediaIsImage() &&
+      selectedAccountIds.some(
+        (id) => accounts.find((a) => a.id === id)?.platform === "tiktok",
+      )
+    ) {
+      setPostResult({
+        status: "error",
+        message: "TikTok only supports video posts, not images",
       });
       return;
     }
@@ -1015,6 +1054,23 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       return;
     }
 
+    // TikTok Content Posting isn't wired into the Agenda CMO auto-publish
+    // worker in this phase (draft-to-inbox only, no scheduling -- see
+    // createScheduledPost's own server-side guard in studio-schedule.ts,
+    // which is the real enforcement; this is just a faster/friendlier
+    // error for the common case).
+    if (
+      selectedAccountIds.some(
+        (id) => accounts.find((a) => a.id === id)?.platform === "tiktok",
+      )
+    ) {
+      setScheduleResult({
+        status: "error",
+        message: "TikTok doesn't support scheduling yet -- use Post now instead",
+      });
+      return;
+    }
+
     if (!selectedAsset && !uploadedFile) {
       setScheduleResult({
         status: "error",
@@ -1074,6 +1130,18 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       setScheduleResult({
         status: "error",
         message: "Please select at least one channel to post to",
+      });
+      return;
+    }
+
+    if (
+      selectedAccountIds.some(
+        (id) => accounts.find((a) => a.id === id)?.platform === "tiktok",
+      )
+    ) {
+      setScheduleResult({
+        status: "error",
+        message: "TikTok doesn't support scheduling yet -- use Post now instead",
       });
       return;
     }
@@ -1412,7 +1480,9 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             />
             {account.platform === "instagram"
               ? `Instagram: @${account.pageName}`
-              : `Facebook: ${account.pageName}`}
+              : account.platform === "tiktok"
+                ? `TikTok: ${account.pageName}`
+                : `Facebook: ${account.pageName}`}
           </label>
         ))}
       </div>
@@ -1533,7 +1603,9 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                   ? `Instagram: @${job.pageName}`
                   : job.platform === "facebook"
                     ? `Facebook: ${job.pageName}`
-                    : `Account #${job.socialAccountId}`}
+                    : job.platform === "tiktok"
+                      ? `TikTok: ${job.pageName}`
+                      : `Account #${job.socialAccountId}`}
               </span>
 
               {job.status === "posted" ? (
@@ -1716,7 +1788,9 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                       <span>
                         {account.platform === "instagram"
                           ? `Instagram: @${account.pageName}`
-                          : `Facebook: ${account.pageName}`}
+                          : account.platform === "tiktok"
+                            ? `TikTok: ${account.pageName}`
+                            : `Facebook: ${account.pageName}`}
                       </span>
                       {/* Status is never conveyed by color alone -- the text
                           itself says "ใกล้หมดอายุ" / "เชื่อมต่ออยู่". */}

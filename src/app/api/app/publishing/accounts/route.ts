@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 type SocialAccountRow = {
   id: string;
-  platform: "facebook" | "instagram";
+  platform: "facebook" | "instagram" | "tiktok";
   page_id: string;
   page_name: string;
   connected_at: string;
@@ -64,16 +64,18 @@ export async function GET(request: NextRequest) {
 
   // Instagram included alongside Facebook (2026-08-17, self-use only --
   // see InstagramAccountSummary's own comment for why there's no
-  // multi-tenant connect flow for it yet) -- status filtered to active/
-  // expiring_soon here so a token past its own expiry never even shows
-  // up as pickable in StudioPostTab.tsx, same intent as the hard status
-  // check already done server-side in publishing/post/route.ts.
+  // multi-tenant connect flow for it yet); TikTok Content Posting added
+  // 2026-09-01 (real per-tenant OAuth connect flow, see
+  // tiktok-content/connect+callback/route.ts) -- status filtered to
+  // active/expiring_soon here so a token past its own expiry never even
+  // shows up as pickable in StudioPostTab.tsx, same intent as the hard
+  // status check already done server-side in publishing/post/route.ts.
   const result = await db.query<SocialAccountRow>(
     `
       SELECT id, platform, page_id, page_name, connected_at, status
       FROM social_accounts
       WHERE tenant_id = $1
-        AND platform IN ('facebook', 'instagram')
+        AND platform IN ('facebook', 'instagram', 'tiktok')
         AND status != 'inactive'
       ORDER BY connected_at DESC;
     `,

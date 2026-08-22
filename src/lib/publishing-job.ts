@@ -9,13 +9,20 @@ import {
   publishMediaContainer,
   waitForContainerReady,
 } from "@/lib/instagram-graph";
+import {
+  initInboxVideoUpload,
+  queryCreatorInfo,
+  TikTokContentError,
+  uploadVideoChunk,
+  waitForInboxVideoResolved,
+} from "@/lib/tiktok-content";
 
 // Shared by publishing/post/route.ts's fan-out loop AND
 // publishing/jobs/[id]/retry/route.ts -- one implementation of "call the
 // right platform's API for this one channel" so retrying a failed job
 // can never drift from what the original post attempt did.
 export type PublishJobTarget = {
-  platform: "facebook" | "instagram";
+  platform: "facebook" | "instagram" | "tiktok";
   pageId: string;
   pageAccessToken: string;
   caption: string;
@@ -29,7 +36,7 @@ export type PublishJobTarget = {
   absoluteMediaUrl: string;
 };
 
-export { FacebookGraphError, InstagramGraphError };
+export { FacebookGraphError, InstagramGraphError, TikTokContentError };
 
 export type PublishToChannelFn = (
   target: PublishJobTarget,
@@ -67,6 +74,44 @@ export function __setPublishToChannelForTesting(
 async function realPublishToChannel(
   target: PublishJobTarget,
 ): Promise<{ externalPostId: string }> {
+  if (target.platform === "tiktok") {
+    // TikTok requires this pre-check before every single post attempt,
+    // not just at connect time -- see queryCreatorInfo's own comment.
+    // Draft-to-inbox (video.upload scope) only in this phase: no
+    // Direct Post, so nothing from creator_info's response (privacy
+    // options, duet/stitch flags) is actually acted on here, but the call
+    // itself is still mandatory.
+    await queryCreatorInfo(target.pageAccessToken);
+
+    const init = await initInboxVideoUpload({
+      accessToken: target.pageAccessToken,
+      videoSizeBytes: target.fileBuffer.byteLength,
+    });
+
+    if (!init.uploadUrl) {
+      throw new TikTokContentError(
+        "TikTok inbox video/init did not return an upload_url for FILE_UPLOAD",
+        init,
+      );
+    }
+
+    await uploadVideoChunk({
+      uploadUrl: init.uploadUrl,
+      fileBuffer: target.fileBuffer,
+      mimeType: target.mimeType,
+    });
+
+    await waitForInboxVideoResolved({
+      accessToken: target.pageAccessToken,
+      publishId: init.publishId,
+    });
+
+    // publish_id, not a real TikTok video id -- an inbox/draft upload has
+    // no public video id until the creator actually posts it themselves
+    // inside the TikTok app, which this app has no visibility into.
+    return { externalPostId: init.publishId };
+  }
+
   if (target.platform === "instagram") {
     // container -> poll until FINISHED -> publish. Reverse-engineering-
     // adjacent territory even though every endpoint here was confirmed
@@ -135,10 +180,23 @@ async function realPublishToChannel(
 }
 
 export function describePublishError(
-  platform: "facebook" | "instagram",
+  platform: "facebook" | "instagram" | "tiktok",
   error: unknown,
 ): string {
-  return error instanceof FacebookGraphError || error instanceof InstagramGraphError
-    ? error.message
-    : `Failed to post to ${platform === "instagram" ? "Instagram" : "Facebook"}`;
+  if (
+    error instanceof FacebookGraphError ||
+    error instanceof InstagramGraphError ||
+    error instanceof TikTokContentError
+  ) {
+    return error.message;
+  }
+
+  const platformLabel =
+    platform === "instagram"
+      ? "Instagram"
+      : platform === "tiktok"
+        ? "TikTok"
+        : "Facebook";
+
+  return `Failed to post to ${platformLabel}`;
 }

@@ -25,7 +25,7 @@ type FailedJobRow = {
   media_url: string | null;
   media_type: "image" | "video";
   social_account_id: string;
-  platform: "facebook" | "instagram";
+  platform: "facebook" | "instagram" | "tiktok";
   page_id: string;
   page_name: string;
   access_token_ciphertext: string;

@@ -206,6 +206,23 @@ export async function createScheduledPost(
       );
     }
 
+    // TikTok Content Posting (2026-09-01): draft-to-inbox only, explicitly
+    // NOT wired into the Agenda CMO auto-publish worker in this phase (out
+    // of scope per the Owner's own build request -- only the manual
+    // "Post now" flow in publishing/post/route.ts calls publishToChannel
+    // for a tiktok account). The account_result type above still says
+    // "facebook" | "instagram" for that reason; guarded here at the one
+    // write path into studio_scheduled_posts so a tiktok social_account_id
+    // can never actually reach the worker, not just hidden client-side in
+    // StudioPostTab.tsx.
+    if ((account.platform as string) === "tiktok") {
+      throw new ScheduleValidationError(
+        400,
+        "platform_not_schedulable",
+        "TikTok ยังไม่รองรับการตั้งเวลาโพสต์อัตโนมัติในเฟสนี้ กรุณาใช้ปุ่ม \"โพสต์\" แทน",
+      );
+    }
+
     const assetResult = await client.query<{ tenant_id: string }>(
       `SELECT tenant_id FROM studio_assets WHERE id = $1;`,
       [input.studioAssetId],

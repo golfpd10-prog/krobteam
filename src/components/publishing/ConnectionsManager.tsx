@@ -369,6 +369,98 @@ function FacebookCard({
   );
 }
 
+// TikTok Content Posting (2026-09-01) -- real per-tenant OAuth connect
+// flow (unlike InstagramCard above), same shape as FacebookCard minus
+// the follower-count line (no engagement-stats call exists for this
+// platform) and minus the multi-Page nuance (TikTok Login Kit authorizes
+// exactly one TikTok account per OAuth run, so "Connect TikTok" always
+// either adds one new row or refreshes the tokens on an existing one --
+// see tiktok-content/callback/route.ts's ON CONFLICT upsert).
+function TikTokCard({
+  accounts,
+  deletingId,
+  onDisconnect,
+}: {
+  accounts: SocialAccountSummary[];
+  deletingId: number | null;
+  onDisconnect: (account: SocialAccountSummary) => void;
+}) {
+  return (
+    <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="flex flex-wrap items-center justify-between gap-y-2">
+        <div className="flex items-center gap-3">
+          <PlatformLogo meta={TIKTOK_META} />
+          <div>
+            <div className="text-[15px] font-bold text-owner-ink">
+              TikTok
+            </div>
+            <div className="text-[12.5px] text-owner-ink-2">
+              Post videos as a draft to your TikTok inbox
+            </div>
+          </div>
+        </div>
+
+        <a
+          href="/api/app/publishing/tiktok-content/connect"
+          className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+        >
+          {accounts.length === 0 ? "Connect TikTok" : "Connect another account"}
+        </a>
+      </div>
+
+      {accounts.length === 0 ? (
+        <div className="mt-4 text-[13px] text-owner-ink-2">
+          No TikTok account connected yet. Click &quot;Connect TikTok&quot;
+          above to get started.
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-owner-border">
+          {accounts.map((account) => (
+            <li
+              key={account.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13.5px] font-semibold text-owner-ink">
+                    {account.pageName}
+                  </span>
+                  <StatusBadge status={account.status} />
+                </div>
+                <div className="text-[12px] text-owner-ink-2">
+                  Connected on {formatDate(account.connectedAt)}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 gap-2">
+                {account.status !== "active" ? (
+                  <a
+                    href="/api/app/publishing/tiktok-content/connect"
+                    className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
+                  >
+                    Reconnect
+                  </a>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => onDisconnect(account)}
+                  disabled={deletingId === account.id}
+                  className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {deletingId === account.id
+                    ? "Disconnecting..."
+                    : "Disconnect"}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function LazadaCard({
   shops,
   deletingShopId,
@@ -560,19 +652,21 @@ export default function ConnectionsManager({
   initialAccounts,
   initialLazadaShops = [],
   initialInstagramAccounts = [],
+  initialTikTokAccounts = [],
   // /app/publishing (Publishing Department's own page) shows Facebook
   // only, on purpose -- "Duplicated UI/data with /app/company on purpose
   // -- standing rule, kept dual until the Owner says the Facebook App
   // Review period is over" (see that page's own comment). The multi-
   // platform Social Media/E-Commerce breakdown below is specific to
   // Company's "การเชื่อมต่อ" tab, not this narrower Facebook-Page-
-  // management page -- showing Lazada/Instagram/"เร็วๆ นี้" cards there
-  // would be out of place for what that page is for.
+  // management page -- showing Lazada/Instagram/TikTok/"เร็วๆ นี้" cards
+  // there would be out of place for what that page is for.
   variant = "full",
 }: {
   initialAccounts: SocialAccountSummary[];
   initialLazadaShops?: CommerceShopSummary[];
   initialInstagramAccounts?: InstagramAccountSummary[];
+  initialTikTokAccounts?: SocialAccountSummary[];
   variant?: "full" | "facebookOnly";
 }) {
   const router = useRouter();
@@ -835,8 +929,14 @@ export default function ConnectionsManager({
                 refreshingId={refreshingInstagramId}
                 onRefresh={(account) => void handleRefreshInstagram(account)}
               />
+
+              <TikTokCard
+                accounts={initialTikTokAccounts}
+                deletingId={deletingId}
+                onDisconnect={(account) => void handleDisconnect(account)}
+              />
+
               <ComingSoonCard meta={LINE_META} />
-              <ComingSoonCard meta={TIKTOK_META} />
             </div>
           </section>
 

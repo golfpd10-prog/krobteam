@@ -36,7 +36,7 @@ const VIDEO_MIME_TYPES = new Set([
 type SocialAccountRow = {
   id: string;
   tenant_id: string;
-  platform: "facebook" | "instagram";
+  platform: "facebook" | "instagram" | "tiktok";
   page_id: string;
   page_name: string;
   access_token_ciphertext: string;
@@ -53,7 +53,7 @@ type SocialAccountRow = {
 type JobResult = {
   socialAccountId: number;
   jobId: number | null;
-  platform: "facebook" | "instagram" | null;
+  platform: "facebook" | "instagram" | "tiktok" | null;
   pageName: string | null;
   status: "posted" | "failed";
   externalPostId?: string;
@@ -66,7 +66,7 @@ type ReplayJobRow = {
   status: "pending" | "retrying" | "posted" | "failed";
   facebook_post_id: string | null;
   error_message: string | null;
-  platform: "facebook" | "instagram";
+  platform: "facebook" | "instagram" | "tiktok";
   page_name: string;
 };
 
@@ -417,6 +417,17 @@ export async function POST(request: NextRequest) {
           error:
             "Only image (jpg/png/gif/webp) or video (mp4/mov/webm) files are supported",
         },
+        { status: 400 },
+      );
+    }
+
+    // TikTok Content Posting is video.upload scope only in this phase --
+    // no image-post capability exists on TikTok's Content Posting API at
+    // all, so a selected TikTok account with an image file is rejected up
+    // front rather than silently failing at the provider call.
+    if (isImage && foundAccounts.some((row) => row.platform === "tiktok")) {
+      return NextResponse.json(
+        { error: "TikTok only supports video posts, not images" },
         { status: 400 },
       );
     }

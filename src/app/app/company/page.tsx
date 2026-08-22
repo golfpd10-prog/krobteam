@@ -124,6 +124,32 @@ export default async function OwnerCompanyPage({
     status: row.status,
   }));
 
+  // TikTok Content Posting connections (2026-09-01) -- real per-tenant
+  // OAuth connect flow (see tiktok-content/connect+callback/route.ts),
+  // same query shape as Facebook's above. No engagement-stats call
+  // exists for this platform, so followerCount is always null here (same
+  // as SocialAccountSummary's own type allows for Facebook rows before
+  // their stats resolve).
+  const tiktokAccountsResult = await db.query<SocialAccountRow>(
+    `
+      SELECT id, page_id, page_name, connected_at, expires_at, status
+      FROM social_accounts
+      WHERE tenant_id = $1 AND platform = 'tiktok'
+      ORDER BY connected_at DESC;
+    `,
+    [user.tenantId],
+  );
+
+  const tiktokAccounts = tiktokAccountsResult.rows.map((row) => ({
+    id: Number(row.id),
+    pageId: row.page_id,
+    pageName: row.page_name,
+    connectedAt: row.connected_at,
+    expiresAt: row.expires_at,
+    status: row.status,
+    followerCount: null,
+  }));
+
   // Lazada connections for the same "การเชื่อมต่อ" tab -- only platform
   // with a real OAuth backend besides Facebook (see
   // src/app/api/app/commerce/lazada/*). listConnectedShops returns every
@@ -213,6 +239,7 @@ export default async function OwnerCompanyPage({
           socialAccounts={socialAccounts}
           lazadaShops={lazadaShops}
           instagramAccounts={instagramAccounts}
+          tiktokAccounts={tiktokAccounts}
           knowledgeBase={
             knowledgeBase
               ? {

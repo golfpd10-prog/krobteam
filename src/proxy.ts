@@ -47,6 +47,11 @@ function isPublicPath(pathname: string): boolean {
     // route MUST be added here, or it silently never runs.
     pathname === "/api/system/publishing/check-token-expiry" ||
     pathname === "/api/system/publishing/refresh-instagram-token" ||
+    // TikTok Content Posting token refresh cron (2026-09-01) -- added
+    // here in the SAME commit as the route itself, specifically to avoid
+    // becoming the fourth instance of the "cron route silently 401s
+    // forever" bug this allowlist's own comment above describes.
+    pathname === "/api/system/publishing/refresh-tiktok-content-token" ||
     // Agenda CMO auto-publish worker, Round 2 (2026-08-22) -- added here
     // in the SAME commit as the route itself, specifically to avoid
     // becoming the fourth instance of the bug described above.

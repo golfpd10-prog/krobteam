@@ -66,6 +66,21 @@ services:
       # here deliberately alongside the vars, not after.
       LAZADA_APP_KEY: "${LAZADA_APP_KEY:-}"
       LAZADA_APP_SECRET: "${LAZADA_APP_SECRET:-}"
+      # TikTok Content Posting API ("Connect TikTok" in Studio) --
+      # src/lib/tiktok-content.ts. Separate TikTok for Developers app from
+      # TikTok Shop, no shared credentials -- same "added alongside
+      # the vars from the start" reasoning as LAZADA_APP_KEY's comment.
+      # TIKTOK_CONTENT_CLIENT_KEY/SECRET is the Production credential pair;
+      # TIKTOK_CONTENT_SANDBOX_CLIENT_KEY/SECRET is a SEPARATE pair TikTok
+      # issues for Sandbox mode (confirmed 2026-09-02 -- not shared with
+      # Production, contrary to this module's original assumption).
+      # TIKTOK_CONTENT_USE_SANDBOX picks which pair requireCredentials()
+      # actually uses (tiktok-content.ts) -- defaults to sandbox when unset.
+      TIKTOK_CONTENT_CLIENT_KEY: "${TIKTOK_CONTENT_CLIENT_KEY:-}"
+      TIKTOK_CONTENT_CLIENT_SECRET: "${TIKTOK_CONTENT_CLIENT_SECRET:-}"
+      TIKTOK_CONTENT_SANDBOX_CLIENT_KEY: "${TIKTOK_CONTENT_SANDBOX_CLIENT_KEY:-}"
+      TIKTOK_CONTENT_SANDBOX_CLIENT_SECRET: "${TIKTOK_CONTENT_SANDBOX_CLIENT_SECRET:-}"
+      TIKTOK_CONTENT_USE_SANDBOX: "${TIKTOK_CONTENT_USE_SANDBOX:-true}"
       # Studio AI video generation (Veo via the Gemini API) --
       # src/lib/veo-video-creator.ts. Same "set in .env but never wired
       # through to the container" trap as SLIPOK_API/LAZADA_APP_KEY above --

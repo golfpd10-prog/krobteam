@@ -6,13 +6,18 @@ import { redactSensitiveFields } from "@/lib/redact-secrets";
 // (TIKTOK_CONTENT_CLIENT_KEY/SECRET, not TIKTOK_APP_KEY/SECRET), different
 // scopes (user.info.basic, video.upload), no shared code path.
 //
-// There is no separate "sandbox" API host -- TikTok serves both an
-// unaudited and an approved app through the exact same endpoints and
-// client credentials. What "sandbox" means in practice is that only
-// TikTok accounts added as Target Users (Developer Portal -> app ->
-// Sandbox) can complete the OAuth dialog at all; TikTok itself enforces
-// that, not this code. So there is deliberately no env-based host switch
-// here.
+// CORRECTION (2026-09-02): the earlier assumption here -- "no separate
+// sandbox host, sandbox vs. production is just a Target-User restriction
+// TikTok enforces, same credentials either way" -- was wrong. Confirmed
+// via a real unauthorized_client error against this app: TikTok Sandbox
+// mode issues its OWN client_key/client_secret pair, entirely separate
+// from the app's Production pair, not merely a restricted view of the
+// same one. TIKTOK_CONTENT_USE_SANDBOX picks which pair every one of
+// this module's three credentialed calls (authorize URL, code exchange,
+// refresh) uses -- see requireCredentials() below, the single place this
+// is decided so the three calls can never drift onto different pairs.
+// API host/endpoints are still shared (only the credential PAIR differs),
+// so AUTHORIZE_URL/TOKEN_URL/API_BASE below are unaffected.
 const AUTHORIZE_URL = "https://www.tiktok.com/v2/auth/authorize/";
 const TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
 const API_BASE = "https://open.tiktokapis.com/v2";
@@ -39,13 +44,34 @@ export class TikTokContentError extends Error {
   }
 }
 
+// Default true ("for now", per the Owner) -- an unset/missing var means
+// sandbox, not production, so a misconfigured deploy fails closed toward
+// the credential pair that can only ever reach Target-User test accounts
+// rather than the one that can post to real sellers' TikTok accounts.
+// Only the literal string "false" (case-insensitive) opts into production.
+function useSandboxCredentials(): boolean {
+  return process.env.TIKTOK_CONTENT_USE_SANDBOX?.trim().toLowerCase() !== "false";
+}
+
 function requireCredentials(): { clientKey: string; clientSecret: string } {
-  const clientKey = process.env.TIKTOK_CONTENT_CLIENT_KEY?.trim();
-  const clientSecret = process.env.TIKTOK_CONTENT_CLIENT_SECRET?.trim();
+  const sandbox = useSandboxCredentials();
+
+  const clientKey = (
+    sandbox
+      ? process.env.TIKTOK_CONTENT_SANDBOX_CLIENT_KEY
+      : process.env.TIKTOK_CONTENT_CLIENT_KEY
+  )?.trim();
+  const clientSecret = (
+    sandbox
+      ? process.env.TIKTOK_CONTENT_SANDBOX_CLIENT_SECRET
+      : process.env.TIKTOK_CONTENT_CLIENT_SECRET
+  )?.trim();
 
   if (!clientKey || !clientSecret) {
+    const prefix = sandbox ? "TIKTOK_CONTENT_SANDBOX_CLIENT" : "TIKTOK_CONTENT_CLIENT";
+
     throw new TikTokContentError(
-      "TIKTOK_CONTENT_CLIENT_KEY/TIKTOK_CONTENT_CLIENT_SECRET is not configured",
+      `${prefix}_KEY/${prefix}_SECRET is not configured (TIKTOK_CONTENT_USE_SANDBOX=${sandbox})`,
     );
   }
 

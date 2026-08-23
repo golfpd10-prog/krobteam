@@ -6,13 +6,14 @@ import { usePathname } from "next/navigation";
 import LogoutButton from "@/components/auth/LogoutButton";
 import { useMobileSidebar } from "@/components/layout/MobileSidebarProvider";
 import { useChatWidget } from "@/components/secretary-mali/ChatWidgetProvider";
+import { tenantHasModule, type ModuleId } from "@/lib/module-access";
 
-const navigationItems = [
-  { label: "แดชบอร์ด", href: "/app", icon: "⌂" },
-  { label: "กิจกรรมทั้งหมด", href: "/app/activity", icon: "◷" },
-  { label: "ลูกค้า", href: "/app/customers", icon: "♙" },
-  { label: "ข้อมูลบริษัท", href: "/app/company", icon: "▣" },
-  { label: "สินค้า", href: "/app/products", icon: "◇" },
+const navigationItems: { label: string; href: string; icon: string; moduleId: ModuleId }[] = [
+  { label: "แดชบอร์ด", href: "/app", icon: "⌂", moduleId: "dashboard" },
+  { label: "กิจกรรมทั้งหมด", href: "/app/activity", icon: "◷", moduleId: "activity" },
+  { label: "ลูกค้า", href: "/app/customers", icon: "♙", moduleId: "customers" },
+  { label: "ข้อมูลบริษัท", href: "/app/company", icon: "▣", moduleId: "company" },
+  { label: "สินค้า", href: "/app/products", icon: "◇", moduleId: "products" },
   // "คลังความรู้" removed as its own nav item (Round 6, Owner confirmed):
   // Knowledge Base management moved into "ข้อมูลบริษัท"'s own tab
   // (CompanyTabs.tsx), /app/knowledge-bases now just redirects there.
@@ -21,23 +22,32 @@ const navigationItems = [
   // same list. Same /app/commerce route as the Dashboard's Commerce
   // department card; both entry points to the same page is intentional,
   // matches the mockup.
-  { label: "Commerce", href: "/app/commerce", icon: "▦" },
-  { label: "Publishing", href: "/app/publishing", icon: "◫" },
-  { label: "Marketing", href: "/app/marketing", icon: "✦" },
-  { label: "Studio", href: "/app/studio", icon: "✣" },
+  { label: "Commerce", href: "/app/commerce", icon: "▦", moduleId: "commerce" },
+  { label: "Publishing", href: "/app/publishing", icon: "◫", moduleId: "publishing" },
+  { label: "Marketing", href: "/app/marketing", icon: "✦", moduleId: "marketing" },
+  { label: "Studio", href: "/app/studio", icon: "✣", moduleId: "studio" },
   // Round 6 P1-2 correction: new page, not gated by plan (same reasoning
   // as Studio itself -- see plan-access.ts's gatedDepartmentForPath
   // comment) since it just lists what Studio's "ตั้งเวลา" action saved.
-  { label: "Agenda CMO", href: "/app/agenda-cmo", icon: "▤" },
-  { label: "เติมเครดิต/แพ็กเกจ", href: "/app/billing", icon: "◉" },
+  { label: "Agenda CMO", href: "/app/agenda-cmo", icon: "▤", moduleId: "agenda-cmo" },
+  { label: "เติมเครดิต/แพ็กเกจ", href: "/app/billing", icon: "◉", moduleId: "billing" },
 ];
 
 export default function OwnerSidebar({
   tenantName,
+  enabledModules,
 }: {
   tenantName: string | null;
+  // null = unrestricted, every item shows (every tenant today) -- see
+  // module-access.ts's own comment for the full contract. Hiding a link
+  // here is a UX convenience only; src/proxy.ts is what actually
+  // enforces this server-side.
+  enabledModules: ModuleId[] | null;
 }) {
   const pathname = usePathname();
+  const visibleItems = navigationItems.filter((item) =>
+    tenantHasModule(enabledModules, item.moduleId),
+  );
   const { isOpen: isChatOpen } = useChatWidget();
   const { isOpen: isMobileOpen, close: closeMobileSidebar } =
     useMobileSidebar();
@@ -80,7 +90,7 @@ export default function OwnerSidebar({
         aria-label="Main navigation"
         className="flex flex-1 flex-col gap-[5px]"
       >
-        {navigationItems.map((item) => {
+        {visibleItems.map((item) => {
           const isActive =
             item.href === "/app"
               ? pathname === "/app"

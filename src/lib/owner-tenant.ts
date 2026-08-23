@@ -4,6 +4,7 @@ import {
   DEFAULT_COMPANY_LOGO_KEY,
   type CompanyLogoKey,
 } from "@/lib/company-logo";
+import { parseEnabledModules, type ModuleId } from "@/lib/module-access";
 
 export async function getTenantName(
   tenantId: number,
@@ -30,6 +31,9 @@ export type CompanyInfo = {
   logoUrl: string | null;
   signatureUrl: string | null;
   stampUrl: string | null;
+  // null = unrestricted, sees every sidebar item (every tenant today) --
+  // see module-access.ts's own comment for the full contract.
+  enabledModules: ModuleId[] | null;
 };
 
 type CompanyInfoRow = {
@@ -42,6 +46,7 @@ type CompanyInfoRow = {
   logo_url: string | null;
   signature_url: string | null;
   stamp_url: string | null;
+  enabled_modules: string[] | null;
 };
 
 export async function getCompanyInfo(
@@ -58,7 +63,8 @@ export async function getCompanyInfo(
         logo_key,
         logo_url,
         signature_url,
-        stamp_url
+        stamp_url,
+        enabled_modules
       FROM tenants
       WHERE id = $1
       LIMIT 1;
@@ -83,6 +89,7 @@ export async function getCompanyInfo(
     logoUrl: row.logo_url,
     signatureUrl: row.signature_url,
     stampUrl: row.stamp_url,
+    enabledModules: parseEnabledModules(row.enabled_modules),
   };
 }
 

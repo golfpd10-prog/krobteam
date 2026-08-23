@@ -7,6 +7,11 @@ import {
   gatedDepartmentForPath,
   planIncludesDepartment,
 } from "@/lib/plan-access";
+import {
+  moduleForPath,
+  parseEnabledModules,
+  tenantHasModule,
+} from "@/lib/module-access";
 
 // Paths reachable with no session at all.
 const PUBLIC_PATHS = new Set([
@@ -157,6 +162,17 @@ async function getTenantPlan(tenantId: number): Promise<string> {
   return result.rows[0]?.plan ?? "starter";
 }
 
+async function getTenantEnabledModules(
+  tenantId: number,
+): Promise<string[] | null> {
+  const result = await db.query<{ enabled_modules: string[] | null }>(
+    `SELECT enabled_modules FROM tenants WHERE id = $1;`,
+    [tenantId],
+  );
+
+  return result.rows[0]?.enabled_modules ?? null;
+}
+
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -236,6 +252,33 @@ export default async function proxy(request: NextRequest) {
           requiredDepartment,
         );
         return NextResponse.redirect(upgradeUrl);
+      }
+    }
+
+    // Per-tenant module visibility (tenants.enabled_modules -- see
+    // src/lib/module-access.ts). Sibling check to the plan gate above,
+    // independent of it: a tenant can be restricted by plan, by
+    // enabled_modules, by both, or by neither. Admin preview mode
+    // (tenantId === null) bypasses this the same way it bypasses the
+    // other two gates above -- nothing to check against without a real
+    // tenant. moduleForPath() never returns a module for the bare /app
+    // dashboard path itself -- see its own comment for why (the
+    // unconditional post-login redirect target).
+    const requiredModule = moduleForPath(pathname);
+
+    if (requiredModule && user.tenantId !== null) {
+      const rawEnabledModules = await getTenantEnabledModules(user.tenantId);
+      const enabledModules = parseEnabledModules(rawEnabledModules);
+
+      if (!tenantHasModule(enabledModules, requiredModule)) {
+        if (isApiPath) {
+          return NextResponse.json(
+            { error: "Forbidden", message: "ไม่มีสิทธิ์เข้าถึงส่วนนี้" },
+            { status: 403 },
+          );
+        }
+
+        return NextResponse.redirect(new URL("/app", request.url));
       }
     }
 

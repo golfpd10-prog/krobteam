@@ -28,6 +28,7 @@ export default async function OwnerLayout({
       : null;
 
   const tenantName = companyInfo?.tenantName ?? null;
+  const enabledModules = companyInfo?.enabledModules ?? null;
 
   const knowledgeBases =
     user.tenantId !== null
@@ -38,7 +39,7 @@ export default async function OwnerLayout({
     <ChatWidgetProvider tenantId={user.tenantId}>
       <MobileSidebarProvider>
         <div className="flex min-h-screen bg-owner-plane text-owner-ink">
-          <OwnerSidebar tenantName={tenantName} />
+          <OwnerSidebar tenantName={tenantName} enabledModules={enabledModules} />
           <MobileSidebarScrim />
 
           <div className="flex min-w-0 flex-1 flex-col">

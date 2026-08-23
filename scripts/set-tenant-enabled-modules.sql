@@ -1,0 +1,44 @@
+-- Manual, one-tenant-at-a-time setup for the new business-line test group
+-- (Owner decision 2026-09-04): 5-10 tenants, run by hand via psql after
+-- each one finishes the normal self-service signup flow. No UI/automated
+-- flow for this yet -- intentionally out of scope while the group is
+-- this small (see this round's own report).
+--
+-- Valid module ids: dashboard, activity, customers, company, products,
+-- commerce, publishing, marketing, studio, agenda-cmo, billing
+-- (src/lib/module-access.ts's MODULE_IDS -- keep this comment in sync by
+-- hand if that list ever changes).
+--
+-- Usage: find the tenant's real id first (by the email/business name
+-- they signed up with), then run the UPDATE with that id substituted
+-- for :tenant_id. Never run this against a tenant_id you have not
+-- independently confirmed belongs to this test group -- there is no
+-- confirmation prompt here.
+--
+--   SELECT t.id, t.tenant_name, t.tenant_id, u.email
+--   FROM tenants t
+--   JOIN users u ON u.tenant_id = t.id AND u.role = 'owner'
+--   WHERE t.tenant_name ILIKE '%<business name fragment>%'
+--      OR u.email ILIKE '%<their email fragment>%';
+--
+--   UPDATE tenants
+--   SET enabled_modules = ARRAY['studio','company'], updated_at = NOW()
+--   WHERE id = :tenant_id
+--   RETURNING id, tenant_name, enabled_modules;
+--
+-- To later grant this tenant an additional module (e.g. add Publishing
+-- once they're ready for it), re-run with the full desired array -- this
+-- always REPLACES the array, it does not append:
+--
+--   UPDATE tenants
+--   SET enabled_modules = ARRAY['studio','company','publishing'], updated_at = NOW()
+--   WHERE id = :tenant_id
+--   RETURNING id, tenant_name, enabled_modules;
+--
+-- To remove the restriction entirely and go back to seeing everything
+-- (matches every pre-existing KrobTeam tenant's default):
+--
+--   UPDATE tenants
+--   SET enabled_modules = NULL, updated_at = NOW()
+--   WHERE id = :tenant_id
+--   RETURNING id, tenant_name, enabled_modules;

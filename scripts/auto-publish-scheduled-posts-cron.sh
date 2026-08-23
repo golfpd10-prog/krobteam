@@ -35,7 +35,10 @@
 # range. Logs the worker's own "mode" and "message" summary fields
 # (counts only -- see the route's own comment: never caption/media/
 # token content) via jq, falling back to the raw HTTP status if jq is
-# unavailable or the response isn't valid JSON.
+# unavailable or the response isn't valid JSON. Both the success-path
+# summary and the failure-path body are capped at 500 bytes (head -c)
+# before ever reaching the log -- neither the worker's response shape
+# nor jq's own behavior is trusted to stay small on its own.
 set -eu
 
 APP_DIR="/opt/goblin-web-admin-frontend"
@@ -78,5 +81,6 @@ if [ "$HTTP_CODE" != "200" ]; then
   exit 1
 fi
 
-SUMMARY=$(jq -r '"mode=" + .mode + " " + .message' "$RESPONSE_FILE" 2>/dev/null || echo "(jq unavailable or non-JSON response)")
+RAW_SUMMARY=$(jq -r '"mode=" + .mode + " " + .message' "$RESPONSE_FILE" 2>/dev/null) || RAW_SUMMARY="(jq unavailable or non-JSON response)"
+SUMMARY=$(printf '%s' "$RAW_SUMMARY" | head -c 500)
 echo "$(now) $LOG_PREFIX: HTTP $HTTP_CODE $SUMMARY"

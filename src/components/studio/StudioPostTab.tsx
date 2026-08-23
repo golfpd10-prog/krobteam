@@ -79,6 +79,68 @@ type ScheduleResult =
   | { status: "success" }
   | { status: "error"; message: string };
 
+// Caps the longest side at 1568px and re-encodes as JPEG before
+// base64-encoding a freshly-picked file for /api/app/studio/caption's
+// vision path -- OpenAI downscales internally anyway (shortest side to
+// 768px, capped at 2048x2048), so uploading a full-resolution phone photo
+// (often 10-20MB+) wastes bandwidth/latency for zero quality benefit.
+// Re-encoding as JPEG regardless of source format is fine here (a caption
+// read, not a pixel-perfect QA check) and keeps the payload predictably
+// small. Only called for an image uploadedFile -- see
+// handleSuggestCaption, which never calls this for a video.
+const MAX_VISION_IMAGE_DIMENSION = 1568;
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("FileReader failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function resizeImageFileToBase64(
+  file: File,
+): Promise<{ imageBase64: string; mimeType: string }> {
+  const bitmap = await createImageBitmap(file);
+
+  try {
+    const scale = Math.min(
+      1,
+      MAX_VISION_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height),
+    );
+    const width = Math.round(bitmap.width * scale);
+    const height = Math.round(bitmap.height * scale);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext("2d");
+
+    if (!ctx) {
+      throw new Error("Canvas 2D context unavailable");
+    }
+
+    ctx.drawImage(bitmap, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.85),
+    );
+
+    if (!blob) {
+      throw new Error("Failed to encode resized image");
+    }
+
+    return { imageBase64: await blobToBase64(blob), mimeType: "image/jpeg" };
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function fileFromMediaUrl(
   fileUrl: string,
   filename: string,
@@ -749,7 +811,11 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
   async function handleSuggestCaption() {
     // Product context (ชื่อ/คำอธิบายสินค้าที่เลือกไว้) takes priority when
     // picked -- falls back to the asset's own generation prompt, then the
-    // uploaded filename, same as before.
+    // uploaded filename, same as before. The filename fallback is now just
+    // a label for the request, not the AI's only source of truth about
+    // what's in the picture -- see the image payload below, which is what
+    // actually fixes a bare filename ("มั่วแคปชั่น" for an unrelated
+    // upload) producing a caption unrelated to the real image.
     const brief = selectedProduct
       ? [selectedProduct.name, selectedProduct.description]
           .filter(Boolean)
@@ -764,10 +830,31 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     setIsSuggestingCaption(true);
 
     try {
+      // Vision payload: an already-stored asset just needs its id (the
+      // route reads the file itself, see caption/route.ts's
+      // loadTenantAssetImage); a freshly-picked file only exists in the
+      // browser so far, so it's resized+base64-encoded here first. Video
+      // never gets an image attached -- there's no single frame to
+      // sensibly caption from, same text-only path as before.
+      let imagePayload: { imageBase64: string; mimeType: string } | null =
+        null;
+      let studioAssetId: number | null = null;
+
+      if (selectedAsset && selectedAsset.type === "image") {
+        studioAssetId = selectedAsset.id;
+      } else if (uploadedFile && selectedMediaIsImage()) {
+        imagePayload = await resizeImageFileToBase64(uploadedFile);
+      }
+
       const response = await fetch("/api/app/studio/caption", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantId, brief }),
+        body: JSON.stringify({
+          tenantId,
+          brief,
+          studioAssetId,
+          ...imagePayload,
+        }),
       });
 
       const body = (await response.json()) as {

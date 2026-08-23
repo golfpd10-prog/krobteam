@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { routeChatCompletion } from "@/lib/provider-router";
+import { db } from "@/lib/db";
+import { readMediaFileFromUrl } from "@/lib/media-storage";
+import {
+  routeChatCompletion,
+  type ChatContentPart,
+} from "@/lib/provider-router";
 import {
   resolveAuthorizedTenantId,
   TenantScopeError,
@@ -8,14 +13,70 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_MODEL = "gpt-4.1-mini";
+const TEXT_ONLY_MODEL = "gpt-4.1-mini";
+// Dedicated vision-capable model, same reasoning as qa-image-reviewer.ts's
+// own IMAGE_QA_MODEL: TEXT_ONLY_MODEL is a "mini" model picked for
+// cheap/fast text, with no guarantee of strong vision quality -- this is
+// the one call in this route that actually looks at a picture.
+const CAPTION_VISION_MODEL = "gpt-4o";
 const MAX_BRIEF_LENGTH = 1000;
 
+// U+0E00-U+0E7F is the full Thai Unicode block -- written as an escape
+// range rather than literal characters to avoid any source-encoding
+// ambiguity.
+const THAI_CHAR_PATTERN = /[\u0E00-\u0E7F]/;
+
+type StudioAssetImageRow = {
+  file_url: string;
+  type: "image" | "video";
+};
+
+// Resolves the studioAssetId a client passed into actual image bytes,
+// scoped to the requesting tenant (never trusts a client-supplied
+// tenantId elsewhere in the file to reach another tenant's asset). Reads
+// straight off disk via readMediaFileFromUrl() -- the same
+// fetch-a-stored-file-server-side pattern image-creator.ts's own
+// enhanceImagePromptForPoster already uses for a reference image -- rather
+// than looping back through an HTTP fetch to this app's own /media/...
+// route. Returns null (silently falls back to text-only) for a video
+// asset, an asset that doesn't belong to this tenant, or a file that
+// somehow no longer exists on disk -- none of these are the caller's
+// fault, so this never throws.
+async function loadTenantAssetImage(
+  tenantId: number,
+  studioAssetId: number,
+): Promise<{ imageBase64: string; mimeType: string } | null> {
+  const result = await db.query<StudioAssetImageRow>(
+    `SELECT file_url, type FROM studio_assets WHERE id = $1 AND tenant_id = $2 LIMIT 1;`,
+    [studioAssetId, tenantId],
+  );
+
+  const row = result.rows[0];
+
+  if (!row || row.type !== "image") {
+    return null;
+  }
+
+  const file = await readMediaFileFromUrl(row.file_url);
+
+  if (!file) {
+    return null;
+  }
+
+  return { imageBase64: file.data.toString("base64"), mimeType: file.mimeType };
+}
+
 // Free -- a plain chat-completion call, not an image generation, so this
-// never touches deductCredits. Used by the "โพสต์" tab's "AI ช่วยคิดแคปชั่น
-// (ฟรี)" button.
+// never touches deductCredits, even on the vision path below. Used by the
+// "โพสต์" tab's "AI ช่วยคิดแคปชั่น (ฟรี)" button.
 export async function POST(request: NextRequest) {
-  let body: { tenantId?: unknown; brief?: unknown };
+  let body: {
+    tenantId?: unknown;
+    brief?: unknown;
+    studioAssetId?: unknown;
+    imageBase64?: unknown;
+    mimeType?: unknown;
+  };
 
   try {
     body = await request.json();
@@ -65,30 +126,107 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const completion = await routeChatCompletion({
-    tenantId,
-    departmentKey: "krobstudio",
-    employeeKey: "krobstudio_caption",
-    model: DEFAULT_MODEL,
-    temperature: 0.7,
-    messages: [
-      {
-        role: "system",
-        content: [
-          "คุณช่วยเจ้าของร้านคิดแคปชั่นโพสต์โซเชียลมีเดียสั้นๆ ที่อ่านสนุก เป็นธรรมชาติ ไม่ดูเหมือนโฆษณาแข็งๆ",
-          "ตอบเป็นภาษาไทยเท่านั้น",
-          "ให้แคปชั่นตรงจากคำอธิบายที่ได้รับ ห้ามแต่งราคา โปรโมชั่น หรือรายละเอียดสินค้าที่ไม่มีในคำอธิบาย",
-          "ตอบเฉพาะข้อความแคปชั่น ไม่ต้องมีคำนำหรือคำอธิบายเพิ่มเติม",
-        ].join("\n"),
-      },
-      {
-        role: "user",
-        content: brief,
-      },
-    ],
-  });
+  // Two ways a caller can supply an image: studioAssetId (an already
+  // -stored asset -- this route fetches the bytes itself, see
+  // loadTenantAssetImage above) or imageBase64+mimeType directly (a
+  // freshly-picked file that only exists in the browser so far, resized
+  // and base64-encoded client-side before this route ever sees it -- see
+  // StudioPostTab.tsx's handleSuggestCaption). At most one is meaningful
+  // at a time; studioAssetId wins if a caller somehow sent both.
+  const studioAssetId =
+    typeof body.studioAssetId === "number" &&
+    Number.isSafeInteger(body.studioAssetId)
+      ? body.studioAssetId
+      : null;
 
-  const caption = completion.content?.trim();
+  let image: { imageBase64: string; mimeType: string } | null = null;
+
+  if (studioAssetId !== null) {
+    image = await loadTenantAssetImage(tenantId, studioAssetId);
+  } else if (
+    typeof body.imageBase64 === "string" &&
+    body.imageBase64.length > 0 &&
+    typeof body.mimeType === "string" &&
+    body.mimeType.length > 0
+  ) {
+    image = { imageBase64: body.imageBase64, mimeType: body.mimeType };
+  }
+
+  async function requestCaption(
+    withImage: { imageBase64: string; mimeType: string } | null,
+  ): Promise<string | null> {
+    const userContent: string | ChatContentPart[] = withImage
+      ? [
+          { type: "text", text: brief },
+          {
+            type: "image",
+            imageBase64: withImage.imageBase64,
+            mimeType: withImage.mimeType,
+            // "auto", not "high" -- this is a caption (does the text
+            // match what's roughly in frame), not qa-image-reviewer.ts's
+            // factual QA pass (does small text/a price/a logo read
+            // correctly), so it doesn't need that route's own reason for
+            // always paying for high-detail tiling.
+            detail: "auto",
+          },
+        ]
+      : brief;
+
+    const completion = await routeChatCompletion({
+      tenantId,
+      departmentKey: "krobstudio",
+      employeeKey: "krobstudio_caption",
+      model: withImage ? CAPTION_VISION_MODEL : TEXT_ONLY_MODEL,
+      temperature: 0.7,
+      messages: [
+        {
+          role: "system",
+          content: [
+            "คุณช่วยเจ้าของร้านคิดแคปชั่นโพสต์โซเชียลมีเดียสั้นๆ ที่อ่านสนุก เป็นธรรมชาติ ไม่ดูเหมือนโฆษณาแข็งๆ",
+            "ตอบเป็นภาษาไทยเท่านั้น",
+            withImage
+              ? "ดูภาพจริงที่แนบมาประกอบเสมอ แคปชั่นต้องสะท้อนสิ่งที่เห็นจริงในภาพ ไม่ใช่แค่เดาจากคำอธิบายสั้นๆ ที่ให้มา"
+              : "ให้แคปชั่นตรงจากคำอธิบายที่ได้รับ",
+            "ห้ามแต่งราคา โปรโมชั่น หรือรายละเอียดสินค้าที่ไม่มีในคำอธิบายหรือในภาพ",
+            "ตอบเฉพาะข้อความแคปชั่น ไม่ต้องมีคำนำหรือคำอธิบายเพิ่มเติม",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: userContent,
+        },
+      ],
+    });
+
+    // Also root-caused 2026-08-23, same test pass as the Thai-language
+    // check below: gpt-4o occasionally invents a markdown image link
+    // (pointing at a stock-photo site it hallucinated, not a real URL)
+    // alongside an otherwise-fine Thai caption. The system prompt already
+    // says "answer with caption text only" -- a real caption never
+    // legitimately contains markdown link/image syntax, so stripping it
+    // is safe rather than risking a false-positive retry over it.
+    const raw = completion.content?.trim();
+
+    return raw
+      ? raw.replace(/!?\[[^\]]*\]\([^)]*\)/g, "").trim() || null
+      : null;
+  }
+
+  let caption = await requestCaption(image);
+
+  // Root-caused 2026-08-23 against a real vision call (gpt-4o occasionally
+  // sampling an English refusal -- "I'm sorry, I can't assist with that."
+  // -- for an ordinary, unobjectionable product photo; not reproducible
+  // with a short prompt against the same image, so this is sampling
+  // variance around this route's own multi-constraint system prompt, not
+  // a hard content-policy wall). The system prompt above already demands
+  // Thai-only, so a response with zero Thai characters is essentially
+  // never a real caption -- treat it as a failed attempt and retry once
+  // text-only (no image), rather than ever showing a stray English
+  // refusal (or something equally broken) in the Owner's caption box.
+  if (image && (!caption || !THAI_CHAR_PATTERN.test(caption))) {
+    caption = await requestCaption(null);
+  }
 
   if (!caption) {
     return NextResponse.json(

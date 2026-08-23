@@ -3,10 +3,17 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { DEPARTMENT_LABEL, type GatedDepartment } from "@/lib/plan-access";
+import {
+  DEPARTMENT_LABEL,
+  GATED_DEPARTMENTS,
+  type GatedDepartment,
+} from "@/lib/plan-access";
 
 function isGatedDepartment(value: string | null): value is GatedDepartment {
-  return value === "marketing" || value === "commerce";
+  return (
+    value !== null &&
+    (GATED_DEPARTMENTS as string[]).includes(value)
+  );
 }
 
 // Mounted once in src/app/app/layout.tsx (shared shell for every /app/*

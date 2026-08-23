@@ -34,6 +34,10 @@ export type CompanyInfo = {
   // null = unrestricted, sees every sidebar item (every tenant today) --
   // see module-access.ts's own comment for the full contract.
   enabledModules: ModuleId[] | null;
+  // Drives OwnerSidebar's plan-based nav filter (src/lib/plan-access.ts's
+  // planShowsModuleInSidebar) -- independent of, and stacking with,
+  // enabledModules above.
+  plan: string;
 };
 
 type CompanyInfoRow = {
@@ -47,6 +51,7 @@ type CompanyInfoRow = {
   signature_url: string | null;
   stamp_url: string | null;
   enabled_modules: string[] | null;
+  plan: string;
 };
 
 export async function getCompanyInfo(
@@ -64,7 +69,8 @@ export async function getCompanyInfo(
         logo_url,
         signature_url,
         stamp_url,
-        enabled_modules
+        enabled_modules,
+        plan
       FROM tenants
       WHERE id = $1
       LIMIT 1;
@@ -90,6 +96,7 @@ export async function getCompanyInfo(
     signatureUrl: row.signature_url,
     stampUrl: row.stamp_url,
     enabledModules: parseEnabledModules(row.enabled_modules),
+    plan: row.plan,
   };
 }
 

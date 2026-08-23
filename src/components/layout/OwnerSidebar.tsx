@@ -7,6 +7,7 @@ import LogoutButton from "@/components/auth/LogoutButton";
 import { useMobileSidebar } from "@/components/layout/MobileSidebarProvider";
 import { useChatWidget } from "@/components/secretary-mali/ChatWidgetProvider";
 import { tenantHasModule, type ModuleId } from "@/lib/module-access";
+import { planShowsModuleInSidebar } from "@/lib/plan-access";
 
 const navigationItems: { label: string; href: string; icon: string; moduleId: ModuleId }[] = [
   { label: "แดชบอร์ด", href: "/app", icon: "⌂", moduleId: "dashboard" },
@@ -36,6 +37,7 @@ const navigationItems: { label: string; href: string; icon: string; moduleId: Mo
 export default function OwnerSidebar({
   tenantName,
   enabledModules,
+  plan,
 }: {
   tenantName: string | null;
   // null = unrestricted, every item shows (every tenant today) -- see
@@ -43,10 +45,18 @@ export default function OwnerSidebar({
   // here is a UX convenience only; src/proxy.ts is what actually
   // enforces this server-side.
   enabledModules: ModuleId[] | null;
+  // Drives the real menu-visibility gate now (src/lib/plan-access.ts's
+  // planShowsModuleInSidebar) -- independent of, and stacking with,
+  // enabledModules above. Hiding a link here is still a UX convenience
+  // only; src/proxy.ts's plan gate is what actually enforces this
+  // server-side.
+  plan: string;
 }) {
   const pathname = usePathname();
-  const visibleItems = navigationItems.filter((item) =>
-    tenantHasModule(enabledModules, item.moduleId),
+  const visibleItems = navigationItems.filter(
+    (item) =>
+      tenantHasModule(enabledModules, item.moduleId) &&
+      planShowsModuleInSidebar(plan, item.moduleId),
   );
   const { isOpen: isChatOpen } = useChatWidget();
   const { isOpen: isMobileOpen, close: closeMobileSidebar } =

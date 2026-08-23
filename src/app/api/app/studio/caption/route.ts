@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
 
 import { db } from "@/lib/db";
 import { readMediaFileFromUrl } from "@/lib/media-storage";
@@ -20,6 +21,19 @@ const TEXT_ONLY_MODEL = "gpt-4.1-mini";
 // the one call in this route that actually looks at a picture.
 const CAPTION_VISION_MODEL = "gpt-4o";
 const MAX_BRIEF_LENGTH = 1000;
+
+// Must match StudioPostTab.tsx's own MAX_VISION_IMAGE_DIMENSION -- the
+// client resizes a freshly-picked file to this same cap before ever
+// reaching this route, so the studioAssetId path below resizes to match
+// rather than sending a much bigger image (and paying much more in vision
+// tokens) just because the source happened to already be stored on disk.
+// Real risk, not hypothetical: studio_assets.source = 'upload' rows (see
+// assets/route.ts's POST handler) are saved at whatever size the Owner
+// originally uploaded, up to 50MB, with no resize at save time -- unlike
+// source = 'chat' rows, which are always gpt-image-1 output already
+// bounded at <= 1536px on its longest side (see image-creator.ts's
+// GptImageSize) and so never actually need shrinking here in practice.
+const MAX_VISION_IMAGE_DIMENSION = 1568;
 
 // U+0E00-U+0E7F is the full Thai Unicode block -- written as an escape
 // range rather than literal characters to avoid any source-encoding
@@ -63,7 +77,23 @@ async function loadTenantAssetImage(
     return null;
   }
 
-  return { imageBase64: file.data.toString("base64"), mimeType: file.mimeType };
+  // fit: "inside" + withoutEnlargement means this only ever shrinks a
+  // larger-than-cap image and is a cheap no-op for one already within it
+  // (every gpt-image-1-generated asset, in practice) -- never upscales.
+  // Re-encoded as JPEG same as the client path, both for a predictable
+  // output size and so this route's two image sources cost the same
+  // vision tokens for the same effective resolution.
+  const resized = await sharp(file.data)
+    .resize({
+      width: MAX_VISION_IMAGE_DIMENSION,
+      height: MAX_VISION_IMAGE_DIMENSION,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+
+  return { imageBase64: resized.toString("base64"), mimeType: "image/jpeg" };
 }
 
 // Free -- a plain chat-completion call, not an image generation, so this

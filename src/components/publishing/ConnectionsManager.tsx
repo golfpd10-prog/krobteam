@@ -15,6 +15,12 @@ const FB_ERROR_MESSAGES: Record<string, string> = {
     "Your connection session expired or is invalid. Please try connecting again.",
   no_pages: "No Facebook Page found where this account is an admin",
   selection_expired: "Page selection timed out. Please connect again.",
+  // facebook/callback/route.ts only ever emits a fixed set of codes for
+  // its two error branches that used to leak Facebook's own raw error
+  // param / Graph API error message -- see that file's own comment.
+  oauth_denied: "Facebook connection was cancelled or denied.",
+  connect_failed:
+    "Failed to connect to Facebook. Please try again, or contact support if this keeps happening.",
 };
 
 // Agenda CMO auto-publish worker, Round 6 (2026-08-29): decision 3's

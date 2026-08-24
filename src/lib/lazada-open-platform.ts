@@ -85,8 +85,13 @@ export function extractLazadaCountry(
 
 export class LazadaApiError extends Error {
   response?: unknown;
+  // Lazada's own TOP-family `code` field (e.g. "141011"), when the
+  // response carried one -- lets callers branch on a specific known error
+  // (see LAZADA_REAUTH_REQUIRED_CODE/isLazadaReauthRequiredError below)
+  // without re-parsing `response` or pattern-matching `message`.
+  code?: string;
 
-  constructor(message: string, response?: unknown) {
+  constructor(message: string, response?: unknown, code?: string) {
     super(message);
     this.name = "LazadaApiError";
     // Redacted at construction time, not left to each console.error call
@@ -94,7 +99,33 @@ export class LazadaApiError extends Error {
     // incident this fixes. response is for debugging shape/error-code
     // mismatches, never for recovering a token from a log.
     this.response = redactSensitiveFields(response);
+    this.code = code;
   }
+}
+
+// Confirmed against a real production failure (2026-08-24, Lazada TH
+// seller, via /auth/token/refresh): Lazada rejects a refresh_token grant
+// for some seller/app authorization combinations outright, with code
+// "141011" and message "can only be authorized by market, not support
+// refresh" -- this is a PERMANENT property of that grant, not a transient
+// failure, so retrying refresh again next sync run just fails the same
+// way forever until the Owner does a full OAuth re-authorization.
+// isLazadaReauthRequiredError() also matches on the message text as a
+// fallback in case Lazada ever returns this same condition under a
+// different code -- both checks are conservative (only ever broaden which
+// errors get the "please reconnect" treatment, never suppress a real
+// error).
+export const LAZADA_REAUTH_REQUIRED_CODE = "141011";
+
+export function isLazadaReauthRequiredError(error: unknown): boolean {
+  if (!(error instanceof LazadaApiError)) {
+    return false;
+  }
+
+  return (
+    error.code === LAZADA_REAUTH_REQUIRED_CODE ||
+    /not support refresh/i.test(error.message)
+  );
 }
 
 function requireAppCredentials(): {
@@ -200,6 +231,7 @@ export async function exchangeCodeForToken(args: {
         ? body.message
         : `Lazada token exchange failed (${response.status})`,
       body,
+      body.code,
     );
   }
 
@@ -388,6 +420,7 @@ export async function refreshAccessToken(args: {
         ? body.message
         : `Lazada token refresh failed (${response.status})`,
       body,
+      body.code,
     );
   }
 

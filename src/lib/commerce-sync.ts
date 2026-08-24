@@ -27,6 +27,7 @@ import {
   extractLazadaCountry,
   fetchLazadaOrderItems,
   fetchLazadaOrders,
+  isLazadaReauthRequiredError,
   LazadaApiError,
   refreshAccessToken,
   type LazadaOrderItemRow,
@@ -501,6 +502,24 @@ async function runLazadaSync(
   };
 }
 
+// Never Lazada's own raw response text (see LazadaApiError.message) --
+// confirmed 2026-08-24: a raw provider message ("141011 can only be
+// authorized by market, not support refresh") was surfacing verbatim on
+// the Connections page's "Sync error" line, meaningless to an Owner and
+// (worse) left stuck there even after a successful Reconnect, since
+// nothing had ever mapped it to a message a Reconnect click would
+// actually resolve. isLazadaReauthRequiredError() specifically identifies
+// the "this grant can never refresh again, only a full re-authorization
+// fixes it" case so that ONE message can point the Owner straight at the
+// Reconnect button instead of a generic "try again."
+function describeLazadaSyncFailure(error: unknown): string {
+  if (isLazadaReauthRequiredError(error)) {
+    return 'การเชื่อมต่อ Lazada หมดอายุ กรุณากด "Reconnect" เพื่อเชื่อมต่อร้านนี้ใหม่อีกครั้ง';
+  }
+
+  return "ซิงค์ออเดอร์จาก Lazada ไม่สำเร็จ ระบบจะลองใหม่โดยอัตโนมัติในรอบถัดไป หากยังไม่หายกรุณากด Reconnect";
+}
+
 export async function syncLazadaOrders(
   shopId: number,
   options?: { maxOrders?: number },
@@ -522,8 +541,17 @@ export async function syncLazadaOrders(
     // exclusion the watermark-advance logic uses -- a bounded manual probe
     // failing shouldn't flip a real connection's status to "error".
     if (typeof options?.maxOrders !== "number") {
-      const message = error instanceof Error ? error.message : String(error);
-      await updateShopSyncStatus(shopId, "error", message).catch(() => undefined);
+      // Full detail (LazadaApiError's own redacted response/code, or any
+      // other thrown error) always goes to the server console -- only the
+      // friendly mapping above ever reaches connected_shops.last_sync_error
+      // and, from there, the Owner's screen.
+      console.error(`syncLazadaOrders: shop ${shopId} failed:`, error);
+
+      await updateShopSyncStatus(
+        shopId,
+        "error",
+        describeLazadaSyncFailure(error),
+      ).catch(() => undefined);
     }
 
     throw error;

@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import ConfirmDialog from "@/components/studio/ConfirmDialog";
 
@@ -611,7 +611,7 @@ function LazadaCard({
                       // link (already at the top of the card) instead of
                       // making a promise this can't keep.
                       <a
-                        href="/api/app/commerce/lazada/connect"
+                        href={`/api/app/commerce/lazada/connect?shopId=${shop.id}`}
                         className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
                       >
                         Reconnect
@@ -678,7 +678,19 @@ export default function ConnectionsManager({
   const [refreshingInstagramId, setRefreshingInstagramId] = useState<
     number | null
   >(null);
-  const [error, setError] = useState<string | null>(null);
+  // Lazada connect/callback (src/app/api/app/commerce/lazada/callback/
+  // route.ts) redirects back here with ?lazada_error=... -- already
+  // user-safe, pre-composed Thai text, never Lazada's own raw provider
+  // error, by the time it reaches this component (see that route's own
+  // comment for why). Read as the initial value (not via a later
+  // setState-in-effect, which the repo's lint config flags) and reused
+  // through this SAME banner state every other action in this component
+  // already uses.
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [error, setError] = useState<string | null>(() =>
+    searchParams.get("lazada_error"),
+  );
   // Round 6 (2026-08-29): set only when the backend reports pending
   // auto-publish schedules that would be lost -- drives the warning
   // dialog below instead of the old plain window.confirm(), which never
@@ -688,6 +700,37 @@ export default function ConnectionsManager({
   const [affectedSchedules, setAffectedSchedules] = useState<
     AffectedScheduleSummary[] | null
   >(null);
+
+  // Companion to the `error` state's own lazy initializer above --
+  // ?lazada_connected=1 has no message of its own (just a flag), so the
+  // success text lives here instead.
+  const [lazadaNotice] = useState<string | null>(() =>
+    searchParams.get("lazada_connected") ? "เชื่อมต่อ Lazada สำเร็จ" : null,
+  );
+
+  // Strips lazada_error/lazada_connected from the URL once the initial
+  // render has already captured them into the state above -- a plain
+  // browser-history side effect (router.replace), not a setState, so this
+  // doesn't fall under the "don't setState synchronously in an effect"
+  // rule. Runs once on mount: searchParams/pathname/router are
+  // deliberately left out of the dependency array (exhaustive-deps would
+  // otherwise want them, but including them would re-run this every time
+  // this same replace() call changes the URL).
+  useEffect(() => {
+    if (
+      !searchParams.get("lazada_error") &&
+      !searchParams.get("lazada_connected")
+    ) {
+      return;
+    }
+
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("lazada_error");
+    nextParams.delete("lazada_connected");
+    const query = nextParams.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Round 6 (2026-08-29): two-step flow. First call (confirmed=false, the
   // default) either succeeds outright (nothing pending) or comes back 409
@@ -925,6 +968,12 @@ export default function ConnectionsManager({
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
           {error}
+        </p>
+      ) : null}
+
+      {lazadaNotice ? (
+        <p className="rounded-lg bg-green-50 px-3 py-2 text-[12.5px] font-semibold text-green-700">
+          {lazadaNotice}
         </p>
       ) : null}
 

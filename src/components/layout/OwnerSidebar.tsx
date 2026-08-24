@@ -24,7 +24,10 @@ const navigationItems: { label: string; href: string; icon: string; moduleId: Mo
   // department card; both entry points to the same page is intentional,
   // matches the mockup.
   { label: "Commerce", href: "/app/commerce", icon: "▦", moduleId: "commerce" },
-  { label: "Publishing", href: "/app/publishing", icon: "◫", moduleId: "publishing" },
+  // "Publishing" removed as its own nav item (Facebook App Review passed,
+  // Owner confirmed): the Facebook/Instagram connection UI it hosted is
+  // now Company's "การเชื่อมต่อ" tab only -- /app/publishing itself just
+  // redirects there now (see its page.tsx).
   { label: "Marketing", href: "/app/marketing", icon: "✦", moduleId: "marketing" },
   { label: "Studio", href: "/app/studio", icon: "✣", moduleId: "studio" },
   // Round 6 P1-2 correction: new page, not gated by plan (same reasoning

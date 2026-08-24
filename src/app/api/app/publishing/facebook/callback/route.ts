@@ -25,13 +25,13 @@ export const dynamic = "force-dynamic";
 
 const STATE_COOKIE_NAME = "fb_oauth_state";
 
-function redirectToPublishing(
+function redirectToConnections(
   request: NextRequest,
   query: string,
 ): NextResponse {
   return NextResponse.redirect(
     new URL(
-      `/app/publishing?${query}`,
+      `/app/company?tab=connections&${query}`,
       getAppUrl(request),
     ),
   );
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     user = resolved.user;
   } catch (scopeError) {
     if (scopeError instanceof TenantScopeError) {
-      return redirectToPublishing(
+      return redirectToConnections(
         request,
         `fb_error=${encodeURIComponent(scopeError.message)}`,
       );
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
   const errorParam = searchParams.get("error");
 
   if (errorParam) {
-    return redirectToPublishing(
+    return redirectToConnections(
       request,
       `fb_error=${encodeURIComponent(errorParam)}`,
     );
@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
     !cookieState ||
     state !== cookieState
   ) {
-    return redirectToPublishing(request, "fb_error=invalid_state");
+    return redirectToConnections(request, "fb_error=invalid_state");
   }
 
   // Opportunistic cleanup of abandoned selections (Owner closed the tab
@@ -116,7 +116,7 @@ export async function GET(request: NextRequest) {
     const pages = await fetchOwnedPages(longLivedToken);
 
     if (pages.length === 0) {
-      return redirectToPublishing(
+      return redirectToConnections(
         request,
         "fb_error=no_pages",
       );
@@ -192,7 +192,7 @@ export async function GET(request: NextRequest) {
         ? error.message
         : "Failed to connect to Facebook";
 
-    return redirectToPublishing(
+    return redirectToConnections(
       request,
       `fb_error=${encodeURIComponent(message)}`,
     );

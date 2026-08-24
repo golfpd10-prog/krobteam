@@ -32,7 +32,7 @@ export default async function SelectPagesPage() {
 
   if (!selectionToken) {
     redirect(
-      "/app/publishing/connect?fb_error=selection_expired",
+      "/app/company?tab=connections&fb_error=selection_expired",
     );
   }
 
@@ -51,7 +51,7 @@ export default async function SelectPagesPage() {
 
   if (!row) {
     redirect(
-      "/app/publishing/connect?fb_error=selection_expired",
+      "/app/company?tab=connections&fb_error=selection_expired",
     );
   }
 

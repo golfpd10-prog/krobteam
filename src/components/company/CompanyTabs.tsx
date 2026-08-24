@@ -131,9 +131,6 @@ export default function CompanyTabs({
           ▤ คลังความรู้
         </button>
 
-        {/* Duplicated UI/data with /app/publishing on purpose -- standing
-            rule, kept dual until the Owner says the Facebook App Review
-            period is over. */}
         <button
           type="button"
           onClick={() => setTab("connections")}

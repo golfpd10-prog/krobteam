@@ -66,8 +66,8 @@ export function buildFacebookOAuthDialogUrl(args: {
     state: args.state,
     response_type: "code",
     // pages_read_engagement is used by fetchPageEngagementStats() below
-    // (follower count shown on /app/publishing/connect) -- do not request
-    // it unless something actually calls that. Nothing else requested --
+    // (follower count shown on Company's "การเชื่อมต่อ" tab) -- do not
+    // request it unless something actually calls that. Nothing else requested --
     // no ads, no messaging, no insights beyond follower count.
     scope:
       "pages_show_list,pages_manage_posts,pages_read_engagement",

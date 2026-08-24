@@ -58,7 +58,7 @@ async function fetchEngagementStatsForAccount(
 }
 
 /**
- * Follower count shown on /app/publishing/connect -- not real-time, so
+ * Follower count shown on Company's "การเชื่อมต่อ" tab -- not real-time, so
  * cached 5 minutes to avoid a Graph API round trip on every page load
  * (same pattern as getOwnKnowledgeBases in owner-knowledge-bases.ts).
  */

@@ -72,7 +72,7 @@ export default function SelectPagesForm({
       }
 
       router.push(
-        `/app/publishing?fb_connected=${
+        `/app/company?tab=connections&fb_connected=${
           body.connectedCount ?? selectedIds.size
         }`,
       );
@@ -95,7 +95,7 @@ export default function SelectPagesForm({
         { method: "DELETE" },
       );
     } finally {
-      router.push("/app/publishing/connect");
+      router.push("/app/company?tab=connections");
     }
   }
 

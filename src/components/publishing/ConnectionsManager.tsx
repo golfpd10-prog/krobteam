@@ -1,10 +1,21 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import ConfirmDialog from "@/components/studio/ConfirmDialog";
+
+// Facebook connect/callback route (facebook/callback/route.ts) and
+// SelectPagesForm.tsx surface fb_error as one of these codes when
+// recognized; formerly lived on PublishingStatusBanner.tsx before
+// /app/publishing was deleted and this connection UI consolidated onto
+// Company's "การเชื่อมต่อ" tab.
+const FB_ERROR_MESSAGES: Record<string, string> = {
+  invalid_state:
+    "Your connection session expired or is invalid. Please try connecting again.",
+  no_pages: "No Facebook Page found where this account is an admin",
+  selection_expired: "Page selection timed out. Please connect again.",
+};
 
 // Agenda CMO auto-publish worker, Round 6 (2026-08-29): decision 3's
 // account-disconnect warning -- shape of the 409 response's
@@ -653,21 +664,11 @@ export default function ConnectionsManager({
   initialLazadaShops = [],
   initialInstagramAccounts = [],
   initialTikTokAccounts = [],
-  // /app/publishing (Publishing Department's own page) shows Facebook
-  // only, on purpose -- "Duplicated UI/data with /app/company on purpose
-  // -- standing rule, kept dual until the Owner says the Facebook App
-  // Review period is over" (see that page's own comment). The multi-
-  // platform Social Media/E-Commerce breakdown below is specific to
-  // Company's "การเชื่อมต่อ" tab, not this narrower Facebook-Page-
-  // management page -- showing Lazada/Instagram/TikTok/"เร็วๆ นี้" cards
-  // there would be out of place for what that page is for.
-  variant = "full",
 }: {
   initialAccounts: SocialAccountSummary[];
   initialLazadaShops?: CommerceShopSummary[];
   initialInstagramAccounts?: InstagramAccountSummary[];
   initialTikTokAccounts?: SocialAccountSummary[];
-  variant?: "full" | "facebookOnly";
 }) {
   const router = useRouter();
 
@@ -708,18 +709,35 @@ export default function ConnectionsManager({
     searchParams.get("lazada_connected") ? "เชื่อมต่อ Lazada สำเร็จ" : null,
   );
 
-  // Strips lazada_error/lazada_connected from the URL once the initial
-  // render has already captured them into the state above -- a plain
-  // browser-history side effect (router.replace), not a setState, so this
-  // doesn't fall under the "don't setState synchronously in an effect"
-  // rule. Runs once on mount: searchParams/pathname/router are
-  // deliberately left out of the dependency array (exhaustive-deps would
-  // otherwise want them, but including them would re-run this every time
-  // this same replace() call changes the URL).
+  // Facebook OAuth (facebook/callback/route.ts -> facebook/select/
+  // route.ts -> SelectPagesForm.tsx) lands back here with these two --
+  // same shape as PublishingStatusBanner.tsx used to have on the now-
+  // deleted /app/publishing page. fb_error codes are pre-composed by
+  // FB_ERROR_MESSAGES below; anything unrecognized falls back to the raw
+  // string, same convention as TIKTOK_ERROR_MESSAGES in CompanyTabs.tsx.
+  const [fbNotice] = useState<string | null>(() => {
+    const count = searchParams.get("fb_connected");
+    return count ? `Successfully connected ${count} Page(s)` : null;
+  });
+  const [fbError] = useState<string | null>(() => {
+    const code = searchParams.get("fb_error");
+    return code ? (FB_ERROR_MESSAGES[code] ?? code) : null;
+  });
+
+  // Strips lazada_error/lazada_connected/fb_error/fb_connected from the
+  // URL once the initial render has already captured them into the state
+  // above -- a plain browser-history side effect (router.replace), not a
+  // setState, so this doesn't fall under the "don't setState synchronously
+  // in an effect" rule. Runs once on mount: searchParams/pathname/router
+  // are deliberately left out of the dependency array (exhaustive-deps
+  // would otherwise want them, but including them would re-run this every
+  // time this same replace() call changes the URL).
   useEffect(() => {
     if (
       !searchParams.get("lazada_error") &&
-      !searchParams.get("lazada_connected")
+      !searchParams.get("lazada_connected") &&
+      !searchParams.get("fb_error") &&
+      !searchParams.get("fb_connected")
     ) {
       return;
     }
@@ -727,6 +745,8 @@ export default function ConnectionsManager({
     const nextParams = new URLSearchParams(searchParams.toString());
     nextParams.delete("lazada_error");
     nextParams.delete("lazada_connected");
+    nextParams.delete("fb_error");
+    nextParams.delete("fb_connected");
     const query = nextParams.toString();
     router.replace(query ? `${pathname}?${query}` : pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -977,88 +997,64 @@ export default function ConnectionsManager({
         </p>
       ) : null}
 
-      {variant === "facebookOnly" ? (
-        <FacebookCard
-          accounts={initialAccounts}
-          deletingId={deletingId}
-          onDisconnect={(account) => void handleDisconnect(account)}
-        />
-      ) : (
-        <>
-          <section>
-            <CategoryHeading>Social Media</CategoryHeading>
+      {fbNotice ? (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[12.5px] font-semibold text-emerald-800">
+          {fbNotice}
+        </p>
+      ) : null}
 
-            <div className="space-y-4">
-              <FacebookCard
-                accounts={initialAccounts}
-                deletingId={deletingId}
-                onDisconnect={(account) => void handleDisconnect(account)}
-              />
+      {fbError ? (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-[12.5px] font-semibold text-red-700">
+          {fbError}
+        </p>
+      ) : null}
 
-              <InstagramCard
-                accounts={initialInstagramAccounts}
-                refreshingId={refreshingInstagramId}
-                onRefresh={(account) => void handleRefreshInstagram(account)}
-              />
+      <section>
+        <CategoryHeading>Social Media</CategoryHeading>
 
-              <TikTokCard
-                accounts={initialTikTokAccounts}
-                deletingId={deletingId}
-                onDisconnect={(account) => void handleDisconnect(account)}
-              />
+        <div className="space-y-4">
+          <FacebookCard
+            accounts={initialAccounts}
+            deletingId={deletingId}
+            onDisconnect={(account) => void handleDisconnect(account)}
+          />
 
-              <ComingSoonCard meta={LINE_META} />
-            </div>
-          </section>
+          <InstagramCard
+            accounts={initialInstagramAccounts}
+            refreshingId={refreshingInstagramId}
+            onRefresh={(account) => void handleRefreshInstagram(account)}
+          />
 
-          <section>
-            <CategoryHeading>E-Commerce</CategoryHeading>
+          <TikTokCard
+            accounts={initialTikTokAccounts}
+            deletingId={deletingId}
+            onDisconnect={(account) => void handleDisconnect(account)}
+          />
 
-            <div className="space-y-4">
-              <LazadaCard
-                shops={initialLazadaShops}
-                deletingShopId={deletingShopId}
-                renamingShopId={renamingShopId}
-                syncingShopId={syncingShopId}
-                onDisconnect={(shop) => void handleDisconnectShop(shop)}
-                onRename={(shop, displayName) =>
-                  void handleRenameShop(shop, displayName)
-                }
-                onSyncNow={(shop) => void handleSyncNow(shop)}
-              />
+          <ComingSoonCard meta={LINE_META} />
+        </div>
+      </section>
 
-              <ComingSoonCard meta={SHOPEE_META} />
-              <ComingSoonCard meta={TIKTOK_SHOP_META} />
-            </div>
-          </section>
-        </>
-      )}
+      <section>
+        <CategoryHeading>E-Commerce</CategoryHeading>
 
-      {/* This page only ever managed the Facebook connection itself --
-          composing/scheduling content already lives in Studio + Agenda CMO
-          (see page.tsx's Round 4 C3 comment: the old one-off composer here
-          was removed in favor of StudioPostTab.tsx). Once those two pages
-          fully cover what an Owner needs day-to-day, this page's own UI
-          can shrink further or fold into Company's "connections" section
-          -- not done yet since disconnecting/reconnecting a Page still
-          needs a home somewhere. */}
-      <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5 text-[12.5px] text-owner-ink-2">
-        Set up your brand info (logo, signature, stamp) on the{" "}
-        <Link
-          href="/app/company"
-          className="font-semibold text-owner-brand-dark hover:underline"
-        >
-          Company
-        </Link>{" "}
-        page, and create/schedule posts on the{" "}
-        <Link
-          href="/app/studio"
-          className="font-semibold text-owner-brand-dark hover:underline"
-        >
-          Studio
-        </Link>{" "}
-        page.
-      </div>
+        <div className="space-y-4">
+          <LazadaCard
+            shops={initialLazadaShops}
+            deletingShopId={deletingShopId}
+            renamingShopId={renamingShopId}
+            syncingShopId={syncingShopId}
+            onDisconnect={(shop) => void handleDisconnectShop(shop)}
+            onRename={(shop, displayName) =>
+              void handleRenameShop(shop, displayName)
+            }
+            onSyncNow={(shop) => void handleSyncNow(shop)}
+          />
+
+          <ComingSoonCard meta={SHOPEE_META} />
+          <ComingSoonCard meta={TIKTOK_SHOP_META} />
+        </div>
+      </section>
 
       {/* Round 6 (2026-08-29): decision 3's account-disconnect warning --
           only rendered once the backend has confirmed there's something

@@ -53,11 +53,9 @@ export default async function OwnerCompanyPage({
   // that route is now just a redirect here (see Round 6: KB tab is a full
   // embedded manager, not a summary + link-out anymore).
   //
-  // Same social_accounts + engagement-stats query as
-  // src/app/app/publishing/page.tsx -- deliberately duplicated, not
-  // shared, per the standing rule that the Facebook connection UI stays
-  // dual (Publishing + Company) until the Owner says the App Review
-  // period is over.
+  // Facebook connection UI (Facebook App Review passed, Owner confirmed):
+  // this is now the only place it's shown -- /app/publishing itself just
+  // redirects here (see its page.tsx).
   const [companyInfo, brandIdentity, kbResult, accountsResult] =
     await Promise.all([
       getCompanyInfo(user.tenantId),

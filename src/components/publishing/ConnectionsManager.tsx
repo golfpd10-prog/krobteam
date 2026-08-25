@@ -18,13 +18,9 @@ const FB_ERROR_MESSAGES: Record<string, string> = {
   // facebook/callback/route.ts only ever emits a fixed set of codes for
   // its two error branches that used to leak Facebook's own raw error
   // param / Graph API error message -- see that file's own comment.
-  // TODO(Owner review, App-Review English revert Round 2): these two
-  // codes were added after the App Review English pass, so there's no
-  // original Thai copy to restore -- need a fresh translation, not
-  // reverted here.
-  oauth_denied: "Facebook connection was cancelled or denied.",
+  oauth_denied: "การเชื่อมต่อ Facebook ถูกยกเลิกหรือถูกปฏิเสธ",
   connect_failed:
-    "Failed to connect to Facebook. Please try again, or contact support if this keeps happening.",
+    "เชื่อมต่อ Facebook ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง หรือติดต่อทีมงานหากยังไม่สำเร็จ",
 };
 
 // Agenda CMO auto-publish worker, Round 6 (2026-08-29): decision 3's
@@ -140,7 +136,7 @@ function LazadaSyncBadge({
   if (status === "error") {
     return (
       <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-        Sync error
+        ซิงก์ผิดพลาด
       </span>
     );
   }
@@ -216,11 +212,11 @@ function CategoryHeading({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Self-use only -- no "Connect another account" action (no OAuth dialog
+// Self-use only -- no "เชื่อมต่อบัญชีเพิ่ม" action (no OAuth dialog
 // exists for this yet, see this file's InstagramAccountSummary comment),
 // so unlike FacebookCard/LazadaCard this only ever shows 0 or 1 account.
-// "Refresh now" is the on-demand counterpart to the daily
-// refresh-instagram-token cron -- same "Sync now" pattern LazadaCard
+// "รีเฟรชตอนนี้" is the on-demand counterpart to the daily
+// refresh-instagram-token cron -- same "ซิงก์ตอนนี้" pattern LazadaCard
 // already uses for its own token/data refresh.
 function InstagramCard({
   accounts,
@@ -241,7 +237,7 @@ function InstagramCard({
               Instagram
             </div>
             <div className="text-[12.5px] text-owner-ink-2">
-              Self-use connection only
+              เชื่อมต่อสำหรับใช้เองเท่านั้น
             </div>
           </div>
         </div>
@@ -249,7 +245,7 @@ function InstagramCard({
 
       {accounts.length === 0 ? (
         <div className="mt-4 text-[13px] text-owner-ink-2">
-          No Instagram account connected.
+          ยังไม่ได้เชื่อมต่อบัญชี Instagram
         </div>
       ) : (
         <ul className="mt-4 divide-y divide-owner-border">
@@ -266,12 +262,12 @@ function InstagramCard({
                   <StatusBadge status={account.status} />
                 </div>
                 <div className="text-[12px] text-owner-ink-2">
-                  Connected on {formatDate(account.connectedAt)}
+                  เชื่อมต่อเมื่อ {formatDate(account.connectedAt)}
                   {account.lastValidatedAt ? (
-                    <> · Last refreshed {formatDate(account.lastValidatedAt)}</>
+                    <> · รีเฟรชล่าสุด {formatDate(account.lastValidatedAt)}</>
                   ) : null}
                   {account.expiresAt ? (
-                    <> · Token expires {formatDate(account.expiresAt)}</>
+                    <> · Token หมดอายุ {formatDate(account.expiresAt)}</>
                   ) : null}
                 </div>
               </div>
@@ -284,8 +280,8 @@ function InstagramCard({
                   className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane disabled:opacity-50"
                 >
                   {refreshingId === account.id
-                    ? "Refreshing..."
-                    : "Refresh now"}
+                    ? "กำลังรีเฟรช..."
+                    : "รีเฟรชตอนนี้"}
                 </button>
               </div>
             </li>
@@ -394,7 +390,7 @@ function FacebookCard({
 // flow (unlike InstagramCard above), same shape as FacebookCard minus
 // the follower-count line (no engagement-stats call exists for this
 // platform) and minus the multi-Page nuance (TikTok Login Kit authorizes
-// exactly one TikTok account per OAuth run, so "Connect TikTok" always
+// exactly one TikTok account per OAuth run, so "เชื่อมต่อ TikTok" always
 // either adds one new row or refreshes the tokens on an existing one --
 // see tiktok-content/callback/route.ts's ON CONFLICT upsert).
 function TikTokCard({
@@ -416,7 +412,7 @@ function TikTokCard({
               TikTok
             </div>
             <div className="text-[12.5px] text-owner-ink-2">
-              Post videos as a draft to your TikTok inbox
+              โพสต์วิดีโอเป็นฉบับร่างในกล่องขาเข้า TikTok ของคุณ
             </div>
           </div>
         </div>
@@ -425,14 +421,14 @@ function TikTokCard({
           href="/api/app/publishing/tiktok-content/connect"
           className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
         >
-          {accounts.length === 0 ? "Connect TikTok" : "Connect another account"}
+          {accounts.length === 0 ? "เชื่อมต่อ TikTok" : "เชื่อมต่อบัญชีเพิ่ม"}
         </a>
       </div>
 
       {accounts.length === 0 ? (
         <div className="mt-4 text-[13px] text-owner-ink-2">
-          No TikTok account connected yet. Click &quot;Connect TikTok&quot;
-          above to get started.
+          ยังไม่ได้เชื่อมต่อบัญชี TikTok กดปุ่ม &quot;เชื่อมต่อ TikTok&quot;
+          ด้านบนเพื่อเริ่ม
         </div>
       ) : (
         <ul className="mt-4 divide-y divide-owner-border">
@@ -449,7 +445,7 @@ function TikTokCard({
                   <StatusBadge status={account.status} />
                 </div>
                 <div className="text-[12px] text-owner-ink-2">
-                  Connected on {formatDate(account.connectedAt)}
+                  เชื่อมต่อเมื่อ {formatDate(account.connectedAt)}
                 </div>
               </div>
 
@@ -459,7 +455,7 @@ function TikTokCard({
                     href="/api/app/publishing/tiktok-content/connect"
                     className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
                   >
-                    Reconnect
+                    เชื่อมต่อใหม่
                   </a>
                 ) : null}
 
@@ -470,8 +466,8 @@ function TikTokCard({
                   className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                 >
                   {deletingId === account.id
-                    ? "Disconnecting..."
-                    : "Disconnect"}
+                    ? "กำลังยกเลิก..."
+                    : "ยกเลิกการเชื่อมต่อ"}
                 </button>
               </div>
             </li>
@@ -582,12 +578,12 @@ function LazadaCard({
                   เชื่อมต่อเมื่อ {formatDate(shop.connectedAt)} ·{" "}
                   {formatOrderCount(shop.orderCount)}
                   {shop.externalAccountId ? (
-                    <> · Store code: {shop.externalAccountId}</>
+                    <> · รหัสร้าน: {shop.externalAccountId}</>
                   ) : null}
                   {" · "}
                   {shop.lastSyncedAt
-                    ? `Last synced ${formatDate(shop.lastSyncedAt)}`
-                    : "Not yet synced"}
+                    ? `ซิงก์ล่าสุด ${formatDate(shop.lastSyncedAt)}`
+                    : "ยังไม่เคยซิงก์"}
                 </div>
                 {shop.lastSyncStatus === "error" && shop.lastSyncError ? (
                   <div className="mt-1 text-[11.5px] text-red-700">
@@ -635,7 +631,7 @@ function LazadaCard({
                         href={`/api/app/commerce/lazada/connect?shopId=${shop.id}`}
                         className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
                       >
-                        Reconnect
+                        เชื่อมต่อใหม่
                       </a>
                     ) : null}
 
@@ -645,7 +641,7 @@ function LazadaCard({
                       disabled={syncingShopId === shop.id}
                       className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane disabled:opacity-50"
                     >
-                      {syncingShopId === shop.id ? "Syncing..." : "Sync now"}
+                      {syncingShopId === shop.id ? "กำลังซิงก์..." : "ซิงก์ตอนนี้"}
                     </button>
 
                     <button
@@ -727,7 +723,7 @@ export default function ConnectionsManager({
   // string, same convention as TIKTOK_ERROR_MESSAGES in CompanyTabs.tsx.
   const [fbNotice] = useState<string | null>(() => {
     const count = searchParams.get("fb_connected");
-    return count ? `Successfully connected ${count} Page(s)` : null;
+    return count ? `เชื่อมต่อสำเร็จ ${count} Page` : null;
   });
   const [fbError] = useState<string | null>(() => {
     const code = searchParams.get("fb_error");
@@ -960,7 +956,7 @@ export default function ConnectionsManager({
 
   // On-demand counterpart to the daily refresh-instagram-token cron --
   // calls the same refreshLongLivedToken() the cron uses (see
-  // /api/app/instagram/accounts/[id]/refresh), same "Sync now" pattern
+  // /api/app/instagram/accounts/[id]/refresh), same "ซิงก์ตอนนี้" pattern
   // as handleSyncNow above.
   async function handleRefreshInstagram(account: InstagramAccountSummary) {
     setError(null);

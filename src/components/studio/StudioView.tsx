@@ -19,11 +19,11 @@ import StudioStoryTab from "@/components/studio/StudioStoryTab";
 type StudioTab = "chat" | "story" | "auto-edit" | "library" | "post";
 
 const TABS: { key: StudioTab; label: string }[] = [
-  { key: "chat", label: "Create Image/Video" },
+  { key: "chat", label: "สร้างรูป/วิดีโอ" },
   { key: "story", label: "Story" },
-  { key: "auto-edit", label: "Auto Edit" },
-  { key: "library", label: "Library" },
-  { key: "post", label: "Post" },
+  { key: "auto-edit", label: "ตัดต่ออัตโนมัติ" },
+  { key: "library", label: "คลังผลงาน" },
+  { key: "post", label: "โพสต์" },
 ];
 
 // Round 6 (Owner confirmed): removed from the generation screen
@@ -144,7 +144,7 @@ export default function StudioView({ tenantId }: { tenantId: number }) {
           <span className="font-semibold text-[#101936]">
             {balance === null ? "…" : balance.toLocaleString("th-TH")}
           </span>
-          <span className="text-[#687292]">Credits</span>
+          <span className="text-[#687292]">เครดิต</span>
         </a>
       </div>
 

@@ -12,12 +12,16 @@ import ConfirmDialog from "@/components/studio/ConfirmDialog";
 // Company's "การเชื่อมต่อ" tab.
 const FB_ERROR_MESSAGES: Record<string, string> = {
   invalid_state:
-    "Your connection session expired or is invalid. Please try connecting again.",
-  no_pages: "No Facebook Page found where this account is an admin",
-  selection_expired: "Page selection timed out. Please connect again.",
+    "เซสชันเชื่อมต่อหมดอายุหรือไม่ถูกต้อง กรุณาลองเชื่อมต่อใหม่",
+  no_pages: "ไม่พบ Facebook Page ที่บัญชีนี้เป็นแอดมินอยู่",
+  selection_expired: "หมดเวลาเลือก Page กรุณาเชื่อมต่อใหม่อีกครั้ง",
   // facebook/callback/route.ts only ever emits a fixed set of codes for
   // its two error branches that used to leak Facebook's own raw error
   // param / Graph API error message -- see that file's own comment.
+  // TODO(Owner review, App-Review English revert Round 2): these two
+  // codes were added after the App Review English pass, so there's no
+  // original Thai copy to restore -- need a fresh translation, not
+  // reverted here.
   oauth_denied: "Facebook connection was cancelled or denied.",
   connect_failed:
     "Failed to connect to Facebook. Please try again, or contact support if this keeps happening.",
@@ -89,7 +93,7 @@ function formatDate(value: string): string {
   // that formats a date (e.g. the Dashboard's formatGreetingDate,
   // CustomerList.tsx's formatMemberSince, OwnerActivityTable.tsx's
   // formatDate) -- this one was just missed.
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat("th-TH", {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: "Asia/Bangkok",
@@ -97,11 +101,11 @@ function formatDate(value: string): string {
 }
 
 function formatFollowerCount(value: number): string {
-  return `${value.toLocaleString("en-US")} followers`;
+  return `${value.toLocaleString("th-TH")} ผู้ติดตาม`;
 }
 
 function formatOrderCount(value: number): string {
-  return `${value.toLocaleString("en-US")} orders`;
+  return `${value.toLocaleString("th-TH")} ออเดอร์`;
 }
 
 function StatusBadge({
@@ -112,7 +116,7 @@ function StatusBadge({
   if (status === "inactive") {
     return (
       <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-        Expired
+        หมดอายุแล้ว
       </span>
     );
   }
@@ -120,7 +124,7 @@ function StatusBadge({
   if (status === "expiring_soon") {
     return (
       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-        Expiring soon
+        ใกล้หมดอายุ
       </span>
     );
   }
@@ -147,7 +151,7 @@ function LazadaSyncBadge({
 function ComingSoonBadge() {
   return (
     <span className="rounded-full bg-owner-plane px-2.5 py-1 text-[11px] font-semibold text-owner-ink-2">
-      Coming soon
+      เร็วๆ นี้
     </span>
   );
 }
@@ -311,7 +315,7 @@ function FacebookCard({
               Facebook
             </div>
             <div className="text-[12.5px] text-owner-ink-2">
-              All connected Pages
+              Page ที่เชื่อมต่อไว้ทั้งหมด
             </div>
           </div>
         </div>
@@ -320,14 +324,14 @@ function FacebookCard({
           href="/api/app/publishing/facebook/connect"
           className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
         >
-          Connect another Page
+          เชื่อมต่อ Page เพิ่ม
         </a>
       </div>
 
       {accounts.length === 0 ? (
         <div className="mt-4 text-[13px] text-owner-ink-2">
-          No Facebook Page connected yet. Click
-          &quot;Connect another Page&quot; above to get started.
+          ยังไม่ได้เชื่อมต่อ Facebook Page กดปุ่ม
+          &quot;เชื่อมต่อ Page เพิ่ม&quot; ด้านบนเพื่อเริ่ม
         </div>
       ) : (
         <ul className="mt-4 divide-y divide-owner-border">
@@ -344,13 +348,13 @@ function FacebookCard({
                   <StatusBadge status={account.status} />
                 </div>
                 <div className="text-[12px] text-owner-ink-2">
-                  Connected on {formatDate(account.connectedAt)}
+                  เชื่อมต่อเมื่อ {formatDate(account.connectedAt)}
                   {account.followerCount !== null ? (
                     <>
                       {" "}
                       · {formatFollowerCount(account.followerCount)}{" "}
                       <span className="text-owner-muted">
-                        (updates roughly every 5 minutes)
+                        (อัปเดตทุกประมาณ 5 นาที)
                       </span>
                     </>
                   ) : null}
@@ -363,7 +367,7 @@ function FacebookCard({
                     href="/api/app/publishing/facebook/connect"
                     className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90"
                   >
-                    Reconnect
+                    เชื่อมต่อใหม่
                   </a>
                 ) : null}
 
@@ -374,8 +378,8 @@ function FacebookCard({
                   className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                 >
                   {deletingId === account.id
-                    ? "Disconnecting..."
-                    : "Disconnect"}
+                    ? "กำลังยกเลิก..."
+                    : "ยกเลิกการเชื่อมต่อ"}
                 </button>
               </div>
             </li>
@@ -524,7 +528,7 @@ function LazadaCard({
               Lazada
             </div>
             <div className="text-[12.5px] text-owner-ink-2">
-              All connected shops
+              ร้านค้าที่เชื่อมต่อไว้ทั้งหมด
             </div>
           </div>
         </div>
@@ -533,14 +537,14 @@ function LazadaCard({
           href="/api/app/commerce/lazada/connect"
           className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
         >
-          Connect another shop
+          เชื่อมต่อร้านเพิ่ม
         </a>
       </div>
 
       {shops.length === 0 ? (
         <div className="mt-4 text-[13px] text-owner-ink-2">
-          No Lazada shop connected yet. Click
-          &quot;Connect another shop&quot; above to get started.
+          ยังไม่ได้เชื่อมต่อร้าน Lazada กดปุ่ม
+          &quot;เชื่อมต่อร้านเพิ่ม&quot; ด้านบนเพื่อเริ่ม
         </div>
       ) : (
         <ul className="mt-4 divide-y divide-owner-border">
@@ -570,12 +574,12 @@ function LazadaCard({
                       onClick={() => startEditing(shop)}
                       className="text-[11px] font-semibold text-owner-brand-dark hover:underline"
                     >
-                      Edit
+                      แก้ไข
                     </button>
                   </div>
                 )}
                 <div className="text-[12px] text-owner-ink-2">
-                  Connected on {formatDate(shop.connectedAt)} ·{" "}
+                  เชื่อมต่อเมื่อ {formatDate(shop.connectedAt)} ·{" "}
                   {formatOrderCount(shop.orderCount)}
                   {shop.externalAccountId ? (
                     <> · Store code: {shop.externalAccountId}</>
@@ -602,15 +606,15 @@ function LazadaCard({
                       className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
                     >
                       {renamingShopId === shop.id
-                        ? "Saving..."
-                        : "Save"}
+                        ? "กำลังบันทึก..."
+                        : "บันทึก"}
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
                       className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane"
                     >
-                      Cancel
+                      ยกเลิก
                     </button>
                   </>
                 ) : (
@@ -651,8 +655,8 @@ function LazadaCard({
                       className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                     >
                       {deletingShopId === shop.id
-                        ? "Disconnecting..."
-                        : "Disconnect"}
+                        ? "กำลังยกเลิก..."
+                        : "ยกเลิกการเชื่อมต่อ"}
                     </button>
                   </>
                 )}
@@ -1016,7 +1020,7 @@ export default function ConnectionsManager({
       ) : null}
 
       <section>
-        <CategoryHeading>Social Media</CategoryHeading>
+        <CategoryHeading>โซเชียลมีเดีย</CategoryHeading>
 
         <div className="space-y-4">
           <FacebookCard
@@ -1042,7 +1046,7 @@ export default function ConnectionsManager({
       </section>
 
       <section>
-        <CategoryHeading>E-Commerce</CategoryHeading>
+        <CategoryHeading>อีคอมเมิร์ซ</CategoryHeading>
 
         <div className="space-y-4">
           <LazadaCard

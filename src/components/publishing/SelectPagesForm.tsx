@@ -39,7 +39,7 @@ export default function SelectPagesForm({
 
   async function handleConfirm() {
     if (selectedIds.size === 0) {
-      setError("Please select at least 1 Page");
+      setError("กรุณาเลือกอย่างน้อย 1 Page");
       return;
     }
 
@@ -67,7 +67,7 @@ export default function SelectPagesForm({
 
       if (!response.ok) {
         throw new Error(
-          body.error || "Failed to connect",
+          body.error || "เชื่อมต่อไม่สำเร็จ",
         );
       }
 
@@ -80,7 +80,7 @@ export default function SelectPagesForm({
       setError(
         caughtError instanceof Error
           ? caughtError.message
-          : "An error occurred while connecting",
+          : "เกิดข้อผิดพลาดระหว่างเชื่อมต่อ",
       );
       setIsSubmitting(false);
     }
@@ -103,10 +103,10 @@ export default function SelectPagesForm({
     <div className="space-y-5">
       <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
         <div className="text-[15px] font-bold text-owner-ink">
-          Select the Page(s) to connect
+          เลือก Page ที่จะเชื่อมต่อ
         </div>
         <div className="text-[12.5px] text-owner-ink-2">
-          You can select multiple Pages -- any Page you don&apos;t select won&apos;t be stored at all
+          เลือกได้หลาย Page -- Page ที่ไม่ได้เลือกจะไม่ถูกเก็บข้อมูลไว้เลย
         </div>
       </div>
 
@@ -146,8 +146,8 @@ export default function SelectPagesForm({
           className="rounded-lg bg-owner-brand px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
         >
           {isSubmitting
-            ? "Connecting..."
-            : "Confirm connection"}
+            ? "กำลังเชื่อมต่อ..."
+            : "ยืนยันการเชื่อมต่อ"}
         </button>
 
         <button
@@ -156,7 +156,7 @@ export default function SelectPagesForm({
           disabled={isSubmitting}
           className="rounded-lg border border-owner-border px-4 py-2 text-[13px] font-semibold text-owner-ink hover:bg-owner-plane disabled:opacity-50"
         >
-          Cancel
+          ยกเลิก
         </button>
       </div>
     </div>

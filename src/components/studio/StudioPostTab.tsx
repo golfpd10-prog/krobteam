@@ -880,7 +880,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (selectedAccountIds.length === 0) {
       setPostResult({
         status: "error",
-        message: "Please select at least one channel to post to",
+        message: "กรุณาเลือกอย่างน้อย 1 ช่องทางที่จะโพสต์",
       });
       return;
     }
@@ -888,7 +888,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAsset && !uploadedFile) {
       setPostResult({
         status: "error",
-        message: "Please select an asset from the library or upload a new file",
+        message: "กรุณาเลือกผลงานจากคลัง หรืออัปโหลดไฟล์ใหม่",
       });
       return;
     }
@@ -901,7 +901,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     ) {
       setPostResult({
         status: "error",
-        message: "TikTok only supports video posts, not images",
+        message: "TikTok รองรับเฉพาะโพสต์วิดีโอเท่านั้น ไม่รองรับรูปภาพ",
       });
       return;
     }
@@ -931,7 +931,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (selectedAccountIds.length === 0) {
       setPostResult({
         status: "error",
-        message: "Please select at least one channel to post to",
+        message: "กรุณาเลือกอย่างน้อย 1 ช่องทางที่จะโพสต์",
       });
       return;
     }
@@ -939,7 +939,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAsset && !uploadedFile) {
       setPostResult({
         status: "error",
-        message: "Please select an asset from the library or upload a new file",
+        message: "กรุณาเลือกผลงานจากคลัง หรืออัปโหลดไฟล์ใหม่",
       });
       return;
     }
@@ -952,7 +952,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     ) {
       setPostResult({
         status: "error",
-        message: "TikTok only supports video posts, not images",
+        message: "TikTok รองรับเฉพาะโพสต์วิดีโอเท่านั้น ไม่รองรับรูปภาพ",
       });
       return;
     }
@@ -1059,18 +1059,18 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           status: "error",
           message:
             body.error ??
-            "This action was already submitted with different content. Please refresh and try again.",
+            "คำขอนี้ถูกส่งไปแล้วด้วยเนื้อหาที่ต่างกัน กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง",
         });
       } else {
         setPostResult({
           status: "error",
-          message: body.error ?? "Failed to post",
+          message: body.error ?? "โพสต์ไม่สำเร็จ",
         });
       }
     } catch {
       setPostResult({
         status: "error",
-        message: "An error occurred while posting",
+        message: "เกิดข้อผิดพลาดระหว่างโพสต์",
       });
     }
   }
@@ -1117,7 +1117,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                     // successfully and is now waiting on TikTok's own
                     // processing, same as the initial post path.
                     { ...job, status: "processing", error: undefined }
-                  : { ...job, status: "failed", error: body.error ?? "Retry failed" }
+                  : { ...job, status: "failed", error: body.error ?? "ลองใหม่ไม่สำเร็จ" }
               : job,
           ),
         };
@@ -1132,7 +1132,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           status: "done",
           jobs: current.jobs.map((job) =>
             job.jobId === jobId
-              ? { ...job, status: "failed", error: "An error occurred while retrying" }
+              ? { ...job, status: "failed", error: "เกิดข้อผิดพลาดระหว่างลองใหม่" }
               : job,
           ),
         };
@@ -1148,7 +1148,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (selectedAccountIds.length === 0) {
       setScheduleResult({
         status: "error",
-        message: "Please select at least one channel to post to",
+        message: "กรุณาเลือกอย่างน้อย 1 ช่องทางที่จะโพสต์",
       });
       return;
     }
@@ -1165,7 +1165,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     ) {
       setScheduleResult({
         status: "error",
-        message: "TikTok doesn't support scheduling yet -- use Post now instead",
+        message: "TikTok ยังไม่รองรับการตั้งเวลา — กรุณาใช้ปุ่ม \"โพสต์ทันที\" แทน",
       });
       return;
     }
@@ -1173,7 +1173,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAsset && !uploadedFile) {
       setScheduleResult({
         status: "error",
-        message: "Please select an asset from the library or upload a new file",
+        message: "กรุณาเลือกผลงานจากคลัง หรืออัปโหลดไฟล์ใหม่",
       });
       return;
     }
@@ -1181,7 +1181,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!scheduledAt) {
       setScheduleResult({
         status: "error",
-        message: "Please specify the date and time to schedule",
+        message: "กรุณาระบุวันและเวลาที่ต้องการตั้งเวลา",
       });
       return;
     }
@@ -1228,7 +1228,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (selectedAccountIds.length === 0) {
       setScheduleResult({
         status: "error",
-        message: "Please select at least one channel to post to",
+        message: "กรุณาเลือกอย่างน้อย 1 ช่องทางที่จะโพสต์",
       });
       return;
     }
@@ -1240,7 +1240,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     ) {
       setScheduleResult({
         status: "error",
-        message: "TikTok doesn't support scheduling yet -- use Post now instead",
+        message: "TikTok ยังไม่รองรับการตั้งเวลา — กรุณาใช้ปุ่ม \"โพสต์ทันที\" แทน",
       });
       return;
     }
@@ -1248,7 +1248,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!selectedAsset && !uploadedFile) {
       setScheduleResult({
         status: "error",
-        message: "Please select an asset from the library or upload a new file",
+        message: "กรุณาเลือกผลงานจากคลัง หรืออัปโหลดไฟล์ใหม่",
       });
       return;
     }
@@ -1256,7 +1256,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
     if (!scheduledAt) {
       setScheduleResult({
         status: "error",
-        message: "Please specify the date and time to schedule",
+        message: "กรุณาระบุวันและเวลาที่ต้องการตั้งเวลา",
       });
       return;
     }
@@ -1298,7 +1298,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         };
 
         if (!uploadResponse.ok || !uploadBody.asset) {
-          throw new Error(uploadBody.error || "Failed to save the uploaded file");
+          throw new Error(uploadBody.error || "บันทึกไฟล์ที่อัปโหลดไม่สำเร็จ");
         }
 
         studioAssetId = uploadBody.asset.id;
@@ -1397,8 +1397,8 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         throw new Error(
           response.status === 409
             ? (body.error ??
-                "This action was already submitted with different content. Please refresh and try again.")
-            : body.error || "Failed to schedule",
+                "คำขอนี้ถูกส่งไปแล้วด้วยเนื้อหาที่ต่างกัน กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง")
+            : body.error || "ตั้งเวลาไม่สำเร็จ",
         );
       }
 
@@ -1417,7 +1417,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         message:
           caughtError instanceof Error
             ? caughtError.message
-            : "An error occurred while scheduling",
+            : "เกิดข้อผิดพลาดระหว่างตั้งเวลา",
       });
     }
   }
@@ -1485,12 +1485,12 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           in English Chrome), which reads as inert status text rather than a
           clickable control. Hiding the native input and driving it via a
           styled <label> (standard pattern for a custom file-picker look)
-          shows "Choose file" instead, and the chosen filename once picked. */}
+          shows "เลือกไฟล์" instead, and the chosen filename once picked. */}
       <label
         htmlFor="studio-post-file-upload"
         className="mb-4 inline-flex w-fit cursor-pointer items-center gap-2 rounded-[10px] border border-[#DFE5F3] px-3 py-2 text-[12.5px] font-semibold text-[#146BFF] hover:bg-[#F3F6FF]"
       >
-        {uploadedFile ? uploadedFile.name : "Choose file"}
+        {uploadedFile ? uploadedFile.name : "เลือกไฟล์"}
       </label>
 
       <input
@@ -1559,7 +1559,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
       </select>
 
       <p className="mb-1.5 text-[13.5px] font-semibold text-[#101936]">
-        Select channels to post to
+        เลือกช่องทางที่จะโพสต์
       </p>
 
       {/* Multi-select checkboxes (2026-08-19), replacing the old
@@ -1588,14 +1588,14 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
       {accounts.length === 0 && (
         <p className="mb-4 text-[12px] font-semibold text-[#C98500]">
-          No Facebook Page connected yet. Go to the Publishing page
-          to connect one first.
+          ยังไม่ได้เชื่อมต่อ Facebook Page ไปที่หน้าข้อมูลบริษัท แท็บ
+          &quot;การเชื่อมต่อ&quot; เพื่อเชื่อมต่อก่อนนะคะ
         </p>
       )}
 
       <div className="mb-1.5 flex items-center justify-between">
         <p className="text-[13.5px] font-semibold text-[#101936]">
-          Caption
+          แคปชั่น
         </p>
 
         <button
@@ -1605,8 +1605,8 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           className="text-[12px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
           {isSuggestingCaption
-            ? "Thinking..."
-            : "AI Caption Assist"}
+            ? "กำลังคิด..."
+            : "AI ช่วยคิดแคปชั่น"}
         </button>
       </div>
 
@@ -1614,7 +1614,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
         value={caption}
         onChange={(event) => setCaption(event.target.value)}
         rows={3}
-        placeholder="Write your post caption..."
+        placeholder="เขียนแคปชั่นโพสต์..."
         className="mb-4 w-full rounded-[14px] border border-[#DFE5F3] bg-[#F3F6FF] px-3 py-2 text-[13px] text-[#101936]"
       />
 
@@ -1625,7 +1625,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           disabled={postResult.status === "posting"}
           className="min-h-11 rounded-[14px] bg-[#146BFF] px-5 py-2.5 text-[13.5px] font-semibold text-white disabled:opacity-50"
         >
-          {postResult.status === "posting" ? "Posting..." : "Post"}
+          {postResult.status === "posting" ? "กำลังโพสต์..." : "โพสต์"}
         </button>
 
         {/* Round 6 P1-2 correction: pending-bookmark only (see
@@ -1680,8 +1680,8 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
           className="min-h-11 rounded-[14px] border border-[#DFE5F3] px-5 py-2.5 text-[13.5px] font-semibold text-[#146BFF] disabled:opacity-50"
         >
           {scheduleResult.status === "scheduling"
-            ? "Scheduling..."
-            : "Schedule"}
+            ? "กำลังตั้งเวลา..."
+            : "ตั้งเวลา"}
         </button>
       </div>
 
@@ -1709,7 +1709,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
               {job.status === "posted" ? (
                 <span className="font-semibold text-[#0CA30C]">
-                  ✅ Posted{job.externalPostId ? ` (ID: ${job.externalPostId})` : ""}
+                  ✅ โพสต์สำเร็จ{job.externalPostId ? ` (ID: ${job.externalPostId})` : ""}
                 </span>
               ) : job.status === "processing" ? (
                 // TikTok only (2026-09-03) -- distinct from "in_progress"
@@ -1737,7 +1737,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
               ) : (
                 <span className="flex items-center gap-2">
                   <span className="font-semibold text-[#D03B3B]">
-                    ❌ {job.error ?? "Failed"}
+                    ❌ {job.error ?? "ไม่สำเร็จ"}
                   </span>
                   {job.jobId !== null && (
                     <button
@@ -1746,7 +1746,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
                       disabled={retryingJobId === job.jobId}
                       className="rounded-lg border border-[#DFE5F3] px-2.5 py-1 text-[11.5px] font-semibold text-[#146BFF] disabled:opacity-50"
                     >
-                      {retryingJobId === job.jobId ? "Retrying..." : "Retry"}
+                      {retryingJobId === job.jobId ? "กำลังลองใหม่..." : "ลองใหม่"}
                     </button>
                   )}
                 </span>
@@ -1824,7 +1824,7 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
             confirmLabel={
               pendingAction === "post"
                 ? postResult.status === "posting"
-                  ? "Posting..."
+                  ? "กำลังโพสต์..."
                   : "ยืนยันโพสต์"
                 : scheduleResult.status === "scheduling"
                   ? "กำลังตั้งเวลา..."
@@ -1922,10 +1922,10 @@ export default function StudioPostTab({ tenantId }: { tenantId: number }) {
 
               <div>
                 <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#687292]">
-                  Caption
+                  แคปชั่น
                 </p>
                 <p className="whitespace-pre-wrap text-[12.5px] text-[#101936]">
-                  {caption.trim() || "(ไม่มี Caption)"}
+                  {caption.trim() || "(ไม่มีแคปชั่น)"}
                 </p>
               </div>
 

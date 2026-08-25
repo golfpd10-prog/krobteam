@@ -217,5 +217,5 @@ export function describePublishError(
         ? "TikTok"
         : "Facebook";
 
-  return `Failed to post to ${platformLabel}`;
+  return `โพสต์ไปยัง ${platformLabel} ไม่สำเร็จ`;
 }

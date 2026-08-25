@@ -425,7 +425,7 @@ export async function POST(request: NextRequest) {
 
     if (fileEntry.size > MAX_FILE_SIZE) {
       return NextResponse.json(
-        { error: "File size must not exceed 200 MB" },
+        { error: "ขนาดไฟล์ต้องไม่เกิน 200 MB" },
         { status: 400 },
       );
     }
@@ -438,7 +438,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Only image (jpg/png/gif/webp) or video (mp4/mov/webm) files are supported",
+            "รองรับเฉพาะไฟล์รูป (jpg/png/gif/webp) หรือวิดีโอ (mp4/mov/webm)",
         },
         { status: 400 },
       );
@@ -450,7 +450,7 @@ export async function POST(request: NextRequest) {
     // front rather than silently failing at the provider call.
     if (isImage && foundAccounts.some((row) => row.platform === "tiktok")) {
       return NextResponse.json(
-        { error: "TikTok only supports video posts, not images" },
+        { error: "TikTok รองรับเฉพาะโพสต์วิดีโอเท่านั้น ไม่รองรับรูปภาพ" },
         { status: 400 },
       );
     }
@@ -512,7 +512,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json(
             {
               error:
-                "This action was already submitted with different content. Please refresh and try again.",
+                "คำขอนี้ถูกส่งไปแล้วด้วยเนื้อหาที่ต่างกัน กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง",
             },
             { status: 409 },
           );
@@ -581,7 +581,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "This action was already submitted with different content. Please refresh and try again.",
+            "คำขอนี้ถูกส่งไปแล้วด้วยเนื้อหาที่ต่างกัน กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง",
         },
         { status: 409 },
       );
@@ -625,7 +625,7 @@ export async function POST(request: NextRequest) {
         new Date(account.expires_at).getTime() <= Date.now();
 
       if (account.status === "inactive" || isPastExpiry) {
-        const message = `Page "${account.page_name}"'s connection has expired. Please reconnect before posting.`;
+        const message = `Page "${account.page_name}" หมดอายุการเชื่อมต่อแล้ว กรุณาเชื่อมต่อใหม่ก่อนโพสต์`;
 
         await db.query(
           `UPDATE publishing_jobs SET status = 'failed', error_message = $1 WHERE id = $2;`,

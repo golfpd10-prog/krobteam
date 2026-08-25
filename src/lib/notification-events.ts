@@ -6,10 +6,11 @@
 // event_type strings themselves (which are what's actually stored and
 // deduplicated on).
 //
-// English throughout, per explicit instruction this round ("UI ใช้
-// ข้อความภาษาอังกฤษได้ตามสถานะ Facebook App Review") -- everywhere else in
-// this codebase is Thai; this is a deliberate, disclosed exception for
-// this one feature's content, not a drift in convention.
+// Reverted to Thai (2026-08-26): was English-only per that round's
+// explicit instruction ("UI ใช้ข้อความภาษาอังกฤษได้ตามสถานะ Facebook App
+// Review") while Facebook App Review was pending -- Owner confirmed
+// review has now passed, so this goes back to matching the rest of the
+// codebase's Thai convention.
 
 export type NotificationSeverity = "info" | "success" | "warning" | "critical";
 
@@ -58,74 +59,74 @@ export function buildNotificationContent(data: NotificationEventData): Notificat
     case "schedule_published":
       return {
         severity: "success",
-        title: "Post published",
-        message: `Your scheduled post to ${data.pageName} was published successfully.`,
+        title: "โพสต์สำเร็จแล้ว",
+        message: `โพสต์ที่ตั้งเวลาไว้ไปยัง ${data.pageName} เผยแพร่สำเร็จแล้ว`,
       };
     case "schedule_partially_failed":
       return {
         severity: "warning",
-        title: "Post partially published",
-        message: `${data.totalCount - data.failedCount} of ${data.totalCount} channel(s) for ${data.pageName} published; ${data.failedCount} did not. Review the details.`,
+        title: "โพสต์สำเร็จบางส่วน",
+        message: `เผยแพร่สำเร็จ ${data.totalCount - data.failedCount} จาก ${data.totalCount} ช่องทางสำหรับ ${data.pageName} ส่วนที่เหลือ ${data.failedCount} ช่องทางไม่สำเร็จ กรุณาตรวจสอบรายละเอียด`,
       };
     case "schedule_failed":
       return {
         severity: "critical",
-        title: "Post failed",
-        message: `Your scheduled post to ${data.pageName} failed after all automatic retry attempts. Review the details and retry manually if needed.`,
+        title: "โพสต์ไม่สำเร็จ",
+        message: `โพสต์ที่ตั้งเวลาไว้ไปยัง ${data.pageName} ไม่สำเร็จหลังจากลองใหม่อัตโนมัติครบทุกครั้งแล้ว กรุณาตรวจสอบรายละเอียดและลองโพสต์ใหม่ด้วยตนเองหากต้องการ`,
       };
     case "schedule_needs_review":
       return {
         severity: "warning",
-        title: "Needs review",
-        message: `The result for your post to ${data.pageName} could not be confirmed. Please check the platform directly before taking action.`,
+        title: "ต้องตรวจสอบ",
+        message: `ไม่สามารถยืนยันผลการโพสต์ไปยัง ${data.pageName} ได้ กรุณาตรวจสอบบนแพลตฟอร์มโดยตรงก่อนดำเนินการใดๆ`,
       };
     case "schedule_blocked_overdue":
       return {
         severity: "warning",
-        title: "Post overdue",
-        message: `Your scheduled post to ${data.pageName} is more than 15 minutes overdue and was blocked. Choose post now, reschedule, or cancel.`,
+        title: "โพสต์เลยกำหนดเวลา",
+        message: `โพสต์ที่ตั้งเวลาไว้ไปยัง ${data.pageName} เลยกำหนดเวลามากกว่า 15 นาทีและถูกระงับไว้ กรุณาเลือกโพสต์ทันที ตั้งเวลาใหม่ หรือยกเลิก`,
       };
     case "schedule_blocked_plan":
       return {
         severity: "critical",
-        title: "Blocked -- account issue",
-        message: `Your scheduled post to ${data.pageName} was blocked because of an account/plan issue. Please check your account status.`,
+        title: "ถูกระงับ — ปัญหาบัญชี",
+        message: `โพสต์ที่ตั้งเวลาไว้ไปยัง ${data.pageName} ถูกระงับเนื่องจากปัญหาบัญชี/แพ็กเกจ กรุณาตรวจสอบสถานะบัญชีของคุณ`,
       };
     case "schedule_blocked_connection":
       return {
         severity: "critical",
-        title: "Blocked -- connection issue",
-        message: `Your scheduled post to ${data.pageName} was blocked because the connection is expired or unusable. Please reconnect the account.`,
+        title: "ถูกระงับ — ปัญหาการเชื่อมต่อ",
+        message: `โพสต์ที่ตั้งเวลาไว้ไปยัง ${data.pageName} ถูกระงับเนื่องจากการเชื่อมต่อหมดอายุหรือใช้งานไม่ได้ กรุณาเชื่อมต่อบัญชีใหม่`,
       };
     case "schedule_cancelled":
       return {
         severity: "info",
-        title: "Post cancelled",
-        message: `Your scheduled post to ${data.pageName} was cancelled${data.reason ? `: ${data.reason}` : "."}`,
+        title: "ยกเลิกโพสต์แล้ว",
+        message: `โพสต์ที่ตั้งเวลาไว้ไปยัง ${data.pageName} ถูกยกเลิกแล้ว${data.reason ? `: ${data.reason}` : ""}`,
       };
     case "schedule_confirmed_posted":
       return {
         severity: "info",
-        title: "Confirmed posted (by you)",
-        message: `You confirmed the post to ${data.pageName} is live on the platform.`,
+        title: "ยืนยันแล้วว่าโพสต์สำเร็จ (โดยคุณ)",
+        message: `คุณยืนยันแล้วว่าโพสต์ไปยัง ${data.pageName} เผยแพร่อยู่บนแพลตฟอร์มจริง`,
       };
     case "schedule_confirmed_not_posted":
       return {
         severity: "info",
-        title: "Confirmed not posted (by you)",
-        message: `You confirmed the post to ${data.pageName} is not on the platform. It's now eligible to retry.`,
+        title: "ยืนยันแล้วว่าโพสต์ไม่สำเร็จ (โดยคุณ)",
+        message: `คุณยืนยันแล้วว่าโพสต์ไปยัง ${data.pageName} ไม่ได้อยู่บนแพลตฟอร์ม ตอนนี้สามารถลองโพสต์ใหม่ได้แล้ว`,
       };
     case "schedule_retried_manually":
       return {
         severity: "info",
-        title: "Manual retry attempted",
-        message: `You retried the post to ${data.pageName} manually (result: ${data.outcome}).`,
+        title: "ลองโพสต์ใหม่ด้วยตนเอง",
+        message: `คุณลองโพสต์ไปยัง ${data.pageName} ใหม่ด้วยตนเอง (ผลลัพธ์: ${data.outcome})`,
       };
     case "schedule_rescheduled":
       return {
         severity: "info",
-        title: "Post rescheduled",
-        message: `You rescheduled your post to ${data.pageName}. It will need to publish successfully at the new time.`,
+        title: "ตั้งเวลาโพสต์ใหม่แล้ว",
+        message: `คุณตั้งเวลาโพสต์ไปยัง ${data.pageName} ใหม่แล้ว โพสต์นี้จะต้องเผยแพร่สำเร็จตามเวลาใหม่ที่กำหนด`,
       };
   }
 }

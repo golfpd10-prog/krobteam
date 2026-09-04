@@ -310,6 +310,14 @@ export default async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|media|krobteam-company-assets|krobteam-logo-circle.png|favicon.ico).*)",
+    // krobteam-icon.png: the icon-only crop of the KrobTeam logo used in
+    // the Privacy Policy / Terms of Service header (PublicLegalShell) and
+    // as the source for apple-icon.png below -- must be reachable with no
+    // session, same reasoning as krobteam-logo-circle.png. apple-icon.png
+    // is Next.js's generated Route Handler for the apple-touch-icon file
+    // convention (src/app/apple-icon.png), not a static public/ file, but
+    // it hits this same matcher and needs the same carve-out (TikTok App
+    // Review 2026-09-04: reviewer must see the app icon with no session).
+    "/((?!_next/static|_next/image|media|krobteam-company-assets|krobteam-logo-circle.png|krobteam-icon.png|apple-icon.png|favicon.ico).*)",
   ],
 };

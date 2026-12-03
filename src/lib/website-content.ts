@@ -1,0 +1,702 @@
+// Read/write/validate/backup logic for the "จัดการเว็บไซต์" admin feature
+// (/dashboard/website, 2026-12-03) -- lets a platform admin edit the static
+// agency site's content.js through a form instead of hand-editing the file
+// on the server.
+//
+// Deliberately NO Next.js-specific imports (no next/headers, no "@/..."
+// aliases) -- this file's logic is pure Node file I/O + JSON, so it can be
+// exercised standalone (`node --experimental-strip-types`) against a
+// scratch copy of content.js before ever being wired into a route. The
+// admin-role check itself lives in src/lib/require-admin.ts instead, which
+// *does* need next/headers through auth-session.ts.
+import { randomBytes, createHash } from "node:crypto";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import path from "node:path";
+
+// Mirrors MEDIA_STORAGE_DIR's env-var-with-default pattern in
+// src/lib/media-storage.ts. Defaults match the real bind mounts added to
+// docker-compose.yml (goblin-web-admin service) for this feature -- override
+// via env for standalone testing against a scratch directory.
+const SITE_DIR = path.resolve(
+  process.env.WEBSITE_SITE_DIR?.trim() || "/var/www/krobteam/site",
+);
+const BACKUPS_DIR = path.resolve(
+  process.env.WEBSITE_BACKUPS_DIR?.trim() ||
+    "/var/www/krobteam/content-backups",
+);
+const CONTENT_FILE = path.join(SITE_DIR, "content.js");
+const MAX_BACKUPS = 30;
+
+// <date>-<time>-<4 hex chars>: the hex suffix guarantees uniqueness even if
+// two writes land in the same second (backup(), then restoreBackup()'s own
+// safety-snapshot of "what we're about to overwrite", can both fire within
+// the same request).
+const BACKUP_FILENAME_PATTERN =
+  /^content\.js\.bak-(\d{8}-\d{6})-[0-9a-f]{4}$/;
+
+const ARRAY_MARKER = "const featuredPortfolioBrands = ";
+const STUDIO_MARKER = "const studio = ";
+
+export class ContentParseError extends Error {}
+export class VersionConflictError extends Error {}
+export class BackupNotFoundError extends Error {}
+
+export type Brand = {
+  first: string;
+  second: string;
+  color: string;
+};
+
+export type Reel = {
+  title: string;
+  platform: string;
+  video: string;
+  poster: string;
+  ticker: string;
+  link: string;
+  blankCover?: boolean;
+};
+
+export type Project = {
+  name: string;
+  cover: string;
+  type: string;
+  objective: string;
+  action: string;
+  result: string;
+  video: string;
+  coverFrameTime?: number | null;
+};
+
+export type Service = {
+  category: string;
+  title: string;
+  detail: string;
+  image: string;
+  id?: string;
+};
+
+export type CustomerGroup = {
+  title: string;
+  names: string;
+  logos: Record<string, string>;
+  column?: number;
+};
+
+export type StudioContent = {
+  brand: Brand;
+  email: string;
+  heroImage: string;
+  headline: string[];
+  intro: string;
+  reels: Reel[];
+  projects: Project[];
+  services: Service[];
+  customers: CustomerGroup[];
+  contactPhone: string;
+  contactLine: string;
+  contactFacebook: string;
+  contactTikTok: string;
+  contactMap: string;
+  contactAddress: string;
+  contactInstagram: string;
+};
+
+export type WebsiteContentPayload = {
+  featuredPortfolioBrands: string[];
+  studio: StudioContent;
+};
+
+export type BackupInfo = {
+  filename: string;
+  timestamp: string;
+  sizeBytes: number;
+};
+
+function computeVersion(raw: Buffer): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
+
+// Deliberately NOT eval()/vm.Script() -- content.js is always written by
+// writeStudioContent() below in exactly this two-statement shape, so a plain
+// substring-then-JSON.parse extraction is both sufficient and safer than
+// running the file as code (defense in depth even though only an admin can
+// reach this).
+function parseContentJs(source: string): WebsiteContentPayload {
+  const arrayStart = source.indexOf(ARRAY_MARKER);
+
+  if (arrayStart === -1) {
+    throw new ContentParseError(
+      "ไม่พบ featuredPortfolioBrands ในไฟล์ content.js",
+    );
+  }
+
+  const afterArrayMarker = arrayStart + ARRAY_MARKER.length;
+  const studioMarkerIndex = source.indexOf(
+    STUDIO_MARKER,
+    afterArrayMarker,
+  );
+
+  if (studioMarkerIndex === -1) {
+    throw new ContentParseError("ไม่พบ studio ในไฟล์ content.js");
+  }
+
+  const arrayJsonText = source
+    .slice(afterArrayMarker, studioMarkerIndex)
+    .replace(/;\s*$/, "");
+  const studioJsonText = source
+    .slice(studioMarkerIndex + STUDIO_MARKER.length)
+    .replace(/;\s*$/, "");
+
+  let featuredPortfolioBrands: unknown;
+  let studio: unknown;
+
+  try {
+    featuredPortfolioBrands = JSON.parse(arrayJsonText);
+  } catch (error) {
+    throw new ContentParseError(
+      `แปลง featuredPortfolioBrands เป็น JSON ไม่สำเร็จ: ${(error as Error).message}`,
+    );
+  }
+
+  try {
+    studio = JSON.parse(studioJsonText);
+  } catch (error) {
+    throw new ContentParseError(
+      `แปลง studio เป็น JSON ไม่สำเร็จ: ${(error as Error).message}`,
+    );
+  }
+
+  // Caller (validateWebsitePayload) is responsible for checking this
+  // actually has the right shape -- this function only guarantees it
+  // parsed as JSON at all.
+  return { featuredPortfolioBrands, studio } as WebsiteContentPayload;
+}
+
+function serializeContentJs(payload: WebsiteContentPayload): string {
+  const arrayJson = JSON.stringify(
+    payload.featuredPortfolioBrands,
+    null,
+    2,
+  );
+  const studioJson = JSON.stringify(payload.studio, null, 2);
+
+  return `${ARRAY_MARKER}${arrayJson};\n${STUDIO_MARKER}${studioJson};\n`;
+}
+
+function formatTimestamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+
+  return (
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  );
+}
+
+// Writes a new temp file in SITE_DIR (same filesystem as CONTENT_FILE, so
+// the follow-up rename() is atomic) and renames it over CONTENT_FILE.
+// Dot-prefixed so a request landing mid-write (the brief window between
+// writeFile and rename) hits Caddy's `handle @hiddenfiles` 404 instead of
+// ever being served as a real file.
+async function atomicWriteContentFile(data: Buffer | string): Promise<void> {
+  const tempPath = path.join(
+    SITE_DIR,
+    `.content.js.tmp-${randomBytes(8).toString("hex")}`,
+  );
+
+  try {
+    await writeFile(tempPath, data, { mode: 0o644 });
+    await rename(tempPath, CONTENT_FILE);
+  } catch (error) {
+    await unlink(tempPath).catch(() => {
+      // Best-effort cleanup -- the write/rename already failed, a stray
+      // temp file is a cosmetic problem Caddy's hiddenfiles 404 already
+      // covers, not something worth masking the real error for.
+    });
+    throw error;
+  }
+}
+
+async function backupCurrentContent(raw: Buffer): Promise<void> {
+  await mkdir(BACKUPS_DIR, { recursive: true, mode: 0o700 });
+
+  const filename =
+    `content.js.bak-${formatTimestamp(new Date())}` +
+    `-${randomBytes(2).toString("hex")}`;
+
+  await writeFile(path.join(BACKUPS_DIR, filename), raw, {
+    mode: 0o600,
+  });
+
+  await pruneOldBackups();
+}
+
+async function pruneOldBackups(): Promise<void> {
+  const entries = await readdir(BACKUPS_DIR);
+  const backups = entries
+    .filter((name) => BACKUP_FILENAME_PATTERN.test(name))
+    .sort(); // filename starts with the timestamp, so lexical sort == chronological
+
+  const excess = backups.length - MAX_BACKUPS;
+
+  if (excess <= 0) {
+    return;
+  }
+
+  const oldest = backups.slice(0, excess);
+
+  await Promise.all(
+    oldest.map((filename) =>
+      unlink(path.join(BACKUPS_DIR, filename)).catch(() => {
+        // A backup that's already gone (race with another prune) isn't
+        // worth failing the whole save over.
+      }),
+    ),
+  );
+}
+
+export async function readStudioContentRaw(): Promise<{
+  raw: Buffer;
+  version: string;
+}> {
+  const raw = await readFile(CONTENT_FILE);
+  return { raw, version: computeVersion(raw) };
+}
+
+export async function readStudioContent(): Promise<{
+  payload: WebsiteContentPayload;
+  version: string;
+}> {
+  const { raw, version } = await readStudioContentRaw();
+  const payload = parseContentJs(raw.toString("utf8"));
+
+  return { payload, version };
+}
+
+export async function writeStudioContent(
+  payload: WebsiteContentPayload,
+  expectedVersion: string,
+): Promise<{ version: string }> {
+  const { raw: currentRaw, version: currentVersion } =
+    await readStudioContentRaw();
+
+  if (currentVersion !== expectedVersion) {
+    throw new VersionConflictError(
+      "มีคนแก้ไขเนื้อหาเว็บไซต์ไปก่อนหน้านี้แล้ว กรุณาโหลดใหม่",
+    );
+  }
+
+  await backupCurrentContent(currentRaw);
+
+  const serialized = serializeContentJs(payload);
+  await atomicWriteContentFile(serialized);
+
+  return { version: computeVersion(Buffer.from(serialized, "utf8")) };
+}
+
+export async function listBackups(): Promise<BackupInfo[]> {
+  await mkdir(BACKUPS_DIR, { recursive: true, mode: 0o700 });
+
+  const entries = await readdir(BACKUPS_DIR);
+
+  const infos = await Promise.all(
+    entries
+      .filter((name) => BACKUP_FILENAME_PATTERN.test(name))
+      .map(async (filename) => {
+        const match = BACKUP_FILENAME_PATTERN.exec(filename);
+        const stats = await stat(path.join(BACKUPS_DIR, filename));
+
+        return {
+          filename,
+          timestamp: match?.[1] ?? "",
+          sizeBytes: stats.size,
+        };
+      }),
+  );
+
+  return infos.sort((a, b) => (a.filename < b.filename ? 1 : -1));
+}
+
+// Validates the backup filename against BACKUP_FILENAME_PATTERN before
+// touching the filesystem at all -- the pattern itself can't contain "/" or
+// "..", so this is already a complete path-traversal guard, not just a
+// courtesy check.
+export async function restoreBackup(
+  filename: string,
+): Promise<{ version: string }> {
+  if (!BACKUP_FILENAME_PATTERN.test(filename)) {
+    throw new ContentParseError("ชื่อไฟล์ backup ไม่ถูกต้อง");
+  }
+
+  const backupPath = path.join(BACKUPS_DIR, filename);
+  let backupRaw: Buffer;
+
+  try {
+    backupRaw = await readFile(backupPath);
+  } catch {
+    throw new BackupNotFoundError(`ไม่พบไฟล์ backup: ${filename}`);
+  }
+
+  // Never commit to a backup that doesn't even parse -- a corrupt/foreign
+  // file in BACKUPS_DIR should fail loudly here, not brick the live site.
+  parseContentJs(backupRaw.toString("utf8"));
+
+  const { raw: currentRaw } = await readStudioContentRaw();
+
+  // Safety snapshot of what restore is about to overwrite, so restoring
+  // the wrong backup is itself recoverable the same way.
+  await backupCurrentContent(currentRaw);
+
+  await atomicWriteContentFile(backupRaw);
+
+  return { version: computeVersion(backupRaw) };
+}
+
+// ---- Validation --------------------------------------------------------
+//
+// Manual field-by-field validation, matching this codebase's existing
+// convention (no zod/yup dependency anywhere in package.json). Two rules
+// here are security-load-bearing, not just data hygiene:
+//
+// - Any field site.js assigns straight to `.href`/`location.href`
+//   (contactLine/Facebook/TikTok/Map/Instagram, reels[].link) must be
+//   restricted to http(s) -- `new URL(value)` alone does NOT reject
+//   "javascript:alert(1)", it parses it fine and returns it unchanged via
+//   .href, which site.js would then hand to a real anchor tag.
+// - Any field used as a media src (heroImage, poster/video/cover/image,
+//   logos values) must stay inside /site/assets/, /site/media/, or
+//   /site/uploads/ -- never an arbitrary external URL.
+
+const MEDIA_PATH_PATTERN = /^\/site\/(assets|media|uploads)\/[^/]+$/;
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SERVICE_ID_PATTERN = /^[a-z0-9-]+$/;
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isRequiredMediaPath(value: unknown): value is string {
+  return typeof value === "string" && MEDIA_PATH_PATTERN.test(value);
+}
+
+function isOptionalMediaPath(value: unknown): value is string {
+  return value === "" || isRequiredMediaPath(value);
+}
+
+function isOptionalSafeLink(value: unknown): value is string {
+  if (value === "") {
+    return true;
+  }
+
+  if (typeof value !== "string") {
+    return false;
+  }
+
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export type ValidationResult =
+  | { ok: true; value: WebsiteContentPayload }
+  | { ok: false; errors: string[] };
+
+export function validateWebsitePayload(
+  input: unknown,
+): ValidationResult {
+  const errors: string[] = [];
+
+  if (typeof input !== "object" || input === null) {
+    return { ok: false, errors: ["ข้อมูลที่ส่งมาไม่ถูกต้อง"] };
+  }
+
+  const root = input as Record<string, unknown>;
+
+  const featuredPortfolioBrands = Array.isArray(
+    root.featuredPortfolioBrands,
+  )
+    ? root.featuredPortfolioBrands
+    : null;
+
+  if (!featuredPortfolioBrands) {
+    errors.push("featuredPortfolioBrands ต้องเป็น array");
+  } else {
+    featuredPortfolioBrands.forEach((item, index) => {
+      if (!isNonEmptyString(item)) {
+        errors.push(`featuredPortfolioBrands[${index}] ต้องเป็นข้อความที่ไม่ว่าง`);
+      }
+    });
+  }
+
+  const studioRaw =
+    typeof root.studio === "object" && root.studio !== null
+      ? (root.studio as Record<string, unknown>)
+      : null;
+
+  if (!studioRaw) {
+    errors.push("studio ต้องเป็น object");
+    return { ok: false, errors };
+  }
+
+  const brandRaw =
+    typeof studioRaw.brand === "object" && studioRaw.brand !== null
+      ? (studioRaw.brand as Record<string, unknown>)
+      : null;
+
+  if (!brandRaw) {
+    errors.push("studio.brand ต้องเป็น object");
+  } else {
+    if (!isNonEmptyString(brandRaw.first)) {
+      errors.push("studio.brand.first ต้องไม่ว่าง");
+    }
+    if (!isNonEmptyString(brandRaw.second)) {
+      errors.push("studio.brand.second ต้องไม่ว่าง");
+    }
+    if (
+      typeof brandRaw.color !== "string" ||
+      !HEX_COLOR_PATTERN.test(brandRaw.color)
+    ) {
+      errors.push("studio.brand.color ต้องเป็นรหัสสีแบบ #rrggbb");
+    }
+  }
+
+  if (
+    typeof studioRaw.email !== "string" ||
+    !EMAIL_PATTERN.test(studioRaw.email)
+  ) {
+    errors.push("studio.email ต้องเป็นอีเมลที่ถูกต้อง");
+  }
+
+  if (!isRequiredMediaPath(studioRaw.heroImage)) {
+    errors.push(
+      "studio.heroImage ต้องเป็น path ที่ขึ้นต้นด้วย /site/assets/, /site/media/ หรือ /site/uploads/",
+    );
+  }
+
+  const headline = Array.isArray(studioRaw.headline)
+    ? studioRaw.headline
+    : null;
+
+  if (!headline || headline.length === 0) {
+    errors.push("studio.headline ต้องมีอย่างน้อย 1 บรรทัด");
+  } else {
+    headline.forEach((line, index) => {
+      if (!isNonEmptyString(line)) {
+        errors.push(`studio.headline[${index}] ต้องไม่ว่าง`);
+      }
+    });
+  }
+
+  if (!isNonEmptyString(studioRaw.intro)) {
+    errors.push("studio.intro ต้องไม่ว่าง");
+  }
+
+  const reels = Array.isArray(studioRaw.reels) ? studioRaw.reels : null;
+
+  if (!reels) {
+    errors.push("studio.reels ต้องเป็น array");
+  } else {
+    reels.forEach((item, index) => {
+      if (typeof item !== "object" || item === null) {
+        errors.push(`studio.reels[${index}] ต้องเป็น object`);
+        return;
+      }
+
+      const reel = item as Record<string, unknown>;
+
+      if (!isNonEmptyString(reel.title)) {
+        errors.push(`studio.reels[${index}].title ต้องไม่ว่าง`);
+      }
+      if (!isNonEmptyString(reel.platform)) {
+        errors.push(`studio.reels[${index}].platform ต้องไม่ว่าง`);
+      }
+      if (!isOptionalMediaPath(reel.video)) {
+        errors.push(`studio.reels[${index}].video ต้องว่างหรือเป็น path ของไฟล์มีเดีย`);
+      }
+      if (!isOptionalMediaPath(reel.poster)) {
+        errors.push(`studio.reels[${index}].poster ต้องว่างหรือเป็น path ของไฟล์มีเดีย`);
+      }
+      if (!isString(reel.ticker)) {
+        errors.push(`studio.reels[${index}].ticker ต้องเป็นข้อความ`);
+      }
+      if (!isOptionalSafeLink(reel.link)) {
+        errors.push(`studio.reels[${index}].link ต้องว่างหรือเป็นลิงก์ http/https`);
+      }
+      if (
+        reel.blankCover !== undefined &&
+        typeof reel.blankCover !== "boolean"
+      ) {
+        errors.push(`studio.reels[${index}].blankCover ต้องเป็น boolean`);
+      }
+    });
+  }
+
+  const projects = Array.isArray(studioRaw.projects)
+    ? studioRaw.projects
+    : null;
+
+  if (!projects) {
+    errors.push("studio.projects ต้องเป็น array");
+  } else {
+    projects.forEach((item, index) => {
+      if (typeof item !== "object" || item === null) {
+        errors.push(`studio.projects[${index}] ต้องเป็น object`);
+        return;
+      }
+
+      const project = item as Record<string, unknown>;
+
+      if (!isNonEmptyString(project.name)) {
+        errors.push(`studio.projects[${index}].name ต้องไม่ว่าง`);
+      }
+      if (!isOptionalMediaPath(project.cover)) {
+        errors.push(`studio.projects[${index}].cover ต้องว่างหรือเป็น path ของไฟล์มีเดีย`);
+      }
+      if (!isRequiredMediaPath(project.video)) {
+        errors.push(`studio.projects[${index}].video ต้องเป็น path ของไฟล์วิดีโอ`);
+      }
+      for (const field of ["type", "objective", "action", "result"] as const) {
+        if (!isString(project[field])) {
+          errors.push(`studio.projects[${index}].${field} ต้องเป็นข้อความ`);
+        }
+      }
+      if (
+        project.coverFrameTime !== undefined &&
+        project.coverFrameTime !== null &&
+        typeof project.coverFrameTime !== "number"
+      ) {
+        errors.push(`studio.projects[${index}].coverFrameTime ต้องเป็นตัวเลขหรือ null`);
+      }
+    });
+  }
+
+  const services = Array.isArray(studioRaw.services)
+    ? studioRaw.services
+    : null;
+
+  if (!services) {
+    errors.push("studio.services ต้องเป็น array");
+  } else {
+    services.forEach((item, index) => {
+      if (typeof item !== "object" || item === null) {
+        errors.push(`studio.services[${index}] ต้องเป็น object`);
+        return;
+      }
+
+      const service = item as Record<string, unknown>;
+
+      if (!isNonEmptyString(service.category)) {
+        errors.push(`studio.services[${index}].category ต้องไม่ว่าง`);
+      }
+      if (!isNonEmptyString(service.title)) {
+        errors.push(`studio.services[${index}].title ต้องไม่ว่าง`);
+      }
+      if (!isNonEmptyString(service.detail)) {
+        errors.push(`studio.services[${index}].detail ต้องไม่ว่าง`);
+      }
+      if (!isRequiredMediaPath(service.image)) {
+        errors.push(`studio.services[${index}].image ต้องเป็น path ของไฟล์มีเดีย`);
+      }
+      if (
+        service.id !== undefined &&
+        (typeof service.id !== "string" ||
+          !SERVICE_ID_PATTERN.test(service.id))
+      ) {
+        errors.push(
+          `studio.services[${index}].id ต้องเป็นตัวพิมพ์เล็ก a-z 0-9 และ - เท่านั้น`,
+        );
+      }
+    });
+  }
+
+  const customers = Array.isArray(studioRaw.customers)
+    ? studioRaw.customers
+    : null;
+
+  if (!customers) {
+    errors.push("studio.customers ต้องเป็น array");
+  } else {
+    customers.forEach((item, index) => {
+      if (typeof item !== "object" || item === null) {
+        errors.push(`studio.customers[${index}] ต้องเป็น object`);
+        return;
+      }
+
+      const group = item as Record<string, unknown>;
+
+      if (!isNonEmptyString(group.title)) {
+        errors.push(`studio.customers[${index}].title ต้องไม่ว่าง`);
+      }
+      if (!isString(group.names)) {
+        errors.push(`studio.customers[${index}].names ต้องเป็นข้อความ`);
+      }
+
+      const logos =
+        typeof group.logos === "object" && group.logos !== null
+          ? (group.logos as Record<string, unknown>)
+          : null;
+
+      if (!logos) {
+        errors.push(`studio.customers[${index}].logos ต้องเป็น object`);
+      } else {
+        for (const [key, value] of Object.entries(logos)) {
+          if (!isOptionalMediaPath(value)) {
+            errors.push(
+              `studio.customers[${index}].logos["${key}"] ต้องว่างหรือเป็น path ของไฟล์มีเดีย`,
+            );
+          }
+        }
+      }
+
+      if (
+        group.column !== undefined &&
+        typeof group.column !== "number"
+      ) {
+        errors.push(`studio.customers[${index}].column ต้องเป็นตัวเลข`);
+      }
+    });
+  }
+
+  for (const field of [
+    "contactPhone",
+    "contactAddress",
+  ] as const) {
+    if (!isNonEmptyString(studioRaw[field])) {
+      errors.push(`studio.${field} ต้องไม่ว่าง`);
+    }
+  }
+
+  for (const field of [
+    "contactLine",
+    "contactFacebook",
+    "contactTikTok",
+    "contactMap",
+    "contactInstagram",
+  ] as const) {
+    if (!isOptionalSafeLink(studioRaw[field])) {
+      errors.push(`studio.${field} ต้องว่างหรือเป็นลิงก์ http/https`);
+    }
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+
+  return { ok: true, value: root as unknown as WebsiteContentPayload };
+}

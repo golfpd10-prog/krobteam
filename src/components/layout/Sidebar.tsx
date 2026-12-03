@@ -13,6 +13,14 @@ const navigationItems = [
     href: "/dashboard",
   },
   {
+    label: "จัดการเว็บไซต์",
+    shortLabel: "WB",
+    // Admin-only (proxy.ts's Admin-realm gate blocks Owner here the same
+    // way it does for every other item below) -- edits the static agency
+    // site's content.js. See src/app/dashboard/website/page.tsx.
+    href: "/dashboard/website",
+  },
+  {
     label: "Secretary Mali",
     shortLabel: "ML",
     href: "/secretary-mali",

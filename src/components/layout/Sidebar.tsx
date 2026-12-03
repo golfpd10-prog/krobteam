@@ -7,7 +7,10 @@ const navigationItems = [
   {
     label: "Dashboard",
     shortLabel: "DB",
-    href: "/",
+    // Was "/" until 2026-12-03, when krobteam.com's bare "/" became
+    // Caddy's static agency-site handle and stopped reaching this app at
+    // all -- see src/app/dashboard/page.tsx.
+    href: "/dashboard",
   },
   {
     label: "Secretary Mali",
@@ -79,12 +82,8 @@ export default function Sidebar() {
       >
         {navigationItems.map((item) => {
           const isActive =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname === item.href ||
-                pathname.startsWith(
-                  `${item.href}/`,
-                );
+            pathname === item.href ||
+            pathname.startsWith(`${item.href}/`);
 
           return (
             <Link

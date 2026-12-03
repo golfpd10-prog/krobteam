@@ -138,7 +138,11 @@ export async function POST(request: NextRequest) {
 
   const response = NextResponse.json({
     role: user.role,
-    redirectTo: user.role === "owner" ? "/app" : "/",
+    // Admin's dashboard used to live at "/" -- moved to "/dashboard" on
+    // 2026-12-03 when krobteam.com's bare "/" became Caddy's static
+    // agency-site handle (see src/app/dashboard/page.tsx), making the
+    // old root path permanently unreachable through the reverse proxy.
+    redirectTo: user.role === "owner" ? "/app" : "/dashboard",
   });
 
   response.cookies.set(SESSION_COOKIE_NAME, token, {

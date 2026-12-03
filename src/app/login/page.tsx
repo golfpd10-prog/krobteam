@@ -19,16 +19,26 @@ type ErrorResponse = {
 // before router.push() ever sees it -- otherwise /login?next=https://evil.com
 // or the protocol-relative /login?next=//evil.com (and the /\evil.com
 // backslash variant some browsers still normalize to //evil.com) would
-// send a just-authenticated user off to an attacker-controlled site. Only
-// an in-app absolute path is accepted; anything else falls back to the
-// role-correct redirectTo the login API already computed.
+// send a just-authenticated user off to an attacker-controlled site. A
+// plain startsWith("/") check also misses a control character like a
+// tab or newline (/login?next=/%09/evil.com) that the browser strips,
+// turning "/\t/evil.com" into "//evil.com" after the fact -- rejecting
+// control characters and backslashes up front, then re-resolving what
+// is left through the URL constructor and comparing origins, catches
+// that case too. Only an in-app absolute path is accepted; anything
+// else falls back to the role-correct redirectTo the login API already
+// computed.
 function isSafeRedirectPath(path: string | null): path is string {
-  return (
-    path !== null &&
-    path.startsWith("/") &&
-    !path.startsWith("//") &&
-    !path.startsWith("/\\")
-  );
+  if (!path || !path.startsWith("/") || /[\u0000-\u001F\\]/.test(path)) {
+    return false;
+  }
+
+  try {
+    const url = new URL(path, window.location.origin);
+    return url.origin === window.location.origin;
+  } catch {
+    return false;
+  }
 }
 
 const VERIFY_BANNER_TEXT: Record<string, { text: string; tone: "success" | "error" }> = {

@@ -95,6 +95,21 @@ services:
       # they survive rebuilds/redeploys -- kept off the main DB-backed API
       # path entirely (see src/app/media/[...path]/route.ts).
       - /opt/goblin-media-storage:/app/media-storage
+      # Admin "จัดการเว็บไซต์" (/dashboard/website, 2026-12-03) writes
+      # directly into the same absolute path Caddy serves the static
+      # agency site from (handle /site/* in /etc/caddy/Caddyfile) --
+      # bind-mounting the real host path, not a copy, so paths referenced
+      # inside content.js (/site/..., /site/uploads/...) resolve to the
+      # same files on both sides. The container runs as root (no USER in
+      # Dockerfile) and the host files are already root:root 644/755, so
+      # no uid/gid translation is needed for either side to read or write.
+      - /var/www/krobteam/site:/var/www/krobteam/site
+      # content.js.bak-* backups live outside /var/www/krobteam/site on
+      # purpose -- that whole tree is under Caddy's public handle /site/*,
+      # so a backup kept inside it would be fetchable by anyone who
+      # guesses its filename. This directory is root:root mode 700 (not
+      # readable by the caddy user, confirmed), mounted separately.
+      - /var/www/krobteam/content-backups:/var/www/krobteam/content-backups
     networks:
       - n8n_default
 

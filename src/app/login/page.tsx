@@ -15,6 +15,22 @@ type ErrorResponse = {
   requiresVerification?: boolean;
 };
 
+// `next` comes straight from the query string, so it must be validated
+// before router.push() ever sees it -- otherwise /login?next=https://evil.com
+// or the protocol-relative /login?next=//evil.com (and the /\evil.com
+// backslash variant some browsers still normalize to //evil.com) would
+// send a just-authenticated user off to an attacker-controlled site. Only
+// an in-app absolute path is accepted; anything else falls back to the
+// role-correct redirectTo the login API already computed.
+function isSafeRedirectPath(path: string | null): path is string {
+  return (
+    path !== null &&
+    path.startsWith("/") &&
+    !path.startsWith("//") &&
+    !path.startsWith("/\\")
+  );
+}
+
 const VERIFY_BANNER_TEXT: Record<string, { text: string; tone: "success" | "error" }> = {
   ok: { text: "ยืนยันอีเมลสำเร็จ กรุณาเข้าสู่ระบบ", tone: "success" },
   invalid: { text: "ลิงก์ยืนยันไม่ถูกต้อง", tone: "error" },
@@ -100,9 +116,10 @@ function LoginForm() {
 
       const { redirectTo } = body as LoginResponse;
 
-      const next = new URLSearchParams(
+      const rawNext = new URLSearchParams(
         window.location.search,
       ).get("next");
+      const next = isSafeRedirectPath(rawNext) ? rawNext : null;
 
       router.push(next || redirectTo);
       router.refresh();

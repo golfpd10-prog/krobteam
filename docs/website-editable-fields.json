@@ -1,0 +1,285 @@
+{
+ "_note": "ทุก field เป็น optional ถ้าว่างหรือไม่มี เว็บใช้ค่า default เดิม",
+ "texts": {
+  "type": "object<string,string> เฉพาะ key ในรายการนี้",
+  "fields": [
+   {
+    "key": "nav.customers",
+    "label": "เมนูบน: ลูกค้า",
+    "default": "ลูกค้าของเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "nav.work",
+    "label": "เมนูบน: ผลงาน",
+    "default": "ผลงานเด่น",
+    "maxLength": 80
+   },
+   {
+    "key": "nav.services",
+    "label": "เมนูบน: บริการ",
+    "default": "บริการของเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "nav.contact",
+    "label": "เมนูบน: ติดต่อ",
+    "default": "ติดต่อเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "hero.eyebrow",
+    "label": "หน้าแรก: ป้ายเล็กเหนือพาดหัว",
+    "default": "MARKETING & BRANDING AGENCY",
+    "maxLength": 80
+   },
+   {
+    "key": "hero.ctaWork",
+    "label": "หน้าแรก: ปุ่มดูผลงาน",
+    "default": "ดูผลงาน",
+    "maxLength": 80
+   },
+   {
+    "key": "clients.eyebrow",
+    "label": "ลูกค้า: ป้ายเล็ก",
+    "default": "OUR CLIENTS",
+    "maxLength": 80
+   },
+   {
+    "key": "clients.title",
+    "label": "ลูกค้า: หัวข้อ",
+    "default": "ลูกค้าของเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "work.title",
+    "label": "ผลงาน: หัวข้อ",
+    "default": "ผลงานเด่น",
+    "maxLength": 80
+   },
+   {
+    "key": "work.subtitle",
+    "label": "ผลงาน: ข้อความต่อท้ายหัวข้อ",
+    "default": "— คลิปจริงที่เราทำ",
+    "maxLength": 200
+   },
+   {
+    "key": "results.eyebrow",
+    "label": "ผลลัพธ์: ป้ายเล็ก",
+    "default": "ผลลัพธ์จริง",
+    "maxLength": 80
+   },
+   {
+    "key": "results.title",
+    "label": "ผลลัพธ์: หัวข้อ",
+    "default": "ยอดขายลูกค้าหลังทำงานกับเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "results.subtitle",
+    "label": "ผลลัพธ์: คำอธิบาย",
+    "default": "ตัวเลขจากหลังบ้านร้านค้าของลูกค้าจริง กดดูภาพหน้าจอต้นฉบับได้",
+    "maxLength": 200
+   },
+   {
+    "key": "results.proofButton",
+    "label": "ผลลัพธ์: ปุ่มดูภาพหน้าจอ",
+    "default": "ดูภาพหน้าจอจริง",
+    "maxLength": 80
+   },
+   {
+    "key": "services.title",
+    "label": "บริการ: หัวข้อ",
+    "default": "บริการของเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "services.subtitle",
+    "label": "บริการ: คำอธิบาย",
+    "default": "ตั้งแต่วางกลยุทธ์และผลิตสื่อ ไปจนถึงลงมือทำและติดตามผล",
+    "maxLength": 200
+   },
+   {
+    "key": "services.cta",
+    "label": "บริการ: ปุ่มสอบถาม",
+    "default": "สอบถามบริการ",
+    "maxLength": 80
+   },
+   {
+    "key": "process.title",
+    "label": "ขั้นตอน: หัวข้อ",
+    "default": "ทำงานกับเราอย่างไร",
+    "maxLength": 80
+   },
+   {
+    "key": "process.subtitle",
+    "label": "ขั้นตอน: คำอธิบาย",
+    "default": "ทุกแคมเปญเดินตาม 4 ขั้นนี้ เพื่อให้ทุกบาทที่ลงไปวัดผลได้",
+    "maxLength": 200
+   },
+   {
+    "key": "process.loop",
+    "label": "ขั้นตอน: ข้อความวนรอบด้านล่าง",
+    "default": "วนกลับไปขั้นที่ 2 ทุกรอบ เพื่อให้แคมเปญถัดไปดีขึ้นจากผลของรอบก่อน",
+    "maxLength": 200
+   },
+   {
+    "key": "form.title",
+    "label": "ฟอร์ม: หัวข้อ",
+    "default": "สนใจบริการ ติดต่อเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "form.name",
+    "label": "ฟอร์ม: ช่องชื่อ",
+    "default": "ชื่อ–นามสกุล",
+    "maxLength": 80
+   },
+   {
+    "key": "form.phone",
+    "label": "ฟอร์ม: ช่องเบอร์",
+    "default": "เบอร์โทรศัพท์",
+    "maxLength": 80
+   },
+   {
+    "key": "form.business",
+    "label": "ฟอร์ม: ช่องประเภทธุรกิจ",
+    "default": "ประเภทธุรกิจ",
+    "maxLength": 80
+   },
+   {
+    "key": "form.services",
+    "label": "ฟอร์ม: หัวข้อเลือกบริการ",
+    "default": "บริการที่สนใจ",
+    "maxLength": 80
+   },
+   {
+    "key": "form.servicesHint",
+    "label": "ฟอร์ม: คำแนะนำใต้หัวข้อบริการ",
+    "default": "(เลือกได้หลายรายการ)",
+    "maxLength": 80
+   },
+   {
+    "key": "form.brief",
+    "label": "ฟอร์ม: ช่องโจทย์",
+    "default": "โจทย์ที่อยากให้ช่วย",
+    "maxLength": 80
+   },
+   {
+    "key": "contact.title",
+    "label": "ติดต่อ: หัวข้อ",
+    "default": "CONTACT US",
+    "maxLength": 80
+   },
+   {
+    "key": "contact.tagline",
+    "label": "ติดต่อ: คำโปรย",
+    "default": "เล่าโจทย์ธุรกิจของคุณให้เราฟัง KrobTeam พร้อมช่วยวางแผน ลงมือทำ และติดตามผลไปกับคุณ",
+    "maxLength": 200
+   },
+   {
+    "key": "contact.locationLabel",
+    "label": "ติดต่อ: หัวข้อที่ตั้ง",
+    "default": "สถานที่ตั้ง",
+    "maxLength": 80
+   },
+   {
+    "key": "contact.workLabel",
+    "label": "ติดต่อ: หัวข้อติดต่องาน",
+    "default": "ติดต่อเรื่องงาน",
+    "maxLength": 80
+   },
+   {
+    "key": "footer.tagline",
+    "label": "ท้ายเว็บ: คำต่อท้ายโลโก้",
+    "default": "Marketing & Branding",
+    "maxLength": 200
+   },
+   {
+    "key": "hero.ctaLine",
+    "label": "หน้าแรก: ปุ่มคุยทาง LINE",
+    "default": "คุยกับเราทาง LINE",
+    "maxLength": 80
+   },
+   {
+    "key": "hero.reelBadge",
+    "label": "หน้าแรก: ป้ายบนวิดีโอ",
+    "default": "Showreel",
+    "maxLength": 80
+   },
+   {
+    "key": "reels.hint",
+    "label": "การ์ดคนดัง: ป้ายชี้เพื่อดูคลิป",
+    "default": "▶ ชี้เพื่อดูคลิป",
+    "maxLength": 80
+   },
+   {
+    "key": "work.all",
+    "label": "ผลงาน: ปุ่มกรองทั้งหมด",
+    "default": "ทั้งหมด",
+    "maxLength": 80
+   },
+   {
+    "key": "work.clipFallback",
+    "label": "ผลงาน: คำใต้ชื่อแบรนด์เมื่อไม่ได้ใส่ประเภทงาน",
+    "default": "คลิปผลงาน",
+    "maxLength": 80
+   },
+   {
+    "key": "services.all",
+    "label": "บริการ: ปุ่มกรองทั้งหมด",
+    "default": "ทั้งหมด",
+    "maxLength": 80
+   },
+   {
+    "key": "form.undecided",
+    "label": "ฟอร์ม: ตัวเลือกยังไม่แน่ใจ",
+    "default": "ยังไม่แน่ใจ อยากปรึกษาก่อน",
+    "maxLength": 80
+   },
+   {
+    "key": "float.line",
+    "label": "ปุ่ม LINE ลอยมุมจอ",
+    "default": "คุยทาง LINE",
+    "maxLength": 80
+   }
+  ]
+ },
+ "stats": {
+  "type": "array ยาวไม่เกิน 4 ของ {value: string<=20, label: string<=60}",
+  "note": "ช่องที่ value หรือ label ว่าง เว็บนับอัตโนมัติแทน (ลำดับ: แบรนด์, กลุ่มธุรกิจ, จำนวนคลิป, จำนวนบริการ)"
+ },
+ "results": {
+  "type": "array ยาวไม่เกิน 6",
+  "item": {
+   "label": "<=60",
+   "highlight": "<=20 (จำเป็น ถ้าว่างการ์ดนั้นไม่แสดง)",
+   "highlightLabel": "<=60",
+   "beforeTitle": "<=60",
+   "beforeValue": "<=30",
+   "beforeNote": "<=120",
+   "afterTitle": "<=60",
+   "afterValue": "<=30",
+   "afterNote": "<=120",
+   "beforeBar": "number 0-100 (ความยาวแถบก่อน เทียบหลัง=100; 0=ไม่แสดงแถบ)",
+   "summary": "<=200",
+   "proofImage": "media path /site/assets|media|uploads/... หรือว่าง"
+  },
+  "note": "ถ้า results ว่าง เว็บแสดงเคสเดิม 2 เคสที่ฝังใน HTML"
+ },
+ "process": {
+  "type": "array 3-6 ของ {title<=60 (จำเป็น), detail<=160}",
+  "note": "ถ้าว่าง ใช้ 4 ขั้นเดิม"
+ },
+ "serviceGroups": {
+  "type": "array 1-6 ของ {label<=40 (จำเป็น), keywords: string<=300 คั่นด้วย , }",
+  "note": "ใช้เป็นปุ่มกรองบริการ + ตัวเลือกในฟอร์มติดต่อ; keywords ใช้จับคู่กับ category/title ของ services; ถ้าว่างใช้ 4 กลุ่มเดิม"
+ },
+ "showreel": {
+  "type": "{video: media path .mp4, poster: media path รูป}",
+  "note": "ถ้าว่างใช้ /site/assets/showreel.mp4 เดิม"
+ },
+ "projects[].type": {
+  "note": "field เดิมที่มีอยู่แล้ว ตอนนี้แสดงเป็นคำใต้ชื่อแบรนด์ในการ์ดคลิป เช่น 'TVC 30 วินาที' — ควรติดป้ายในฟอร์มว่า 'คำอธิบายใต้การ์ดคลิป'"
+ }
+}

@@ -2,6 +2,27 @@
 
 import { useCallback, useState } from "react";
 
+import {
+  ProcessSection,
+  ResultsSection,
+  ServiceGroupsSection,
+  ShowreelSection,
+  StatsSection,
+  TextsSection,
+  draftFromStudio,
+  extraFieldsToPayload,
+  type ExtraFieldsDraft,
+} from "@/components/dashboard/WebsiteExtraSections";
+import {
+  MediaThumb,
+  MediaUploadButton,
+  RemoveButton,
+  SectionCard,
+  TextAreaField,
+  TextField,
+  removeAt,
+  updateAt,
+} from "@/components/dashboard/WebsiteFormPrimitives";
 import ConfirmDialog from "@/components/studio/ConfirmDialog";
 import {
   customerNamesToRows,
@@ -17,13 +38,6 @@ import type {
   StudioContent,
 } from "@/lib/website-content";
 
-type UploadKind = "image" | "logo" | "video";
-
-type UploadResult = {
-  url: string;
-  poster?: string;
-};
-
 type CustomerGroupDraft = {
   title: string;
   column: number | null;
@@ -32,217 +46,44 @@ type CustomerGroupDraft = {
 
 type SaveState = "idle" | "saving" | "success" | "error" | "conflict";
 
-function updateAt<T>(list: T[], index: number, patch: Partial<T>): T[] {
-  return list.map((item, i) => (i === index ? { ...item, ...patch } : item));
-}
+const SECTION_NAV: { id: string; label: string }[] = [
+  { id: "section-brand", label: "แบรนด์/หน้าแรก" },
+  { id: "section-showreel", label: "Showreel" },
+  { id: "section-stats", label: "ตัวเลขเด่น" },
+  { id: "section-featured", label: "แบรนด์เด่น" },
+  { id: "section-reels", label: "การ์ดคนดัง" },
+  { id: "section-projects", label: "ผลงาน" },
+  { id: "section-results", label: "เคสผลลัพธ์" },
+  { id: "section-services", label: "บริการ" },
+  { id: "section-service-groups", label: "กลุ่มบริการ" },
+  { id: "section-process", label: "ขั้นตอนการทำงาน" },
+  { id: "section-customers", label: "ลูกค้า" },
+  { id: "section-contact", label: "ช่องทางติดต่อ" },
+  { id: "section-texts", label: "ข้อความบนเว็บ" },
+];
 
-function removeAt<T>(list: T[], index: number): T[] {
-  return list.filter((_, i) => i !== index);
-}
-
-async function uploadFile(
-  kind: UploadKind,
-  file: File,
-): Promise<UploadResult> {
-  const formData = new FormData();
-  formData.append("kind", kind);
-  formData.append("file", file);
-
-  const response = await fetch("/api/dashboard/website/upload", {
-    method: "POST",
-    body: formData,
-  });
-
-  const body = (await response.json()) as UploadResult & {
-    error?: string;
-    message?: string;
-  };
-
-  if (!response.ok) {
-    throw new Error(body.message || body.error || "อัปโหลดไม่สำเร็จ");
-  }
-
-  return body;
-}
-
-function MediaThumb({
-  path,
-  kind,
-}: {
-  path: string;
-  kind: "image" | "video";
-}) {
-  if (!path) {
-    return (
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 text-center text-[10px] text-slate-400">
-        ไม่มีไฟล์
-      </div>
-    );
-  }
-
-  if (kind === "video") {
-    // A silent thumbnail preview, not real video playback -- no caption
-    // track needed.
-    return (
-      <video
-        src={path}
-        muted
-        className="h-16 w-16 shrink-0 rounded-lg border border-slate-200 object-cover"
-      />
-    );
-  }
-
-  return (
-    // Admin-only content form, same convention as ProductForm.tsx
-    // elsewhere in this codebase (arbitrary uploaded-at-runtime paths, not
-    // a next/image loader candidate).
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={path}
-      alt=""
-      className="h-16 w-16 shrink-0 rounded-lg border border-slate-200 object-cover"
-    />
+// Mirrors refresh.js statsStrip()'s auto counts, so the stats section can
+// show the admin what an empty slot will actually display.
+function computeAutoStats(
+  customerGroups: CustomerGroupDraft[],
+  projects: Project[],
+  services: Service[],
+): string[] {
+  const clients = new Set(
+    customerGroups.flatMap((group) =>
+      group.rows.map((row) => row.name.trim()).filter(Boolean),
+    ),
   );
-}
+  const works = projects.filter(
+    (project) => project.name?.trim() && project.video,
+  ).length;
 
-function MediaUploadButton({
-  kind,
-  label,
-  accept,
-  disabled,
-  onUploaded,
-  onError,
-}: {
-  kind: UploadKind;
-  label: string;
-  accept: string;
-  disabled?: boolean;
-  onUploaded: (result: UploadResult) => void;
-  onError: (message: string) => void;
-}) {
-  const [isUploading, setIsUploading] = useState(false);
-
-  async function handleChange(files: FileList | null) {
-    const file = files?.[0];
-
-    if (!file) {
-      return;
-    }
-
-    setIsUploading(true);
-
-    try {
-      const result = await uploadFile(kind, file);
-      onUploaded(result);
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "อัปโหลดไม่สำเร็จ");
-    } finally {
-      setIsUploading(false);
-    }
-  }
-
-  return (
-    <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-      {isUploading ? "กำลังอัปโหลด..." : label}
-      <input
-        type="file"
-        accept={accept}
-        disabled={disabled || isUploading}
-        onChange={(event) => {
-          void handleChange(event.target.files);
-          event.target.value = "";
-        }}
-        className="sr-only"
-      />
-    </label>
-  );
-}
-
-function TextField({
-  label,
-  value,
-  onChange,
-  placeholder,
-  type = "text",
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  type?: string;
-}) {
-  return (
-    <div>
-      <label className="text-xs font-semibold text-slate-600">
-        {label}
-      </label>
-      <input
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-1 min-h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-950 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-      />
-    </div>
-  );
-}
-
-function TextAreaField({
-  label,
-  value,
-  onChange,
-  rows = 3,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  rows?: number;
-}) {
-  return (
-    <div>
-      <label className="text-xs font-semibold text-slate-600">
-        {label}
-      </label>
-      <textarea
-        value={value}
-        rows={rows}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-950 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-      />
-    </div>
-  );
-}
-
-function SectionCard({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="text-base font-bold text-slate-950">{title}</h2>
-      {description ? (
-        <p className="mt-1 text-xs text-slate-500">{description}</p>
-      ) : null}
-      <div className="mt-4 space-y-4">{children}</div>
-    </section>
-  );
-}
-
-function RemoveButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="text-xs font-semibold text-red-600 hover:underline"
-    >
-      ลบ
-    </button>
-  );
+  return [
+    `${clients.size}+`,
+    String(customerGroups.length),
+    String(works),
+    String(services.length),
+  ];
 }
 
 export default function WebsiteContentForm({
@@ -297,6 +138,15 @@ export default function WebsiteContentForm({
     initialStudio.contactInstagram,
   );
 
+  const [extra, setExtra] = useState<ExtraFieldsDraft>(() =>
+    draftFromStudio(initialStudio),
+  );
+  const patchExtra = useCallback(
+    (patch: Partial<ExtraFieldsDraft>) =>
+      setExtra((current) => ({ ...current, ...patch })),
+    [],
+  );
+
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -336,6 +186,7 @@ export default function WebsiteContentForm({
     setContactMap(data.studio.contactMap);
     setContactAddress(data.studio.contactAddress);
     setContactInstagram(data.studio.contactInstagram);
+    setExtra(draftFromStudio(data.studio));
   }, []);
 
   async function handleReload() {
@@ -392,6 +243,7 @@ export default function WebsiteContentForm({
         contactMap,
         contactAddress,
         contactInstagram,
+        ...extraFieldsToPayload(extra),
       },
     };
 
@@ -508,7 +360,22 @@ export default function WebsiteContentForm({
         </div>
       ) : null}
 
-      <SectionCard title="แบรนด์และหัวข้อหลัก">
+      <nav
+        aria-label="ไปยังหมวด"
+        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible"
+      >
+        {SECTION_NAV.map((item) => (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            className="shrink-0 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
+
+      <SectionCard id="section-brand" title="แบรนด์และหัวข้อหลัก">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <TextField
             label="ชื่อแบรนด์ (ส่วนที่ 1)"
@@ -602,7 +469,20 @@ export default function WebsiteContentForm({
         <TextAreaField label="คำโปรย (Intro)" value={intro} onChange={setIntro} />
       </SectionCard>
 
+      <ShowreelSection
+        draft={extra}
+        onChange={patchExtra}
+        onUploadError={setUploadError}
+      />
+
+      <StatsSection
+        draft={extra}
+        onChange={patchExtra}
+        autoValues={computeAutoStats(customerGroups, projects, services)}
+      />
+
       <SectionCard
+        id="section-featured"
         title="แบรนด์เด่น"
         description="รายชื่อแบรนด์ที่แสดงเป็น featured portfolio"
       >
@@ -650,6 +530,7 @@ export default function WebsiteContentForm({
       </SectionCard>
 
       <SectionCard
+        id="section-reels"
         title="การ์ดคนดัง (Reels)"
         description="การ์ดรีวิว/testimonial แต่ละใบ"
       >
@@ -776,7 +657,7 @@ export default function WebsiteContentForm({
         </button>
       </SectionCard>
 
-      <SectionCard title="ผลงาน (Projects)">
+      <SectionCard id="section-projects" title="ผลงาน (Projects)">
         {projects.map((project, index) => (
           <div
             key={index}
@@ -799,7 +680,7 @@ export default function WebsiteContentForm({
                 }
               />
               <TextField
-                label="ประเภท"
+                label="คำอธิบายใต้การ์ดคลิป (เช่น TVC 30 วินาที)"
                 value={project.type}
                 onChange={(value) =>
                   setProjects(updateAt(projects, index, { type: value }))
@@ -893,7 +774,13 @@ export default function WebsiteContentForm({
         </button>
       </SectionCard>
 
-      <SectionCard title="บริการ (Services)">
+      <ResultsSection
+        draft={extra}
+        onChange={patchExtra}
+        onUploadError={setUploadError}
+      />
+
+      <SectionCard id="section-services" title="บริการ (Services)">
         {services.map((service, index) => (
           <div
             key={index}
@@ -961,7 +848,12 @@ export default function WebsiteContentForm({
         </button>
       </SectionCard>
 
+      <ServiceGroupsSection draft={extra} onChange={patchExtra} />
+
+      <ProcessSection draft={extra} onChange={patchExtra} />
+
       <SectionCard
+        id="section-customers"
         title="ลูกค้า (Customers)"
         description="แต่ละหมวดมีรายชื่อแบรนด์ + โลโก้คู่กันเป็นแถว"
       >
@@ -1062,7 +954,7 @@ export default function WebsiteContentForm({
         </button>
       </SectionCard>
 
-      <SectionCard title="ช่องทางติดต่อ">
+      <SectionCard id="section-contact" title="ช่องทางติดต่อ">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="เบอร์โทร" value={contactPhone} onChange={setContactPhone} />
           <TextField
@@ -1103,6 +995,8 @@ export default function WebsiteContentForm({
           rows={2}
         />
       </SectionCard>
+
+      <TextsSection draft={extra} onChange={patchExtra} />
 
       <div className="flex flex-wrap items-center gap-3">
         <button

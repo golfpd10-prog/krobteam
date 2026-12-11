@@ -37,6 +37,7 @@ import {
   STATS_MAX_ITEMS,
   type ResultTextField,
 } from "./website-editable-fields";
+import { rewriteIndexJsonLd } from "./website-jsonld";
 
 // Mirrors MEDIA_STORAGE_DIR's env-var-with-default pattern in
 // src/lib/media-storage.ts. Defaults match the real bind mounts added to
@@ -50,6 +51,7 @@ const BACKUPS_DIR = path.resolve(
     "/var/www/krobteam/content-backups",
 );
 const CONTENT_FILE = path.join(SITE_DIR, "content.js");
+const INDEX_FILE = path.join(SITE_DIR, "index.html");
 const MAX_BACKUPS = 30;
 
 // <date>-<time>-<4 hex chars>: the hex suffix guarantees uniqueness even if
@@ -58,6 +60,11 @@ const MAX_BACKUPS = 30;
 // the same request).
 const BACKUP_FILENAME_PATTERN =
   /^content\.js\.bak-(\d{8}-\d{6})-[0-9a-f]{4}$/;
+// index.html backups (JSON-LD rewrites) share BACKUPS_DIR but are pruned
+// separately and never offered by listBackups()/restoreBackup(), which
+// only ever deal with content.js.
+const INDEX_BACKUP_FILENAME_PATTERN =
+  /^index\.html\.bak-(\d{8}-\d{6})-[0-9a-f]{4}$/;
 
 const ARRAY_MARKER = "const featuredPortfolioBrands = ";
 const STUDIO_MARKER = "const studio = ";
@@ -269,14 +276,21 @@ function formatTimestamp(date: Date): string {
 // writeFile and rename) hits Caddy's `handle @hiddenfiles` 404 instead of
 // ever being served as a real file.
 async function atomicWriteContentFile(data: Buffer | string): Promise<void> {
+  await atomicWriteSiteFile(CONTENT_FILE, data);
+}
+
+async function atomicWriteSiteFile(
+  targetPath: string,
+  data: Buffer | string,
+): Promise<void> {
   const tempPath = path.join(
     SITE_DIR,
-    `.content.js.tmp-${randomBytes(8).toString("hex")}`,
+    `.${path.basename(targetPath)}.tmp-${randomBytes(8).toString("hex")}`,
   );
 
   try {
     await writeFile(tempPath, data, { mode: 0o644 });
-    await rename(tempPath, CONTENT_FILE);
+    await rename(tempPath, targetPath);
   } catch (error) {
     await unlink(tempPath).catch(() => {
       // Best-effort cleanup -- the write/rename already failed, a stray
@@ -288,23 +302,31 @@ async function atomicWriteContentFile(data: Buffer | string): Promise<void> {
 }
 
 async function backupCurrentContent(raw: Buffer): Promise<void> {
+  await backupSiteFile("content.js", raw, BACKUP_FILENAME_PATTERN);
+}
+
+async function backupSiteFile(
+  basename: string,
+  raw: Buffer,
+  pattern: RegExp,
+): Promise<void> {
   await mkdir(BACKUPS_DIR, { recursive: true, mode: 0o700 });
 
   const filename =
-    `content.js.bak-${formatTimestamp(new Date())}` +
+    `${basename}.bak-${formatTimestamp(new Date())}` +
     `-${randomBytes(2).toString("hex")}`;
 
   await writeFile(path.join(BACKUPS_DIR, filename), raw, {
     mode: 0o600,
   });
 
-  await pruneOldBackups();
+  await pruneOldBackups(pattern);
 }
 
-async function pruneOldBackups(): Promise<void> {
+async function pruneOldBackups(pattern: RegExp): Promise<void> {
   const entries = await readdir(BACKUPS_DIR);
   const backups = entries
-    .filter((name) => BACKUP_FILENAME_PATTERN.test(name))
+    .filter((name) => pattern.test(name))
     .sort(); // filename starts with the timestamp, so lexical sort == chronological
 
   const excess = backups.length - MAX_BACKUPS;
@@ -343,10 +365,51 @@ export async function readStudioContent(): Promise<{
   return { payload, version };
 }
 
+export type JsonLdUpdateResult =
+  | { status: "updated" | "unchanged" }
+  | { status: "skipped" | "failed"; reason: string };
+
+// Regenerates the JSON-LD block in index.html from the just-saved studio
+// content. Never throws: content.js is already committed by the time this
+// runs, so a problem here is reported back as a status for the UI to show,
+// not turned into a failed save.
+async function updateIndexJsonLd(
+  studio: StudioContent,
+): Promise<JsonLdUpdateResult> {
+  try {
+    let raw: Buffer;
+
+    try {
+      raw = await readFile(INDEX_FILE);
+    } catch {
+      return { status: "skipped", reason: "ไม่พบไฟล์ index.html" };
+    }
+
+    const result = rewriteIndexJsonLd(raw.toString("utf8"), studio);
+
+    if (result.status === "skipped" || result.status === "unchanged") {
+      return result.status === "skipped"
+        ? { status: "skipped", reason: result.reason }
+        : { status: "unchanged" };
+    }
+
+    await backupSiteFile("index.html", raw, INDEX_BACKUP_FILENAME_PATTERN);
+    await atomicWriteSiteFile(INDEX_FILE, result.html);
+
+    return { status: "updated" };
+  } catch (error) {
+    console.error("[website-content] JSON-LD update failed", error);
+    return {
+      status: "failed",
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export async function writeStudioContent(
   payload: WebsiteContentPayload,
   expectedVersion: string,
-): Promise<{ version: string }> {
+): Promise<{ version: string; jsonLd: JsonLdUpdateResult }> {
   const { raw: currentRaw, version: currentVersion } =
     await readStudioContentRaw();
 
@@ -361,7 +424,9 @@ export async function writeStudioContent(
   const serialized = serializeContentJs(payload);
   await atomicWriteContentFile(serialized);
 
-  return { version: computeVersion(Buffer.from(serialized, "utf8")) };
+  const jsonLd = await updateIndexJsonLd(payload.studio);
+
+  return { version: computeVersion(Buffer.from(serialized, "utf8")), jsonLd };
 }
 
 export async function listBackups(): Promise<BackupInfo[]> {

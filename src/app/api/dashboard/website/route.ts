@@ -93,7 +93,10 @@ export async function PUT(request: NextRequest) {
   try {
     const result = await writeStudioContent(validation.value, version);
 
-    return NextResponse.json({ version: result.version });
+    return NextResponse.json({
+      version: result.version,
+      jsonLd: result.jsonLd,
+    });
   } catch (error) {
     if (error instanceof VersionConflictError) {
       return NextResponse.json(

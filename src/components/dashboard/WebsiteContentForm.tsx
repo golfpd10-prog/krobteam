@@ -149,6 +149,9 @@ export default function WebsiteContentForm({
 
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  // Set when content.js saved fine but the JSON-LD block in index.html
+  // couldn't be regenerated (missing markers, unreadable block, I/O error).
+  const [jsonLdWarning, setJsonLdWarning] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
@@ -207,6 +210,7 @@ export default function WebsiteContentForm({
   async function handleSave() {
     setSaveState("saving");
     setValidationErrors([]);
+    setJsonLdWarning(null);
 
     const customers = customerGroups.map((group) => {
       const { names, logos } = customerRowsToFields(group.rows);
@@ -270,6 +274,11 @@ export default function WebsiteContentForm({
       }
 
       setVersion(body.version);
+      setJsonLdWarning(
+        body.jsonLd?.status === "skipped" || body.jsonLd?.status === "failed"
+          ? (body.jsonLd.reason ?? "ไม่ทราบสาเหตุ")
+          : null,
+      );
       setSaveState("success");
     } catch {
       setValidationErrors(["เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่"]);
@@ -344,6 +353,12 @@ export default function WebsiteContentForm({
       {saveState === "success" ? (
         <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
           บันทึกสำเร็จ
+          {jsonLdWarning ? (
+            <p className="mt-1 text-xs font-normal text-amber-800">
+              แต่ยังไม่ได้อัปเดตข้อมูลสำหรับ Google (JSON-LD) ใน index.html:{" "}
+              {jsonLdWarning}
+            </p>
+          ) : null}
         </div>
       ) : null}
 

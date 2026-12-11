@@ -8,7 +8,9 @@
 // exercised standalone (`node --experimental-strip-types`) against a
 // scratch copy of content.js before ever being wired into a route. The
 // admin-role check itself lives in src/lib/require-admin.ts instead, which
-// *does* need next/headers through auth-session.ts.
+// *does* need next/headers through auth-session.ts. The one local import
+// (./website-editable-fields, also pure) is extensionless for the Next
+// bundler; scripts/tests/ts-resolve-hook.mjs lets plain Node resolve it.
 import { randomBytes, createHash } from "node:crypto";
 import {
   mkdir,
@@ -20,6 +22,21 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+
+import {
+  PROCESS_LIMITS,
+  PROCESS_MAX_ITEMS,
+  PROCESS_MIN_ITEMS,
+  RESULT_TEXT_LIMITS,
+  RESULTS_MAX_ITEMS,
+  SERVICE_GROUP_LIMITS,
+  SERVICE_GROUPS_MAX_ITEMS,
+  SERVICE_GROUPS_MIN_ITEMS,
+  SITE_TEXT_FIELD_BY_KEY,
+  STAT_LIMITS,
+  STATS_MAX_ITEMS,
+  type ResultTextField,
+} from "./website-editable-fields";
 
 // Mirrors MEDIA_STORAGE_DIR's env-var-with-default pattern in
 // src/lib/media-storage.ts. Defaults match the real bind mounts added to
@@ -91,7 +108,52 @@ export type CustomerGroup = {
   column?: number;
 };
 
+// ---- Optional fields added 2026-12-11 (docs/website-editable-fields.json).
+// Every one may be absent: the static site falls back to its built-in
+// defaults, so a content.js written before these existed still loads.
+
+export type StatItem = {
+  value: string;
+  label: string;
+};
+
+export type ResultCase = {
+  label: string;
+  highlight: string;
+  highlightLabel: string;
+  beforeTitle: string;
+  beforeValue: string;
+  beforeNote: string;
+  afterTitle: string;
+  afterValue: string;
+  afterNote: string;
+  beforeBar: number;
+  summary: string;
+  proofImage: string;
+};
+
+export type ProcessStep = {
+  title: string;
+  detail: string;
+};
+
+export type ServiceGroup = {
+  label: string;
+  keywords: string;
+};
+
+export type Showreel = {
+  video: string;
+  poster: string;
+};
+
 export type StudioContent = {
+  texts?: Record<string, string>;
+  stats?: StatItem[];
+  results?: ResultCase[];
+  process?: ProcessStep[];
+  serviceGroups?: ServiceGroup[];
+  showreel?: Showreel;
   brand: Brand;
   email: string;
   heroImage: string;
@@ -413,6 +475,220 @@ function isOptionalSafeLink(value: unknown): value is string {
   }
 }
 
+const VIDEO_PATH_PATTERN = /\.mp4$/i;
+const IMAGE_PATH_PATTERN = /\.(jpe?g|png|webp)$/i;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// undefined = "field not present" (allowed for every sub-field of the
+// optional sections, so a hand-trimmed content.js still validates); any
+// other non-string -- number, null, object -- is rejected outright.
+function checkOptionalText(
+  value: unknown,
+  maxLength: number,
+  fieldPath: string,
+  errors: string[],
+): void {
+  if (value === undefined) {
+    return;
+  }
+
+  if (typeof value !== "string") {
+    errors.push(`${fieldPath} ต้องเป็นข้อความ`);
+    return;
+  }
+
+  if (value.length > maxLength) {
+    errors.push(`${fieldPath} ยาวเกิน ${maxLength} ตัวอักษร`);
+  }
+}
+
+function checkRequiredText(
+  value: unknown,
+  maxLength: number,
+  fieldPath: string,
+  errors: string[],
+): void {
+  if (!isNonEmptyString(value)) {
+    errors.push(`${fieldPath} ต้องไม่ว่าง`);
+    return;
+  }
+
+  checkOptionalText(value, maxLength, fieldPath, errors);
+}
+
+function checkObjectArray(
+  value: unknown,
+  fieldPath: string,
+  limits: { min: number; max: number },
+  errors: string[],
+): Record<string, unknown>[] | null {
+  if (!Array.isArray(value)) {
+    errors.push(`${fieldPath} ต้องเป็น array`);
+    return null;
+  }
+
+  // Empty is always allowed for these sections: it means "use the site's
+  // built-in default", which is the documented fallback for each of them.
+  if (value.length > 0 && value.length < limits.min) {
+    errors.push(`${fieldPath} ต้องมีอย่างน้อย ${limits.min} รายการ (หรือเว้นว่างทั้งหมด)`);
+  }
+
+  if (value.length > limits.max) {
+    errors.push(`${fieldPath} มีได้ไม่เกิน ${limits.max} รายการ`);
+  }
+
+  const items: Record<string, unknown>[] = [];
+
+  value.forEach((item, index) => {
+    if (!isPlainObject(item)) {
+      errors.push(`${fieldPath}[${index}] ต้องเป็น object`);
+      return;
+    }
+
+    items.push(item);
+  });
+
+  return items.length === value.length ? items : null;
+}
+
+function validateOptionalStudioFields(
+  studio: Record<string, unknown>,
+  errors: string[],
+): void {
+  if (studio.texts !== undefined) {
+    if (!isPlainObject(studio.texts)) {
+      errors.push("studio.texts ต้องเป็น object");
+    } else {
+      for (const [key, value] of Object.entries(studio.texts)) {
+        const field = SITE_TEXT_FIELD_BY_KEY.get(key);
+
+        if (!field) {
+          errors.push(`studio.texts["${key}"] ไม่ใช่ช่องข้อความที่รองรับ`);
+          continue;
+        }
+
+        if (typeof value !== "string") {
+          errors.push(`studio.texts["${key}"] ต้องเป็นข้อความ`);
+          continue;
+        }
+
+        if (value.length > field.maxLength) {
+          errors.push(
+            `studio.texts["${key}"] (${field.label}) ยาวเกิน ${field.maxLength} ตัวอักษร`,
+          );
+        }
+      }
+    }
+  }
+
+  if (studio.stats !== undefined) {
+    const stats = checkObjectArray(
+      studio.stats,
+      "studio.stats",
+      { min: 0, max: STATS_MAX_ITEMS },
+      errors,
+    );
+
+    stats?.forEach((stat, index) => {
+      checkOptionalText(stat.value, STAT_LIMITS.value, `studio.stats[${index}].value`, errors);
+      checkOptionalText(stat.label, STAT_LIMITS.label, `studio.stats[${index}].label`, errors);
+    });
+  }
+
+  if (studio.results !== undefined) {
+    const results = checkObjectArray(
+      studio.results,
+      "studio.results",
+      { min: 0, max: RESULTS_MAX_ITEMS },
+      errors,
+    );
+
+    results?.forEach((result, index) => {
+      const base = `studio.results[${index}]`;
+
+      for (const [field, maxLength] of Object.entries(RESULT_TEXT_LIMITS) as [
+        ResultTextField,
+        number,
+      ][]) {
+        if (field === "highlight") {
+          // The site silently drops a card with an empty highlight -- reject
+          // it here instead so the admin sees why, not a vanished card.
+          checkRequiredText(result.highlight, maxLength, `${base}.highlight`, errors);
+        } else {
+          checkOptionalText(result[field], maxLength, `${base}.${field}`, errors);
+        }
+      }
+
+      if (
+        result.beforeBar !== undefined &&
+        (typeof result.beforeBar !== "number" ||
+          !Number.isFinite(result.beforeBar) ||
+          result.beforeBar < 0 ||
+          result.beforeBar > 100)
+      ) {
+        errors.push(`${base}.beforeBar ต้องเป็นตัวเลข 0-100`);
+      }
+
+      if (result.proofImage !== undefined && !isOptionalMediaPath(result.proofImage)) {
+        errors.push(`${base}.proofImage ต้องว่างหรือเป็น path ของไฟล์มีเดีย`);
+      }
+    });
+  }
+
+  if (studio.process !== undefined) {
+    const steps = checkObjectArray(
+      studio.process,
+      "studio.process",
+      { min: PROCESS_MIN_ITEMS, max: PROCESS_MAX_ITEMS },
+      errors,
+    );
+
+    steps?.forEach((step, index) => {
+      checkRequiredText(step.title, PROCESS_LIMITS.title, `studio.process[${index}].title`, errors);
+      checkOptionalText(step.detail, PROCESS_LIMITS.detail, `studio.process[${index}].detail`, errors);
+    });
+  }
+
+  if (studio.serviceGroups !== undefined) {
+    const groups = checkObjectArray(
+      studio.serviceGroups,
+      "studio.serviceGroups",
+      { min: SERVICE_GROUPS_MIN_ITEMS, max: SERVICE_GROUPS_MAX_ITEMS },
+      errors,
+    );
+
+    groups?.forEach((group, index) => {
+      checkRequiredText(group.label, SERVICE_GROUP_LIMITS.label, `studio.serviceGroups[${index}].label`, errors);
+      checkOptionalText(group.keywords, SERVICE_GROUP_LIMITS.keywords, `studio.serviceGroups[${index}].keywords`, errors);
+    });
+  }
+
+  if (studio.showreel !== undefined) {
+    if (!isPlainObject(studio.showreel)) {
+      errors.push("studio.showreel ต้องเป็น object");
+    } else {
+      const { video, poster } = studio.showreel;
+
+      if (
+        video !== undefined &&
+        !(video === "" || (isRequiredMediaPath(video) && VIDEO_PATH_PATTERN.test(video)))
+      ) {
+        errors.push("studio.showreel.video ต้องว่างหรือเป็น path ของไฟล์ .mp4");
+      }
+
+      if (
+        poster !== undefined &&
+        !(poster === "" || (isRequiredMediaPath(poster) && IMAGE_PATH_PATTERN.test(poster)))
+      ) {
+        errors.push("studio.showreel.poster ต้องว่างหรือเป็น path ของไฟล์รูป (.jpg/.png/.webp)");
+      }
+    }
+  }
+}
+
 export type ValidationResult =
   | { ok: true; value: WebsiteContentPayload }
   | { ok: false; errors: string[] };
@@ -693,6 +969,8 @@ export function validateWebsitePayload(
       errors.push(`studio.${field} ต้องว่างหรือเป็นลิงก์ http/https`);
     }
   }
+
+  validateOptionalStudioFields(studioRaw, errors);
 
   if (errors.length > 0) {
     return { ok: false, errors };

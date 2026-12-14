@@ -49,6 +49,50 @@ export const SERVICE_GROUPS_MIN_ITEMS = 1;
 export const SERVICE_GROUPS_MAX_ITEMS = 6;
 export const SERVICE_GROUP_LIMITS = { label: 40, keywords: 300 } as const;
 
+// Phase 1 fields (manifest 2026-12-14). Each of these sections stays hidden
+// on the site until it has content, so an empty array/object is always valid.
+export const WHY_MAX_ITEMS = 6;
+export const WHY_LIMITS = { title: 60, detail: 240 } as const;
+
+export const ABOUT_LIMITS = { text: 1500, imageAlt: 120 } as const;
+
+export const TEAM_MAX_ITEMS = 12;
+export const TEAM_LIMITS = { name: 60, role: 60 } as const;
+
+export const TESTIMONIALS_MAX_ITEMS = 9;
+export const TESTIMONIAL_LIMITS = {
+  quote: 400,
+  name: 60,
+  role: 60,
+  company: 60,
+} as const;
+
+export const FAQ_MAX_ITEMS = 20;
+export const FAQ_LIMITS = { question: 160, answer: 1000 } as const;
+
+// Same regexes the site's refresh.js applies before loading any tag, so a
+// value the admin can save is exactly a value the site will use. (The site
+// also accepts an upper-case LINE Tag ID; the manifest spells it lower-case
+// only, so the form lower-cases input and the server holds to the manifest.)
+export const TRACKING_FIELDS = {
+  ga4: {
+    pattern: /^G-[A-Z0-9]{4,15}$/,
+    example: "G-ABC123XYZ9",
+    format: "G- ตามด้วยตัวอักษร A-Z หรือตัวเลข 4–15 ตัว",
+  },
+  metaPixel: {
+    pattern: /^\d{8,20}$/,
+    example: "123456789012345",
+    format: "ตัวเลขล้วน 8–20 หลัก",
+  },
+  lineTag: {
+    pattern: /^[0-9a-f-]{20,40}$/,
+    example: "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+    format: "ตัวเลข 0-9, ตัวอักษร a-f (ตัวเล็ก) และ - รวม 20–40 ตัว",
+  },
+} as const;
+export type TrackingField = keyof typeof TRACKING_FIELDS;
+
 // Shown/used only by the admin form -- never written to content.js unless
 // the admin saves. Values transcribe what the static site renders when the
 // matching content.js field is empty (site/index.html #results,

@@ -119,12 +119,20 @@ const fullNewFields = {
     video: "/site/uploads/abc123.mp4",
     poster: "/site/uploads/abc123.jpg",
   },
+  // Phase 1 (manifest 2026-12-14)
+  why: [{ title: "ทีมเดียวจบ", detail: "คิด ผลิต ยิงแอด วัดผล" }, { title: "วัดผลได้", detail: "" }],
+  about: { text: "ย่อหน้า 1\n\nย่อหน้า 2", image: "/site/uploads/team.jpg", imageAlt: "ทีมงาน" },
+  team: [{ name: "สมชาย", role: "Creative", photo: "/site/uploads/a1b2.webp" }, { name: "สมหญิง", role: "", photo: "" }],
+  testimonials: [{ quote: "ยอดขายโตจริง", name: "คุณเอ", role: "เจ้าของ", company: "ร้าน A", photo: "" }],
+  faq: [{ question: "เริ่มต้นราคาเท่าไร", answer: "ขึ้นกับโจทย์\nคุยฟรีก่อน" }],
+  tracking: { ga4: "G-ABC123XYZ9", metaPixel: "123456789012345", lineTag: "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d" },
 };
+const PHASE1_KEYS = ["why", "about", "team", "testimonials", "faq", "tracking"];
 
 // ---- Baseline / backward compatibility -------------------------------
 assert(
   "live content.js has none of the new fields (pre-first-save baseline)",
-  ["texts", "stats", "results", "process", "serviceGroups", "showreel"].every(
+  ["texts", "stats", "results", "process", "serviceGroups", "showreel", ...PHASE1_KEYS].every(
     (key) => !(key in original.studio),
   ),
   Object.keys(original.studio).join(","),
@@ -132,6 +140,10 @@ assert(
 accepts("content.js without any new field", clone(original));
 accepts("all new fields valid", withStudio(clone(fullNewFields)));
 accepts("all new sections empty", withStudio({ texts: {}, stats: [], results: [], process: [], serviceGroups: [], showreel: { video: "", poster: "" } }));
+accepts("all Phase 1 sections empty", withStudio({ why: [], about: { text: "", image: "", imageAlt: "" }, team: [], testimonials: [], faq: [], tracking: { ga4: "", metaPixel: "", lineTag: "" } }));
+for (const key of PHASE1_KEYS) {
+  accepts(`Phase 1 field alone: ${key}`, withStudio({ [key]: clone(fullNewFields[key]) }));
+}
 
 // ---- texts --------------------------------------------------------------
 rejects("texts unknown key", withStudio({ texts: { "nav.evil": "x" } }), "nav.evil");
@@ -153,7 +165,8 @@ accepts(
   "texts every manifest key filled with its default",
   withStudio({ texts: Object.fromEntries(SITE_TEXT_FIELDS.map((f) => [f.key, f.default])) }),
 );
-assert("manifest has 40 text fields", SITE_TEXT_FIELDS.length === 40, String(SITE_TEXT_FIELDS.length));
+assert("manifest has 56 text fields (Phase 1)", SITE_TEXT_FIELDS.length === 56, String(SITE_TEXT_FIELDS.length));
+assert("manifest no longer has hero.ctaWork", !SITE_TEXT_FIELDS.some((f) => f.key === "hero.ctaWork"));
 
 // ---- stats --------------------------------------------------------------
 rejects("stats 5 items", withStudio({ stats: Array(5).fill({ value: "1", label: "x" }) }), "4");
@@ -208,6 +221,97 @@ rejects("showreel poster .mp4", withStudio({ showreel: { video: "", poster: "/si
 rejects("showreel poster external", withStudio({ showreel: { video: "", poster: "https://evil.example/x.jpg" } }), "poster");
 rejects("showreel as string", withStudio({ showreel: "/site/assets/showreel.mp4" }), "showreel");
 accepts("showreel video only (assets dir)", withStudio({ showreel: { video: "/site/assets/showreel.mp4", poster: "" } }));
+
+// ---- Phase 1: texts keys -------------------------------------------------
+rejects("texts removed key hero.ctaWork", withStudio({ texts: { "hero.ctaWork": "ดูผลงาน" } }), "hero.ctaWork");
+for (const key of ["hero.ctaPrimary", "results.cta", "why.eyebrow", "why.title", "why.subtitle", "about.eyebrow", "about.title", "testimonials.eyebrow", "testimonials.title", "faq.title", "case.objective", "case.action", "case.result", "consent.text", "consent.more", "consent.accept", "consent.decline"]) {
+  accepts(`texts new key ${key}`, withStudio({ texts: { [key]: "x" } }));
+}
+rejects("texts consent.accept 31 chars", withStudio({ texts: { "consent.accept": "x".repeat(31) } }), "consent.accept");
+rejects("texts case.result 41 chars", withStudio({ texts: { "case.result": "x".repeat(41) } }), "case.result");
+
+// ---- Phase 1: why ----------------------------------------------------------
+const whys = (n) => Array.from({ length: n }, (_, i) => ({ title: `ข้อ ${i + 1}`, detail: "" }));
+accepts("why 6 items", withStudio({ why: whys(6) }));
+rejects("why 7 items", withStudio({ why: whys(7) }), "6");
+rejects("why empty title", withStudio({ why: [{ title: " ", detail: "x" }] }), "why[0].title");
+rejects("why title 61", withStudio({ why: [{ title: "x".repeat(61), detail: "" }] }), "title");
+rejects("why detail 241", withStudio({ why: [{ title: "x", detail: "x".repeat(241) }] }), "detail");
+rejects("why numeric detail", withStudio({ why: [{ title: "x", detail: 5 }] }), "detail");
+rejects("why not array", withStudio({ why: { title: "x" } }), "studio.why");
+
+// ---- Phase 1: about --------------------------------------------------------
+accepts("about text 1500", withStudio({ about: { text: "x".repeat(1500), image: "", imageAlt: "" } }));
+rejects("about text 1501", withStudio({ about: { text: "x".repeat(1501), image: "", imageAlt: "" } }), "about.text");
+rejects("about imageAlt 121", withStudio({ about: { text: "", image: "", imageAlt: "x".repeat(121) } }), "imageAlt");
+rejects("about image external https", withStudio({ about: { text: "x", image: "https://evil.example/a.jpg", imageAlt: "" } }), "about.image");
+rejects("about image javascript:", withStudio({ about: { text: "x", image: "javascript:alert(1)", imageAlt: "" } }), "about.image");
+rejects("about image data: URI", withStudio({ about: { text: "x", image: "data:image/svg+xml,<svg onload=alert(1)>", imageAlt: "" } }), "about.image");
+rejects("about image attribute-breaking quote", withStudio({ about: { text: "x", image: '/site/uploads/a.jpg" onerror="alert(1)', imageAlt: "" } }), "about.image");
+rejects("about image html in filename", withStudio({ about: { text: "x", image: "/site/uploads/<script>.jpg", imageAlt: "" } }), "about.image");
+rejects("about image .svg", withStudio({ about: { text: "x", image: "/site/uploads/a.svg", imageAlt: "" } }), "about.image");
+rejects("about image .mp4", withStudio({ about: { text: "x", image: "/site/uploads/a.mp4", imageAlt: "" } }), "about.image");
+rejects("about image traversal", withStudio({ about: { text: "x", image: "/site/uploads/../content.jpg", imageAlt: "" } }), "about.image");
+rejects("about as string", withStudio({ about: "hello" }), "studio.about");
+rejects("about text number", withStudio({ about: { text: 1 } }), "about.text");
+
+// ---- Phase 1: team ---------------------------------------------------------
+const members = (n) => Array.from({ length: n }, (_, i) => ({ name: `คน ${i + 1}`, role: "", photo: "" }));
+accepts("team 12", withStudio({ team: members(12) }));
+rejects("team 13", withStudio({ team: members(13) }), "12");
+rejects("team empty name", withStudio({ team: [{ name: "", role: "x", photo: "" }] }), "team[0].name");
+rejects("team role 61", withStudio({ team: [{ name: "x", role: "x".repeat(61), photo: "" }] }), "role");
+rejects("team photo external", withStudio({ team: [{ name: "x", role: "", photo: "https://evil.example/p.png" }] }), "photo");
+rejects("team photo protocol-relative", withStudio({ team: [{ name: "x", role: "", photo: "//evil.example/p.png" }] }), "photo");
+
+// ---- Phase 1: testimonials -------------------------------------------------
+const quote = { quote: "ดีมาก", name: "คุณบี", role: "", company: "", photo: "" };
+accepts("testimonials 9", withStudio({ testimonials: Array(9).fill(quote) }));
+rejects("testimonials 10", withStudio({ testimonials: Array(10).fill(quote) }), "9");
+rejects("testimonials empty quote", withStudio({ testimonials: [{ ...quote, quote: "" }] }), "quote");
+rejects("testimonials empty name", withStudio({ testimonials: [{ ...quote, name: "" }] }), "name");
+rejects("testimonials quote 401", withStudio({ testimonials: [{ ...quote, quote: "x".repeat(401) }] }), "quote");
+rejects("testimonials company 61", withStudio({ testimonials: [{ ...quote, company: "x".repeat(61) }] }), "company");
+rejects("testimonials photo javascript:", withStudio({ testimonials: [{ ...quote, photo: "javascript:alert(1)" }] }), "photo");
+// Plain text is rendered with textContent on the site, so markup in a quote
+// is stored verbatim and shown as text -- validation doesn't need to strip it.
+accepts("testimonials quote containing markup (rendered as text)", withStudio({ testimonials: [{ ...quote, quote: "<img src=x onerror=alert(1)>" }] }));
+
+// ---- Phase 1: faq ----------------------------------------------------------
+const qa = { question: "ถาม", answer: "ตอบ" };
+accepts("faq 20", withStudio({ faq: Array(20).fill(qa) }));
+rejects("faq 21", withStudio({ faq: Array(21).fill(qa) }), "20");
+rejects("faq empty question", withStudio({ faq: [{ ...qa, question: "" }] }), "question");
+rejects("faq empty answer", withStudio({ faq: [{ ...qa, answer: "" }] }), "answer");
+rejects("faq question 161", withStudio({ faq: [{ ...qa, question: "x".repeat(161) }] }), "question");
+rejects("faq answer 1001", withStudio({ faq: [{ ...qa, answer: "x".repeat(1001) }] }), "answer");
+
+// ---- Phase 1: tracking -----------------------------------------------------
+const tracking = (patch) => withStudio({ tracking: { ...fullNewFields.tracking, ...patch } });
+accepts("tracking all empty", withStudio({ tracking: {} }));
+accepts("tracking ga4 only", withStudio({ tracking: { ga4: "G-1234" } }));
+rejects("tracking ga4 lower-case", tracking({ ga4: "g-abc123" }), "ga4");
+rejects("tracking ga4 UA- legacy id", tracking({ ga4: "UA-12345-1" }), "ga4");
+rejects("tracking ga4 too short", tracking({ ga4: "G-123" }), "ga4");
+rejects("tracking ga4 script injection", tracking({ ga4: "G-ABC');alert(1);//" }), "ga4");
+rejects("tracking ga4 with whitespace", tracking({ ga4: " G-ABC123 " }), "ga4");
+rejects("tracking metaPixel 7 digits", tracking({ metaPixel: "1234567" }), "metaPixel");
+rejects("tracking metaPixel 21 digits", tracking({ metaPixel: "1".repeat(21) }), "metaPixel");
+rejects("tracking metaPixel number type", tracking({ metaPixel: 123456789 }), "metaPixel");
+rejects("tracking metaPixel html", tracking({ metaPixel: "12345678<script>" }), "metaPixel");
+rejects("tracking lineTag upper-case", tracking({ lineTag: "1A2B3C4D-5E6F-7A8B-9C0D-1E2F3A4B5C6D" }), "lineTag");
+rejects("tracking lineTag too short", tracking({ lineTag: "abc-123" }), "lineTag");
+rejects("tracking lineTag javascript:", tracking({ lineTag: "javascript:alert(1)" }), "lineTag");
+rejects("tracking unknown key", tracking({ gtm: "GTM-XXXX" }), "gtm");
+rejects("tracking as string", withStudio({ tracking: "G-ABC123" }), "studio.tracking");
+{
+  const result = mod.validateWebsitePayload(tracking({ ga4: "bad" }));
+  assert(
+    "tracking error message states the correct format",
+    !result.ok && result.errors.some((e) => e.includes("ga4") && e.includes("G-") && e.includes("เช่น")),
+    result.ok ? "was accepted" : result.errors.join(" | "),
+  );
+}
 
 // ---- Existing rules still enforced ------------------------------------
 rejects("existing: contactLine javascript:", withStudio({ contactLine: "javascript:alert(1)" }), "contactLine");

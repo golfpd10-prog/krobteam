@@ -24,6 +24,17 @@ import {
 import path from "node:path";
 
 import {
+  ABOUT_LIMITS,
+  FAQ_LIMITS,
+  FAQ_MAX_ITEMS,
+  TEAM_LIMITS,
+  TEAM_MAX_ITEMS,
+  TESTIMONIAL_LIMITS,
+  TESTIMONIALS_MAX_ITEMS,
+  TRACKING_FIELDS,
+  type TrackingField,
+  WHY_LIMITS,
+  WHY_MAX_ITEMS,
   PROCESS_LIMITS,
   PROCESS_MAX_ITEMS,
   PROCESS_MIN_ITEMS,
@@ -154,7 +165,52 @@ export type Showreel = {
   poster: string;
 };
 
+// ---- Phase 1 optional fields (manifest 2026-12-14): sections the site keeps
+// hidden until they have content.
+
+export type WhyItem = {
+  title: string;
+  detail: string;
+};
+
+export type AboutContent = {
+  text: string;
+  image: string;
+  imageAlt: string;
+};
+
+export type TeamMember = {
+  name: string;
+  role: string;
+  photo: string;
+};
+
+export type Testimonial = {
+  quote: string;
+  name: string;
+  role: string;
+  company: string;
+  photo: string;
+};
+
+export type FaqItem = {
+  question: string;
+  answer: string;
+};
+
+export type TrackingIds = {
+  ga4?: string;
+  metaPixel?: string;
+  lineTag?: string;
+};
+
 export type StudioContent = {
+  why?: WhyItem[];
+  about?: AboutContent;
+  team?: TeamMember[];
+  testimonials?: Testimonial[];
+  faq?: FaqItem[];
+  tracking?: TrackingIds;
   texts?: Record<string, string>;
   stats?: StatItem[];
   results?: ResultCase[];
@@ -749,6 +805,141 @@ function validateOptionalStudioFields(
         !(poster === "" || (isRequiredMediaPath(poster) && IMAGE_PATH_PATTERN.test(poster)))
       ) {
         errors.push("studio.showreel.poster ต้องว่างหรือเป็น path ของไฟล์รูป (.jpg/.png/.webp)");
+      }
+    }
+  }
+
+  validatePhase1Fields(studio, errors);
+}
+
+// Photo fields added in Phase 1 use a stricter filename rule than the
+// legacy MEDIA_PATH_PATTERN: the upload API only ever produces
+// <uuid>.<ext>, and every file already under /site/assets|media fits
+// [A-Za-z0-9._-], so there's no reason to let quotes/angle brackets/spaces
+// through on fields that end up as an <img src>.
+const SAFE_IMAGE_PATH_PATTERN =
+  /^\/site\/(assets|media|uploads)\/[A-Za-z0-9._-]+\.(jpe?g|png|webp)$/i;
+
+function checkOptionalImagePath(
+  value: unknown,
+  fieldPath: string,
+  errors: string[],
+): void {
+  if (value === undefined || value === "") {
+    return;
+  }
+
+  if (typeof value !== "string" || !SAFE_IMAGE_PATH_PATTERN.test(value)) {
+    errors.push(
+      `${fieldPath} ต้องว่างหรือเป็นรูป (.jpg/.png/.webp) ที่อัปโหลดไว้ใน /site/assets/, /site/media/ หรือ /site/uploads/`,
+    );
+  }
+}
+
+function validatePhase1Fields(
+  studio: Record<string, unknown>,
+  errors: string[],
+): void {
+  if (studio.why !== undefined) {
+    const items = checkObjectArray(
+      studio.why,
+      "studio.why",
+      { min: 0, max: WHY_MAX_ITEMS },
+      errors,
+    );
+
+    items?.forEach((item, index) => {
+      const base = `studio.why[${index}]`;
+      checkRequiredText(item.title, WHY_LIMITS.title, `${base}.title`, errors);
+      checkOptionalText(item.detail, WHY_LIMITS.detail, `${base}.detail`, errors);
+    });
+  }
+
+  if (studio.about !== undefined) {
+    if (!isPlainObject(studio.about)) {
+      errors.push("studio.about ต้องเป็น object");
+    } else {
+      const { text, image, imageAlt } = studio.about;
+      checkOptionalText(text, ABOUT_LIMITS.text, "studio.about.text", errors);
+      checkOptionalImagePath(image, "studio.about.image", errors);
+      checkOptionalText(imageAlt, ABOUT_LIMITS.imageAlt, "studio.about.imageAlt", errors);
+    }
+  }
+
+  if (studio.team !== undefined) {
+    const members = checkObjectArray(
+      studio.team,
+      "studio.team",
+      { min: 0, max: TEAM_MAX_ITEMS },
+      errors,
+    );
+
+    members?.forEach((member, index) => {
+      const base = `studio.team[${index}]`;
+      checkRequiredText(member.name, TEAM_LIMITS.name, `${base}.name`, errors);
+      checkOptionalText(member.role, TEAM_LIMITS.role, `${base}.role`, errors);
+      checkOptionalImagePath(member.photo, `${base}.photo`, errors);
+    });
+  }
+
+  if (studio.testimonials !== undefined) {
+    const items = checkObjectArray(
+      studio.testimonials,
+      "studio.testimonials",
+      { min: 0, max: TESTIMONIALS_MAX_ITEMS },
+      errors,
+    );
+
+    items?.forEach((item, index) => {
+      const base = `studio.testimonials[${index}]`;
+      checkRequiredText(item.quote, TESTIMONIAL_LIMITS.quote, `${base}.quote`, errors);
+      checkRequiredText(item.name, TESTIMONIAL_LIMITS.name, `${base}.name`, errors);
+      checkOptionalText(item.role, TESTIMONIAL_LIMITS.role, `${base}.role`, errors);
+      checkOptionalText(item.company, TESTIMONIAL_LIMITS.company, `${base}.company`, errors);
+      checkOptionalImagePath(item.photo, `${base}.photo`, errors);
+    });
+  }
+
+  if (studio.faq !== undefined) {
+    const items = checkObjectArray(
+      studio.faq,
+      "studio.faq",
+      { min: 0, max: FAQ_MAX_ITEMS },
+      errors,
+    );
+
+    items?.forEach((item, index) => {
+      const base = `studio.faq[${index}]`;
+      checkRequiredText(item.question, FAQ_LIMITS.question, `${base}.question`, errors);
+      checkRequiredText(item.answer, FAQ_LIMITS.answer, `${base}.answer`, errors);
+    });
+  }
+
+  if (studio.tracking !== undefined) {
+    if (!isPlainObject(studio.tracking)) {
+      errors.push("studio.tracking ต้องเป็น object");
+    } else {
+      for (const key of Object.keys(studio.tracking)) {
+        if (!(key in TRACKING_FIELDS)) {
+          errors.push(`studio.tracking["${key}"] ไม่ใช่ช่องที่รองรับ (ga4, metaPixel, lineTag)`);
+        }
+      }
+
+      for (const [key, spec] of Object.entries(TRACKING_FIELDS) as [
+        TrackingField,
+        (typeof TRACKING_FIELDS)[TrackingField],
+      ][]) {
+        const value = studio.tracking[key];
+
+        if (value === undefined || value === "") {
+          continue;
+        }
+
+        if (typeof value !== "string" || !spec.pattern.test(value)) {
+          errors.push(
+            `studio.tracking.${key} รูปแบบไม่ถูกต้อง: ต้องเป็น ${spec.format} เช่น ${spec.example}`,
+          );
+        }
       }
     }
   }

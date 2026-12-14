@@ -34,12 +34,6 @@
     "maxLength": 80
    },
    {
-    "key": "hero.ctaWork",
-    "label": "หน้าแรก: ปุ่มดูผลงาน",
-    "default": "ดูผลงาน",
-    "maxLength": 80
-   },
-   {
     "key": "clients.eyebrow",
     "label": "ลูกค้า: ป้ายเล็ก",
     "default": "OUR CLIENTS",
@@ -242,6 +236,108 @@
     "label": "ปุ่ม LINE ลอยมุมจอ",
     "default": "คุยทาง LINE",
     "maxLength": 80
+   },
+   {
+    "key": "hero.ctaPrimary",
+    "label": "หน้าแรก: ปุ่มหลัก (ไปฟอร์มติดต่อ)",
+    "default": "นัดคุยโจทย์ฟรี",
+    "maxLength": 80
+   },
+   {
+    "key": "results.cta",
+    "label": "ผลลัพธ์: ปุ่มชวนติดต่อใต้เคส",
+    "default": "อยากได้ผลลัพธ์แบบนี้ คุยกับเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "why.eyebrow",
+    "label": "ทำไมต้องเรา: ป้ายเล็ก",
+    "default": "ทำไมต้อง KrobTeam",
+    "maxLength": 80
+   },
+   {
+    "key": "why.title",
+    "label": "ทำไมต้องเรา: หัวข้อ",
+    "default": "ทีมเดียวที่ดูแลตั้งแต่คิดจนขายได้",
+    "maxLength": 80
+   },
+   {
+    "key": "why.subtitle",
+    "label": "ทำไมต้องเรา: คำอธิบาย",
+    "default": "",
+    "maxLength": 200
+   },
+   {
+    "key": "about.eyebrow",
+    "label": "เกี่ยวกับเรา: ป้ายเล็ก",
+    "default": "เกี่ยวกับเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "about.title",
+    "label": "เกี่ยวกับเรา: หัวข้อ",
+    "default": "ทีมงาน KrobTeam",
+    "maxLength": 80
+   },
+   {
+    "key": "testimonials.eyebrow",
+    "label": "รีวิว: ป้ายเล็ก",
+    "default": "เสียงจากลูกค้า",
+    "maxLength": 80
+   },
+   {
+    "key": "testimonials.title",
+    "label": "รีวิว: หัวข้อ",
+    "default": "ลูกค้าพูดถึงเรา",
+    "maxLength": 80
+   },
+   {
+    "key": "faq.title",
+    "label": "FAQ: หัวข้อ",
+    "default": "คำถามที่พบบ่อย",
+    "maxLength": 80
+   },
+   {
+    "key": "case.objective",
+    "label": "ผลงาน (ตอนเปิดคลิป): ป้ายโจทย์",
+    "default": "โจทย์",
+    "maxLength": 40
+   },
+   {
+    "key": "case.action",
+    "label": "ผลงาน (ตอนเปิดคลิป): ป้ายสิ่งที่เราทำ",
+    "default": "สิ่งที่เราทำ",
+    "maxLength": 40
+   },
+   {
+    "key": "case.result",
+    "label": "ผลงาน (ตอนเปิดคลิป): ป้ายผลลัพธ์",
+    "default": "ผลลัพธ์",
+    "maxLength": 40
+   },
+   {
+    "key": "consent.text",
+    "label": "แถบคุกกี้: ข้อความ",
+    "default": "เราใช้คุกกี้เพื่อวัดผลการใช้งานเว็บและโฆษณา เพื่อนำไปปรับปรุงบริการ",
+    "maxLength": 200
+   },
+   {
+    "key": "consent.more",
+    "label": "แถบคุกกี้: ลิงก์นโยบาย",
+    "default": "อ่านนโยบายความเป็นส่วนตัว",
+    "maxLength": 80
+   },
+   {
+    "key": "consent.accept",
+    "label": "แถบคุกกี้: ปุ่มยอมรับ",
+    "default": "ยอมรับ",
+    "maxLength": 30
+   },
+   {
+    "key": "consent.decline",
+    "label": "แถบคุกกี้: ปุ่มไม่ยอมรับ",
+    "default": "ไม่ยอมรับ",
+    "maxLength": 30
    }
   ]
  },
@@ -281,5 +377,31 @@
  },
  "projects[].type": {
   "note": "field เดิมที่มีอยู่แล้ว ตอนนี้แสดงเป็นคำใต้ชื่อแบรนด์ในการ์ดคลิป เช่น 'TVC 30 วินาที' — ควรติดป้ายในฟอร์มว่า 'คำอธิบายใต้การ์ดคลิป'"
+ },
+ "why": {
+  "type": "array 0-6 ของ {title<=60 (จำเป็น), detail<=240}",
+  "note": "ส่วน 'ทำไมต้อง KrobTeam' ซ่อนอยู่จนกว่าจะมีอย่างน้อย 1 ข้อ"
+ },
+ "about": {
+  "type": "{text<=1500 (ขึ้นบรรทัดว่างเพื่อแบ่งย่อหน้า), image: media path, imageAlt<=120}",
+  "note": "ส่วนเกี่ยวกับเรา ซ่อนจนกว่าจะมี text หรือ team"
+ },
+ "team": {
+  "type": "array 0-12 ของ {name<=60 (จำเป็น), role<=60, photo: media path}"
+ },
+ "testimonials": {
+  "type": "array 0-9 ของ {quote<=400 (จำเป็น), name<=60 (จำเป็น), role<=60, company<=60, photo: media path}",
+  "note": "ต้องเป็นคำพูดของลูกค้าจริงเท่านั้น — ใส่คำเตือนนี้ไว้ในฟอร์ม"
+ },
+ "faq": {
+  "type": "array 0-20 ของ {question<=160, answer<=1000} (ทั้งคู่จำเป็น)",
+  "note": "เว็บสร้าง FAQPage structured data ให้ Google อัตโนมัติ"
+ },
+ "tracking": {
+  "type": "{ga4: 'G-XXXXXXX' regex ^G-[A-Z0-9]{4,15}$, metaPixel: ตัวเลข 8-20 หลัก, lineTag: ^[0-9a-f-]{20,40}$}",
+  "note": "สคริปต์โหลดเฉพาะหลังผู้เข้าชมกดยอมรับคุกกี้ (PDPA); ค่าว่าง = ไม่โหลด; ไม่ใช่ข้อมูลลับ"
+ },
+ "_hooks": {
+  "window.krobTrack(name, params)": "เรียกได้จากโค้ดฟอร์ม leads เมื่อส่งสำเร็จ: window.krobTrack?.('lead_submit') — จะยิง GA4 event, Meta 'Lead', LINE conversion (ถ้าผู้เข้าชมยอมรับคุกกี้)"
  }
 }

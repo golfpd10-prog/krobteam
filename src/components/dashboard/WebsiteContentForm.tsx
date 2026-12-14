@@ -3,6 +3,11 @@
 import { useCallback, useState } from "react";
 
 import {
+  AboutTeamSection,
+  FaqSection,
+  TestimonialsSection,
+  TrackingSection,
+  WhySection,
   ProcessSection,
   ResultsSection,
   ServiceGroupsSection,
@@ -54,11 +59,16 @@ const SECTION_NAV: { id: string; label: string }[] = [
   { id: "section-reels", label: "การ์ดคนดัง" },
   { id: "section-projects", label: "ผลงาน" },
   { id: "section-results", label: "เคสผลลัพธ์" },
+  { id: "section-why", label: "ทำไมต้องเรา" },
   { id: "section-services", label: "บริการ" },
   { id: "section-service-groups", label: "กลุ่มบริการ" },
   { id: "section-process", label: "ขั้นตอนการทำงาน" },
+  { id: "section-about", label: "เกี่ยวกับเรา & ทีม" },
+  { id: "section-testimonials", label: "รีวิวลูกค้า" },
+  { id: "section-faq", label: "FAQ" },
   { id: "section-customers", label: "ลูกค้า" },
   { id: "section-contact", label: "ช่องทางติดต่อ" },
+  { id: "section-tracking", label: "การวัดผล" },
   { id: "section-texts", label: "ข้อความบนเว็บ" },
 ];
 
@@ -702,21 +712,24 @@ export default function WebsiteContentForm({
                 }
               />
               <TextField
-                label="เป้าหมาย (objective)"
+                label="โจทย์"
+                hint="แสดงใต้คลิปเมื่อกดดู"
                 value={project.objective}
                 onChange={(value) =>
                   setProjects(updateAt(projects, index, { objective: value }))
                 }
               />
               <TextField
-                label="สิ่งที่ทำ (action)"
+                label="สิ่งที่เราทำ"
+                hint="แสดงใต้คลิปเมื่อกดดู"
                 value={project.action}
                 onChange={(value) =>
                   setProjects(updateAt(projects, index, { action: value }))
                 }
               />
               <TextField
-                label="ผลลัพธ์ (result)"
+                label="ผลลัพธ์"
+                hint="แสดงใต้คลิปเมื่อกดดู"
                 value={project.result}
                 onChange={(value) =>
                   setProjects(updateAt(projects, index, { result: value }))
@@ -795,6 +808,8 @@ export default function WebsiteContentForm({
         onUploadError={setUploadError}
       />
 
+      <WhySection draft={extra} onChange={patchExtra} />
+
       <SectionCard id="section-services" title="บริการ (Services)">
         {services.map((service, index) => (
           <div
@@ -866,6 +881,20 @@ export default function WebsiteContentForm({
       <ServiceGroupsSection draft={extra} onChange={patchExtra} />
 
       <ProcessSection draft={extra} onChange={patchExtra} />
+
+      <AboutTeamSection
+        draft={extra}
+        onChange={patchExtra}
+        onUploadError={setUploadError}
+      />
+
+      <TestimonialsSection
+        draft={extra}
+        onChange={patchExtra}
+        onUploadError={setUploadError}
+      />
+
+      <FaqSection draft={extra} onChange={patchExtra} />
 
       <SectionCard
         id="section-customers"
@@ -1011,6 +1040,8 @@ export default function WebsiteContentForm({
         />
       </SectionCard>
 
+      <TrackingSection draft={extra} onChange={patchExtra} />
+
       <TextsSection draft={extra} onChange={patchExtra} />
 
       <div className="flex flex-wrap items-center gap-3">
@@ -1022,6 +1053,15 @@ export default function WebsiteContentForm({
         >
           {saveState === "saving" ? "กำลังบันทึก..." : "บันทึก"}
         </button>
+
+        <a
+          href="https://krobteam.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-10 items-center rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          ดูหน้าเว็บจริง ↗
+        </a>
 
         <button
           type="button"

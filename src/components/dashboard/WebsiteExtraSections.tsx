@@ -2,7 +2,9 @@
 
 // Form sections for the agency site's optional content.js fields added
 // 2026-12-11 (docs/website-editable-fields.json): texts, stats, results,
-// process, serviceGroups, showreel. Every one of them is optional on the
+// process, serviceGroups, showreel -- plus the Phase 1 fields added
+// 2026-12-14: why, about, team, testimonials, faq, tracking. Every one of
+// them is optional on the
 // site -- an empty value means "use the built-in default" -- so the draft
 // <-> payload conversion below drops empty values/sections on save rather
 // than writing placeholders into content.js.
@@ -20,6 +22,12 @@ import {
   updateAt,
 } from "@/components/dashboard/WebsiteFormPrimitives";
 import type {
+  AboutContent,
+  FaqItem,
+  TeamMember,
+  Testimonial,
+  TrackingIds,
+  WhyItem,
   ProcessStep,
   ResultCase,
   ServiceGroup,
@@ -28,6 +36,18 @@ import type {
   StudioContent,
 } from "@/lib/website-content";
 import {
+  ABOUT_LIMITS,
+  FAQ_LIMITS,
+  FAQ_MAX_ITEMS,
+  SITE_TEXT_FIELD_BY_KEY,
+  TEAM_LIMITS,
+  TEAM_MAX_ITEMS,
+  TESTIMONIAL_LIMITS,
+  TESTIMONIALS_MAX_ITEMS,
+  TRACKING_FIELDS,
+  type TrackingField,
+  WHY_LIMITS,
+  WHY_MAX_ITEMS,
   DEFAULT_PROCESS_TITLES,
   DEFAULT_SERVICE_GROUP_LABELS,
   LEGACY_RESULT_CASES,
@@ -54,6 +74,12 @@ export type ExtraFieldsDraft = {
   process: ProcessStep[];
   serviceGroups: ServiceGroup[];
   showreel: Showreel;
+  why: WhyItem[];
+  about: AboutContent;
+  team: TeamMember[];
+  testimonials: Testimonial[];
+  faq: FaqItem[];
+  tracking: Required<TrackingIds>;
   // Any studio key this admin form doesn't know about (e.g. added to
   // content.js by hand or by a newer site.js) -- carried through save
   // untouched so the form never silently deletes it.
@@ -83,6 +109,12 @@ const KNOWN_STUDIO_KEYS = new Set<string>([
   "process",
   "serviceGroups",
   "showreel",
+  "why",
+  "about",
+  "team",
+  "testimonials",
+  "faq",
+  "tracking",
 ]);
 
 const asString = (value: unknown) => (typeof value === "string" ? value : "");
@@ -138,6 +170,36 @@ export function draftFromStudio(studio: StudioContent): ExtraFieldsDraft {
       video: asString(studio.showreel?.video),
       poster: asString(studio.showreel?.poster),
     },
+    why: (studio.why ?? []).map((item) => ({
+      title: asString(item.title),
+      detail: asString(item.detail),
+    })),
+    about: {
+      text: asString(studio.about?.text),
+      image: asString(studio.about?.image),
+      imageAlt: asString(studio.about?.imageAlt),
+    },
+    team: (studio.team ?? []).map((member) => ({
+      name: asString(member.name),
+      role: asString(member.role),
+      photo: asString(member.photo),
+    })),
+    testimonials: (studio.testimonials ?? []).map((item) => ({
+      quote: asString(item.quote),
+      name: asString(item.name),
+      role: asString(item.role),
+      company: asString(item.company),
+      photo: asString(item.photo),
+    })),
+    faq: (studio.faq ?? []).map((item) => ({
+      question: asString(item.question),
+      answer: asString(item.answer),
+    })),
+    tracking: {
+      ga4: asString(studio.tracking?.ga4),
+      metaPixel: asString(studio.tracking?.metaPixel),
+      lineTag: asString(studio.tracking?.lineTag),
+    },
     unknown,
   };
 }
@@ -150,8 +212,13 @@ export function extraFieldsToPayload(
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = { ...draft.unknown };
 
+  // Only keys the current manifest knows: a key the site no longer reads
+  // (e.g. hero.ctaWork, dropped in Phase 1) would otherwise make the server
+  // reject the whole save.
   const texts = Object.fromEntries(
-    Object.entries(draft.texts).filter(([, value]) => value.trim() !== ""),
+    Object.entries(draft.texts).filter(
+      ([key, value]) => SITE_TEXT_FIELD_BY_KEY.has(key) && value.trim() !== "",
+    ),
   );
   if (Object.keys(texts).length > 0) {
     payload.texts = texts;
@@ -175,6 +242,33 @@ export function extraFieldsToPayload(
 
   if (draft.showreel.video || draft.showreel.poster) {
     payload.showreel = draft.showreel;
+  }
+
+  if (draft.why.length > 0) {
+    payload.why = draft.why;
+  }
+
+  if (draft.about.text.trim() || draft.about.image || draft.about.imageAlt.trim()) {
+    payload.about = draft.about;
+  }
+
+  if (draft.team.length > 0) {
+    payload.team = draft.team;
+  }
+
+  if (draft.testimonials.length > 0) {
+    payload.testimonials = draft.testimonials;
+  }
+
+  if (draft.faq.length > 0) {
+    payload.faq = draft.faq;
+  }
+
+  const tracking = Object.fromEntries(
+    Object.entries(draft.tracking).filter(([, value]) => value !== ""),
+  );
+  if (Object.keys(tracking).length > 0) {
+    payload.tracking = tracking;
   }
 
   return payload;
@@ -714,6 +808,417 @@ export function TextsSection({ draft, onChange }: SectionProps) {
           </div>
         </fieldset>
       ))}
+    </SectionCard>
+  );
+}
+
+// ---- Phase 1 sections (manifest 2026-12-14) -------------------------------
+// The site keeps each of these sections hidden until it has content, so an
+// empty list here means "section not shown", not "use a default".
+
+type UploadSectionProps = SectionProps & {
+  onUploadError: (message: string) => void;
+};
+
+const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
+
+function PhotoField({
+  label,
+  path,
+  onChange,
+  onUploadError,
+}: {
+  label: string;
+  path: string;
+  onChange: (path: string) => void;
+  onUploadError: (message: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-xs font-semibold text-slate-600">{label}</p>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <MediaThumb path={path} kind="image" />
+        <MediaUploadButton
+          kind="image"
+          label={path ? "เปลี่ยนรูป" : "อัปโหลดรูป"}
+          accept={IMAGE_ACCEPT}
+          onUploaded={(upload) => onChange(upload.url)}
+          onError={onUploadError}
+        />
+        {path ? <RemoveButton label="เอารูปออก" onClick={() => onChange("")} /> : null}
+      </div>
+    </div>
+  );
+}
+
+// ---- Why us ---------------------------------------------------------------
+
+export function WhySection({ draft, onChange }: SectionProps) {
+  const items = draft.why;
+  const setItems = (next: WhyItem[]) => onChange({ why: next });
+
+  return (
+    <SectionCard
+      id="section-why"
+      title="ทำไมต้องเรา"
+      description={`ส่วน “ทำไมต้อง KrobTeam” ต่อจากเคสผลลัพธ์ · ใส่ได้ไม่เกิน ${WHY_MAX_ITEMS} ข้อ · หัวข้อของส่วนนี้แก้ได้ใน “ข้อความบนเว็บ”`}
+    >
+      <CountNote
+        count={items.length}
+        min={0}
+        max={WHY_MAX_ITEMS}
+        emptyMeaning="ส่วนนี้ยังซ่อนอยู่บนเว็บ จะแสดงเมื่อมีอย่างน้อย 1 ข้อ"
+      />
+
+      {items.map((item, index) => (
+        <div key={index} className="rounded-xl border border-slate-200 p-3 sm:p-4">
+          <ItemHeader
+            title={`ข้อที่ ${index + 1}`}
+            index={index}
+            count={items.length}
+            onMove={(from, to) => setItems(moveItem(items, from, to))}
+            onRemove={() => setItems(removeAt(items, index))}
+          />
+          <div className="mt-3 grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <TextField
+              label="หัวข้อ"
+              required
+              value={item.title}
+              maxLength={WHY_LIMITS.title}
+              onChange={(value) => setItems(updateAt(items, index, { title: value }))}
+            />
+            <TextAreaField
+              label="รายละเอียด"
+              value={item.detail}
+              maxLength={WHY_LIMITS.detail}
+              rows={2}
+              onChange={(value) => setItems(updateAt(items, index, { detail: value }))}
+            />
+          </div>
+        </div>
+      ))}
+
+      <AddButton
+        disabled={items.length >= WHY_MAX_ITEMS}
+        onClick={() => setItems([...items, { title: "", detail: "" }])}
+      >
+        {items.length >= WHY_MAX_ITEMS ? `ครบ ${WHY_MAX_ITEMS} ข้อแล้ว` : "+ เพิ่มข้อ"}
+      </AddButton>
+    </SectionCard>
+  );
+}
+
+// ---- About & team ---------------------------------------------------------
+
+export function AboutTeamSection({ draft, onChange, onUploadError }: UploadSectionProps) {
+  const { about, team } = draft;
+  const setAbout = (patch: Partial<AboutContent>) =>
+    onChange({ about: { ...about, ...patch } });
+  const setTeam = (next: TeamMember[]) => onChange({ team: next });
+  const isHidden = !about.text.trim() && team.length === 0;
+
+  return (
+    <SectionCard
+      id="section-about"
+      title="เกี่ยวกับเรา & ทีม"
+      description="ส่วนเกี่ยวกับเรา ต่อจากขั้นตอนการทำงาน · หัวข้อของส่วนนี้แก้ได้ใน “ข้อความบนเว็บ”"
+    >
+      {isHidden ? (
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          ส่วนนี้ยังซ่อนอยู่บนเว็บ จะแสดงเมื่อมีข้อความเกี่ยวกับเรา หรือมีสมาชิกทีมอย่างน้อย 1 คน
+        </p>
+      ) : null}
+
+      <TextAreaField
+        label="ข้อความเกี่ยวกับเรา"
+        value={about.text}
+        maxLength={ABOUT_LIMITS.text}
+        rows={6}
+        hint="เว้นบรรทัดว่าง 1 บรรทัดเพื่อขึ้นย่อหน้าใหม่"
+        onChange={(text) => setAbout({ text })}
+      />
+
+      <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
+        <PhotoField
+          label="รูปประกอบ (ไม่ใส่ก็ได้)"
+          path={about.image}
+          onChange={(image) => setAbout({ image })}
+          onUploadError={onUploadError}
+        />
+        <TextField
+          label="คำอธิบายรูป (สำหรับผู้พิการทางสายตาและ Google)"
+          value={about.imageAlt}
+          maxLength={ABOUT_LIMITS.imageAlt}
+          placeholder="เช่น ทีมงาน KrobTeam ในออฟฟิศ"
+          onChange={(imageAlt) => setAbout({ imageAlt })}
+        />
+      </div>
+
+      <div className="border-t border-slate-200 pt-4">
+        <p className="text-sm font-bold text-slate-900">ทีมงาน</p>
+        <div className="mt-2 space-y-3">
+          <CountNote
+            count={team.length}
+            min={0}
+            max={TEAM_MAX_ITEMS}
+            emptyMeaning="ไม่แสดงการ์ดทีมงาน"
+          />
+
+          {team.map((member, index) => (
+            <div key={index} className="rounded-xl border border-slate-200 p-3 sm:p-4">
+              <ItemHeader
+                title={`คนที่ ${index + 1}`}
+                index={index}
+                count={team.length}
+                onMove={(from, to) => setTeam(moveItem(team, from, to))}
+                onRemove={() => setTeam(removeAt(team, index))}
+              />
+              <div className="mt-3 grid grid-cols-1 gap-3 @lg:grid-cols-2">
+                <TextField
+                  label="ชื่อ"
+                  required
+                  value={member.name}
+                  maxLength={TEAM_LIMITS.name}
+                  onChange={(name) => setTeam(updateAt(team, index, { name }))}
+                />
+                <TextField
+                  label="ตำแหน่ง"
+                  value={member.role}
+                  maxLength={TEAM_LIMITS.role}
+                  onChange={(role) => setTeam(updateAt(team, index, { role }))}
+                />
+              </div>
+              <div className="mt-3">
+                <PhotoField
+                  label="รูป (ไม่ใส่ = แสดงตัวอักษรแรกของชื่อ)"
+                  path={member.photo}
+                  onChange={(photo) => setTeam(updateAt(team, index, { photo }))}
+                  onUploadError={onUploadError}
+                />
+              </div>
+            </div>
+          ))}
+
+          <AddButton
+            disabled={team.length >= TEAM_MAX_ITEMS}
+            onClick={() => setTeam([...team, { name: "", role: "", photo: "" }])}
+          >
+            {team.length >= TEAM_MAX_ITEMS ? `ครบ ${TEAM_MAX_ITEMS} คนแล้ว` : "+ เพิ่มสมาชิกทีม"}
+          </AddButton>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
+
+// ---- Testimonials ---------------------------------------------------------
+
+export function TestimonialsSection({ draft, onChange, onUploadError }: UploadSectionProps) {
+  const items = draft.testimonials;
+  const setItems = (next: Testimonial[]) => onChange({ testimonials: next });
+
+  return (
+    <SectionCard
+      id="section-testimonials"
+      title="รีวิวลูกค้า"
+      description={`คำพูดจากลูกค้า ใส่ได้ไม่เกิน ${TESTIMONIALS_MAX_ITEMS} รีวิว · หัวข้อของส่วนนี้แก้ได้ใน “ข้อความบนเว็บ”`}
+    >
+      <p
+        role="note"
+        className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"
+      >
+        ⚠ ใส่ได้เฉพาะคำพูดจริงของลูกค้าที่ยินยอมให้เผยแพร่
+      </p>
+
+      <CountNote
+        count={items.length}
+        min={0}
+        max={TESTIMONIALS_MAX_ITEMS}
+        emptyMeaning="ส่วนนี้ยังซ่อนอยู่บนเว็บ จะแสดงเมื่อมีอย่างน้อย 1 รีวิว"
+      />
+
+      {items.map((item, index) => (
+        <div key={index} className="rounded-xl border border-slate-200 p-3 sm:p-4">
+          <ItemHeader
+            title={`รีวิวที่ ${index + 1}`}
+            index={index}
+            count={items.length}
+            onMove={(from, to) => setItems(moveItem(items, from, to))}
+            onRemove={() => setItems(removeAt(items, index))}
+          />
+          <div className="mt-3 space-y-3">
+            <TextAreaField
+              label="คำพูดของลูกค้า (จำเป็น)"
+              value={item.quote}
+              maxLength={TESTIMONIAL_LIMITS.quote}
+              rows={3}
+              onChange={(quote) => setItems(updateAt(items, index, { quote }))}
+            />
+            <div className="grid grid-cols-1 gap-3 @lg:grid-cols-3">
+              <TextField
+                label="ชื่อ"
+                required
+                value={item.name}
+                maxLength={TESTIMONIAL_LIMITS.name}
+                onChange={(name) => setItems(updateAt(items, index, { name }))}
+              />
+              <TextField
+                label="ตำแหน่ง"
+                value={item.role}
+                maxLength={TESTIMONIAL_LIMITS.role}
+                onChange={(role) => setItems(updateAt(items, index, { role }))}
+              />
+              <TextField
+                label="บริษัท/ร้าน"
+                value={item.company}
+                maxLength={TESTIMONIAL_LIMITS.company}
+                onChange={(company) => setItems(updateAt(items, index, { company }))}
+              />
+            </div>
+            <PhotoField
+              label="รูปลูกค้า (ไม่ใส่ก็ได้)"
+              path={item.photo}
+              onChange={(photo) => setItems(updateAt(items, index, { photo }))}
+              onUploadError={onUploadError}
+            />
+          </div>
+        </div>
+      ))}
+
+      <AddButton
+        disabled={items.length >= TESTIMONIALS_MAX_ITEMS}
+        onClick={() =>
+          setItems([...items, { quote: "", name: "", role: "", company: "", photo: "" }])
+        }
+      >
+        {items.length >= TESTIMONIALS_MAX_ITEMS
+          ? `ครบ ${TESTIMONIALS_MAX_ITEMS} รีวิวแล้ว`
+          : "+ เพิ่มรีวิว"}
+      </AddButton>
+    </SectionCard>
+  );
+}
+
+// ---- FAQ ------------------------------------------------------------------
+
+export function FaqSection({ draft, onChange }: SectionProps) {
+  const items = draft.faq;
+  const setItems = (next: FaqItem[]) => onChange({ faq: next });
+
+  return (
+    <SectionCard
+      id="section-faq"
+      title="FAQ"
+      description={`คำถามที่พบบ่อย ใส่ได้ไม่เกิน ${FAQ_MAX_ITEMS} ข้อ · ต้องกรอกทั้งคำถามและคำตอบ · เว็บส่งข้อมูลนี้ให้ Google แสดงในผลค้นหาให้อัตโนมัติ`}
+    >
+      <CountNote
+        count={items.length}
+        min={0}
+        max={FAQ_MAX_ITEMS}
+        emptyMeaning="ส่วนนี้ยังซ่อนอยู่บนเว็บ จะแสดงเมื่อมีอย่างน้อย 1 ข้อ"
+      />
+
+      {items.map((item, index) => (
+        <div key={index} className="rounded-xl border border-slate-200 p-3 sm:p-4">
+          <ItemHeader
+            title={`ข้อที่ ${index + 1}`}
+            index={index}
+            count={items.length}
+            onMove={(from, to) => setItems(moveItem(items, from, to))}
+            onRemove={() => setItems(removeAt(items, index))}
+          />
+          <div className="mt-3 space-y-3">
+            <TextField
+              label="คำถาม"
+              required
+              value={item.question}
+              maxLength={FAQ_LIMITS.question}
+              onChange={(question) => setItems(updateAt(items, index, { question }))}
+            />
+            <TextAreaField
+              label="คำตอบ (จำเป็น)"
+              value={item.answer}
+              maxLength={FAQ_LIMITS.answer}
+              rows={3}
+              hint="ขึ้นบรรทัดใหม่ได้"
+              onChange={(answer) => setItems(updateAt(items, index, { answer }))}
+            />
+          </div>
+        </div>
+      ))}
+
+      <AddButton
+        disabled={items.length >= FAQ_MAX_ITEMS}
+        onClick={() => setItems([...items, { question: "", answer: "" }])}
+      >
+        {items.length >= FAQ_MAX_ITEMS ? `ครบ ${FAQ_MAX_ITEMS} ข้อแล้ว` : "+ เพิ่มคำถาม"}
+      </AddButton>
+    </SectionCard>
+  );
+}
+
+// ---- Tracking -------------------------------------------------------------
+
+const TRACKING_UI: Record<
+  TrackingField,
+  { label: string; where: string; normalize: (value: string) => string }
+> = {
+  ga4: {
+    label: "Google Analytics 4 — Measurement ID",
+    where:
+      "Google Analytics → ผู้ดูแลระบบ (Admin) → สตรีมข้อมูล (Data streams) → เลือกสตรีมของเว็บ → “รหัสการวัด” (ขึ้นต้นด้วย G-)",
+    normalize: (value) => value.trim().toUpperCase(),
+  },
+  metaPixel: {
+    label: "Meta Pixel ID",
+    where:
+      "Meta Events Manager → แหล่งข้อมูล (Data sources) → เลือก Pixel ของเว็บ → เลข ID ใต้ชื่อ Pixel (ตัวเลขล้วน)",
+    normalize: (value) => value.replace(/\s+/g, ""),
+  },
+  lineTag: {
+    label: "LINE Tag ID",
+    where:
+      "LINE Ads Manager → ไลบรารีที่ใช้ร่วมกัน (Shared library) → LINE Tag → “Tag ID” (ตัวเลขและตัวอักษร a-f คั่นด้วย -)",
+    normalize: (value) => value.trim().toLowerCase(),
+  },
+};
+
+export function TrackingSection({ draft, onChange }: SectionProps) {
+  const { tracking } = draft;
+
+  return (
+    <SectionCard
+      id="section-tracking"
+      title="การวัดผล (GA4 / Meta Pixel / LINE Tag)"
+      description="ใส่ ID เพื่อวัดผลผู้เข้าชมและยอดติดต่อจากโฆษณา · สคริปต์จะโหลดเฉพาะเมื่อผู้เข้าชมกด “ยอมรับ” คุกกี้ (ตาม PDPA) · เว้นว่าง = ไม่โหลด · ID เหล่านี้ไม่ใช่ข้อมูลลับ"
+    >
+      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-3">
+        {(Object.keys(TRACKING_FIELDS) as TrackingField[]).map((key) => {
+          const spec = TRACKING_FIELDS[key];
+          const ui = TRACKING_UI[key];
+          const value = tracking[key];
+          const invalid = value !== "" && !spec.pattern.test(value);
+
+          return (
+            <div key={key} className="space-y-1">
+              <TextField
+                label={ui.label}
+                value={value}
+                placeholder={spec.example}
+                hint={`หาได้ที่: ${ui.where}`}
+                onChange={(next) =>
+                  onChange({ tracking: { ...tracking, [key]: ui.normalize(next) } })
+                }
+              />
+              {invalid ? (
+                <p className="text-xs font-semibold text-red-700">
+                  รูปแบบไม่ถูกต้อง: ต้องเป็น {spec.format} เช่น {spec.example}
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
     </SectionCard>
   );
 }

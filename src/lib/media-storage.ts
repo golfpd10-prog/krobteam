@@ -59,6 +59,14 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".gif": "image/gif",
+  // Added for publishing/jobs/[id]/retry/route.ts -- re-derives the
+  // mimetype graphPostMultipart's multipart Content-Type needs from a
+  // stored media_url alone (publishing_jobs keeps no mimeType column of
+  // its own). Every other caller of readMediaFileFromUrl only ever
+  // touches images, so these were simply never needed before.
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
 };
 
 /**

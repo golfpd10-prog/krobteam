@@ -47,6 +47,7 @@ export default function CompanyTabs({
   knowledgeBase,
   socialAccounts,
   lazadaShops,
+  tiktokShops,
   instagramAccounts,
   tiktokAccounts,
   initialTab = "profile",
@@ -57,6 +58,7 @@ export default function CompanyTabs({
   knowledgeBase: KnowledgeBaseDetail | null;
   socialAccounts: SocialAccountSummary[];
   lazadaShops: CommerceShopSummary[];
+  tiktokShops: CommerceShopSummary[];
   instagramAccounts: InstagramAccountSummary[];
   tiktokAccounts: SocialAccountSummary[];
   initialTab?: CompanyTab;
@@ -165,6 +167,7 @@ export default function CompanyTabs({
           <ConnectionsManager
             initialAccounts={socialAccounts}
             initialLazadaShops={lazadaShops}
+            initialTikTokShops={tiktokShops}
             initialInstagramAccounts={instagramAccounts}
             initialTikTokAccounts={tiktokAccounts}
           />

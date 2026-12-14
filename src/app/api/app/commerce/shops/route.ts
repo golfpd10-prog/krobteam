@@ -11,7 +11,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const VALID_PLATFORMS = new Set(["shopee", "lazada", "manual"]);
+const VALID_PLATFORMS = new Set(["shopee", "lazada", "tiktok_shop", "manual"]);
 
 function parsePositiveInteger(value: string | null): number | null {
   if (value === null) {
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
 
   if (!VALID_PLATFORMS.has(platform)) {
     return NextResponse.json(
-      { error: "platform ต้องเป็น shopee, lazada, หรือ manual" },
+      { error: "platform ต้องเป็น shopee, lazada, tiktok_shop, หรือ manual" },
       { status: 400 },
     );
   }
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
   }
 
   const shop = await createConnectedShop(tenantId, {
-    platform: platform as "shopee" | "lazada" | "manual",
+    platform: platform as "shopee" | "lazada" | "tiktok_shop" | "manual",
     shopName,
     credentials,
   });

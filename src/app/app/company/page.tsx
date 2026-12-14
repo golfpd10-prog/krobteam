@@ -172,6 +172,29 @@ export default async function OwnerCompanyPage({
     })),
   );
 
+  // TikTok Shop connections for the same tab -- no order-sync job exists
+  // for this platform yet (see src/app/api/app/commerce/tiktok-shop/*'s
+  // own comments), so lastSyncedAt/lastSyncStatus/lastSyncError stay null
+  // for every row here, same as a freshly-connected Lazada shop.
+  const tiktokShopRows = allShops.filter(
+    (shop) => shop.platform === "tiktok_shop",
+  );
+
+  const tiktokShops = await Promise.all(
+    tiktokShopRows.map(async (shop) => ({
+      id: shop.id,
+      shopName: shop.shopName,
+      rawShopName: shop.rawShopName,
+      displayName: shop.displayName,
+      connectedAt: shop.connectedAt,
+      orderCount: await getOrderCountForShop(shop.id),
+      externalAccountId: shop.externalAccountId,
+      lastSyncedAt: shop.lastSyncedAt,
+      lastSyncStatus: shop.lastSyncStatus,
+      lastSyncError: shop.lastSyncError,
+    })),
+  );
+
   if (!companyInfo) {
     return (
       <div className="mx-auto max-w-2xl px-6 py-16 text-center">
@@ -236,6 +259,7 @@ export default async function OwnerCompanyPage({
           }
           socialAccounts={socialAccounts}
           lazadaShops={lazadaShops}
+          tiktokShops={tiktokShops}
           instagramAccounts={instagramAccounts}
           tiktokAccounts={tiktokAccounts}
           knowledgeBase={

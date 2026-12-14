@@ -3,11 +3,12 @@
 // import from Client Components without dragging the Postgres driver into
 // the browser bundle).
 
-export type ShopPlatform = "shopee" | "lazada" | "manual";
+export type ShopPlatform = "shopee" | "lazada" | "tiktok_shop" | "manual";
 
 export const SHOP_PLATFORM_LABEL: Record<ShopPlatform, string> = {
   shopee: "Shopee",
   lazada: "Lazada",
+  tiktok_shop: "TikTok Shop",
   manual: "ออเดอร์ทั่วไป (ไม่ผูกแพลตฟอร์ม)",
 };
 

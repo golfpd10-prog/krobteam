@@ -66,9 +66,17 @@ services:
       # here deliberately alongside the vars, not after.
       LAZADA_APP_KEY: "${LAZADA_APP_KEY:-}"
       LAZADA_APP_SECRET: "${LAZADA_APP_SECRET:-}"
+      # KrobCommerce / TikTok Shop OAuth -- src/app/api/app/commerce/
+      # tiktok-shop/*, src/lib/tiktok-shop-open-platform.ts. Added here
+      # alongside the vars from the start, not discovered missing later --
+      # see LAZADA_APP_KEY's comment above for the exact trap this avoids
+      # (present in .env, silently absent from the container without this).
+      TIKTOK_APP_KEY: "${TIKTOK_APP_KEY:-}"
+      TIKTOK_APP_SECRET: "${TIKTOK_APP_SECRET:-}"
+      TIKTOK_SERVICE_ID: "${TIKTOK_SERVICE_ID:-}"
       # TikTok Content Posting API ("Connect TikTok" in Studio) --
       # src/lib/tiktok-content.ts. Separate TikTok for Developers app from
-      # TikTok Shop, no shared credentials -- same "added alongside
+      # TikTok Shop above, no shared credentials -- same "added alongside
       # the vars from the start" reasoning as LAZADA_APP_KEY's comment.
       # TIKTOK_CONTENT_CLIENT_KEY/SECRET is the Production credential pair;
       # TIKTOK_CONTENT_SANDBOX_CLIENT_KEY/SECRET is a SEPARATE pair TikTok
@@ -81,6 +89,22 @@ services:
       TIKTOK_CONTENT_SANDBOX_CLIENT_KEY: "${TIKTOK_CONTENT_SANDBOX_CLIENT_KEY:-}"
       TIKTOK_CONTENT_SANDBOX_CLIENT_SECRET: "${TIKTOK_CONTENT_SANDBOX_CLIENT_SECRET:-}"
       TIKTOK_CONTENT_USE_SANDBOX: "${TIKTOK_CONTENT_USE_SANDBOX:-true}"
+      # System alert email -- src/lib/system-alerts.ts (reuses
+      # RESEND_API_KEY above as the sender). First caller is
+      # refresh-tiktok-shop-token/route.ts.
+      ALERT_EMAIL_TO: "${ALERT_EMAIL_TO:-}"
+      # System alert LINE channel -- src/lib/system-alerts.ts's
+      # sendSystemAlertLine(). LINE_CHANNEL_ID/SECRET/ACCESS_TOKEN come
+      # from a Messaging API Channel in the LINE Developers Console.
+      # ALERT_LINE_USER_ID is the recipient (a userId, obtained by adding
+      # the OA as a friend and calling GET /v2/bot/followers/ids -- was a
+      # temporary debug route, deleted after use). Same "was set in .env
+      # but never wired through to the container" trap as LAZADA_APP_KEY's
+      # comment above -- added alongside the vars.
+      LINE_CHANNEL_ID: "${LINE_CHANNEL_ID:-}"
+      LINE_CHANNEL_SECRET: "${LINE_CHANNEL_SECRET:-}"
+      LINE_CHANNEL_ACCESS_TOKEN: "${LINE_CHANNEL_ACCESS_TOKEN:-}"
+      ALERT_LINE_USER_ID: "${ALERT_LINE_USER_ID:-}"
       # Studio AI video generation (Veo via the Gemini API) --
       # src/lib/veo-video-creator.ts. Same "set in .env but never wired
       # through to the container" trap as SLIPOK_API/LAZADA_APP_KEY above --

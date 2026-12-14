@@ -150,6 +150,12 @@ export async function upsertConnectedShopCredentials(
     shopName: string;
     externalAccountId: string;
     credentials: string;
+    // Only TikTok Shop's callback passes this today (see
+    // credentials_expires_at's column comment,
+    // 20260819_add_credentials_expires_at_to_connected_shops.sql) --
+    // Lazada's callback omits it, leaving the column NULL, same as before
+    // this param existed.
+    credentialsExpiresAt?: Date | null;
   },
 ): Promise<ConnectedShop> {
   const { ciphertext, iv } = encryptToken(input.credentials);
@@ -158,15 +164,16 @@ export async function upsertConnectedShopCredentials(
     `
       INSERT INTO connected_shops (
         tenant_id, platform, shop_name, external_account_id,
-        credentials_ciphertext, credentials_iv
+        credentials_ciphertext, credentials_iv, credentials_expires_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       ON CONFLICT (tenant_id, platform, external_account_id)
         WHERE external_account_id IS NOT NULL
       DO UPDATE SET
         shop_name = EXCLUDED.shop_name,
         credentials_ciphertext = EXCLUDED.credentials_ciphertext,
         credentials_iv = EXCLUDED.credentials_iv,
+        credentials_expires_at = EXCLUDED.credentials_expires_at,
         updated_at = NOW()
       RETURNING ${CONNECTED_SHOP_COLUMNS};
     `,
@@ -177,6 +184,7 @@ export async function upsertConnectedShopCredentials(
       input.externalAccountId,
       ciphertext,
       iv,
+      input.credentialsExpiresAt?.toISOString() ?? null,
     ],
   );
 
@@ -304,17 +312,120 @@ export async function listLazadaShopIdsWithCredentials(): Promise<number[]> {
 export async function updateShopCredentials(
   shopId: number,
   credentials: string,
+  credentialsExpiresAt?: Date | null,
 ): Promise<void> {
   const { ciphertext, iv } = encryptToken(credentials);
 
   await db.query(
     `
       UPDATE connected_shops
-      SET credentials_ciphertext = $1, credentials_iv = $2, updated_at = NOW()
-      WHERE id = $3;
+      SET credentials_ciphertext = $1, credentials_iv = $2,
+          credentials_expires_at = $3, updated_at = NOW()
+      WHERE id = $4;
     `,
-    [ciphertext, iv, shopId],
+    [ciphertext, iv, credentialsExpiresAt?.toISOString() ?? null, shopId],
   );
+}
+
+export type ShopNeedingRefresh = {
+  id: number;
+  shopName: string;
+  externalAccountId: string | null;
+};
+
+// Platform-parameterized so a future Lazada refresh cron can reuse this
+// the same way refresh-tiktok-shop-token/route.ts does -- mirrors
+// listInstagramAccountIdsNeedingRefresh's (instagram.ts) shape/query, but
+// against connected_shops.credentials_expires_at instead of
+// social_accounts.expires_at. Rows with a NULL expiry (every platform
+// except tiktok_shop today) are never returned -- "unknown expiry" isn't
+// treated as "needs refresh" here, unlike a fresh TikTok Shop row (which
+// always gets a real expiry from the OAuth callback, so NULL only means
+// "this platform doesn't track expiry" not "expiring now"). Returns
+// shopName/externalAccountId (not just the id list a plain refresh loop
+// needs) so a failure-alert email can name the shop without a second
+// round trip.
+export async function listShopIdsNeedingCredentialsRefresh(
+  platform: ShopPlatform,
+  withinDays: number,
+): Promise<ShopNeedingRefresh[]> {
+  const result = await db.query<{
+    id: string;
+    shop_name: string;
+    external_account_id: string | null;
+  }>(
+    `
+      SELECT id, shop_name, external_account_id FROM connected_shops
+      WHERE platform = $1
+        AND credentials_ciphertext IS NOT NULL
+        AND credentials_expires_at IS NOT NULL
+        AND credentials_expires_at < NOW() + ($2 || ' days')::interval;
+    `,
+    [platform, withinDays],
+  );
+
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    shopName: row.shop_name,
+    externalAccountId: row.external_account_id,
+  }));
+}
+
+/**
+ * Tracks a refresh attempt's outcome for the "alert once per failure
+ * streak, re-alert daily while still broken, reset on success" rule (see
+ * refresh_failed_since/refresh_alert_sent_at's column comments,
+ * 20260819_add_refresh_alert_tracking_to_connected_shops.sql). Returns
+ * whether THIS attempt should trigger an alert email -- the caller
+ * (refresh-tiktok-shop-token/route.ts) owns actually sending it, this
+ * function only owns the decision + persisting it.
+ */
+export async function recordShopRefreshOutcome(
+  shopId: number,
+  ok: boolean,
+): Promise<{ shouldAlert: boolean }> {
+  if (ok) {
+    await db.query(
+      `
+        UPDATE connected_shops
+        SET refresh_failed_since = NULL, refresh_alert_sent_at = NULL
+        WHERE id = $1;
+      `,
+      [shopId],
+    );
+
+    return { shouldAlert: false };
+  }
+
+  const result = await db.query<{
+    refresh_failed_since: string | null;
+    refresh_alert_sent_at: string | null;
+  }>(
+    `SELECT refresh_failed_since, refresh_alert_sent_at FROM connected_shops WHERE id = $1;`,
+    [shopId],
+  );
+  const row = result.rows[0];
+
+  const isNewStreak = !row || row.refresh_failed_since === null;
+  const alertSentAt = row?.refresh_alert_sent_at
+    ? new Date(row.refresh_alert_sent_at)
+    : null;
+  const alertIsStale =
+    alertSentAt === null ||
+    Date.now() - alertSentAt.getTime() > 24 * 60 * 60 * 1000;
+  const shouldAlert = isNewStreak || alertIsStale;
+
+  await db.query(
+    `
+      UPDATE connected_shops
+      SET refresh_failed_since = COALESCE(refresh_failed_since, NOW()),
+          refresh_alert_sent_at = CASE WHEN $2 THEN NOW() ELSE refresh_alert_sent_at END
+      WHERE id = $1;
+    `,
+    [shopId, shouldAlert],
+  );
+
+  return { shouldAlert };
 }
 
 export async function updateShopLastSyncedAt(

@@ -44,6 +44,7 @@ const ORDER_STATUS_STYLE: Record<OrderStatus, { bg: string; text: string }> = {
 const PLATFORM_LOGO: Record<ShopPlatform, { abbr: string; bg: string }> = {
   shopee: { abbr: "S", bg: "#EE4D2D" },
   lazada: { abbr: "L", bg: "#0F146D" },
+  tiktok_shop: { abbr: "TS", bg: "#000000" },
   manual: { abbr: "+", bg: "#687292" },
 };
 

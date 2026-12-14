@@ -665,14 +665,155 @@ function LazadaCard({
   );
 }
 
+// Same shape as LazadaCard, minus the "Sync now" action -- no order-sync
+// job exists for TikTok Shop yet (see src/app/api/app/commerce/
+// tiktok-shop/*'s own comments), so there's nothing for that button to
+// call. Reuses CommerceShopSummary/onDisconnect/onRename as-is since
+// /api/app/commerce/shops/[id] is already platform-agnostic.
+function TikTokShopCard({
+  shops,
+  deletingShopId,
+  renamingShopId,
+  onDisconnect,
+  onRename,
+}: {
+  shops: CommerceShopSummary[];
+  deletingShopId: number | null;
+  renamingShopId: number | null;
+  onDisconnect: (shop: CommerceShopSummary) => void;
+  onRename: (shop: CommerceShopSummary, displayName: string) => void;
+}) {
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draftName, setDraftName] = useState("");
+
+  function startEditing(shop: CommerceShopSummary) {
+    setEditingId(shop.id);
+    setDraftName(shop.displayName ?? "");
+  }
+
+  function submitEditing(shop: CommerceShopSummary) {
+    onRename(shop, draftName);
+    setEditingId(null);
+  }
+
+  return (
+    <div className="rounded-[14px] border border-owner-border bg-owner-surface px-5 py-4.5">
+      <div className="flex flex-wrap items-center justify-between gap-y-2">
+        <div className="flex items-center gap-3">
+          <PlatformLogo meta={TIKTOK_SHOP_META} />
+          <div>
+            <div className="text-[15px] font-bold text-owner-ink">
+              TikTok Shop
+            </div>
+            <div className="text-[12.5px] text-owner-ink-2">
+              All connected shops
+            </div>
+          </div>
+        </div>
+
+        <a
+          href="/api/app/commerce/tiktok-shop/connect"
+          className="rounded-lg bg-owner-brand px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90"
+        >
+          Connect another shop
+        </a>
+      </div>
+
+      {shops.length === 0 ? (
+        <div className="mt-4 text-[13px] text-owner-ink-2">
+          No TikTok Shop connected yet. Click
+          &quot;Connect another shop&quot; above to get started.
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-owner-border">
+          {shops.map((shop) => (
+            <li
+              key={shop.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            >
+              <div className="min-w-0 flex-1">
+                {editingId === shop.id ? (
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(event) => setDraftName(event.target.value)}
+                    placeholder={shop.rawShopName}
+                    autoFocus
+                    className="w-full max-w-xs rounded-lg border border-owner-border px-2 py-1 text-[13.5px] font-semibold text-owner-ink"
+                  />
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13.5px] font-semibold text-owner-ink">
+                      {shop.shopName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => startEditing(shop)}
+                      className="text-[11px] font-semibold text-owner-brand-dark hover:underline"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                )}
+                <div className="text-[12px] text-owner-ink-2">
+                  Connected on {formatDate(shop.connectedAt)} ·{" "}
+                  {formatOrderCount(shop.orderCount)}
+                  {shop.externalAccountId ? (
+                    <> · Shop ID: {shop.externalAccountId}</>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 gap-2">
+                {editingId === shop.id ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => submitEditing(shop)}
+                      disabled={renamingShopId === shop.id}
+                      className="rounded-lg bg-owner-brand px-3 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      {renamingShopId === shop.id ? "Saving..." : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="rounded-lg border border-owner-border px-3 py-1.5 text-[12.5px] font-semibold text-owner-ink-2 hover:bg-owner-plane"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onDisconnect(shop)}
+                    disabled={deletingShopId === shop.id}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-[12.5px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {deletingShopId === shop.id
+                      ? "Disconnecting..."
+                      : "Disconnect"}
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function ConnectionsManager({
   initialAccounts,
   initialLazadaShops = [],
+  initialTikTokShops = [],
   initialInstagramAccounts = [],
   initialTikTokAccounts = [],
 }: {
   initialAccounts: SocialAccountSummary[];
   initialLazadaShops?: CommerceShopSummary[];
+  initialTikTokShops?: CommerceShopSummary[];
   initialInstagramAccounts?: InstagramAccountSummary[];
   initialTikTokAccounts?: SocialAccountSummary[];
 }) {
@@ -1057,8 +1198,17 @@ export default function ConnectionsManager({
             onSyncNow={(shop) => void handleSyncNow(shop)}
           />
 
+          <TikTokShopCard
+            shops={initialTikTokShops}
+            deletingShopId={deletingShopId}
+            renamingShopId={renamingShopId}
+            onDisconnect={(shop) => void handleDisconnectShop(shop)}
+            onRename={(shop, displayName) =>
+              void handleRenameShop(shop, displayName)
+            }
+          />
+
           <ComingSoonCard meta={SHOPEE_META} />
-          <ComingSoonCard meta={TIKTOK_SHOP_META} />
         </div>
       </section>
 

@@ -176,6 +176,14 @@ async function getTenantEnabledModules(
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Agency-site contact form (plan approved 2026-12-11): this exact path
+  // and POST only -- deliberately NOT a /api/public/ prefix in
+  // isPublicPath(), so GET/other methods here and any other /api/public/*
+  // path still need a session. The route itself rate-limits and validates.
+  if (pathname === "/api/public/leads" && request.method === "POST") {
+    return NextResponse.next();
+  }
+
   if (isPublicPath(pathname)) {
     return NextResponse.next();
   }

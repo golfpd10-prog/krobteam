@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { LEADS_CHANGED_EVENT } from "@/lib/leads-events";
+
+const LEADS_HREF = "/dashboard/leads";
 
 const navigationItems = [
   {
@@ -19,6 +24,13 @@ const navigationItems = [
     // way it does for every other item below) -- edits the static agency
     // site's content.js. See src/app/dashboard/website/page.tsx.
     href: "/dashboard/website",
+  },
+  {
+    label: "ผู้สนใจ",
+    shortLabel: "LD",
+    // Agency-site contact-form leads (admin only, same realm gate as
+    // จัดการเว็บไซต์ above). Badge = leads still in status "new".
+    href: LEADS_HREF,
   },
   {
     label: "Secretary Mali",
@@ -67,8 +79,44 @@ const navigationItems = [
   },
 ];
 
+// Count of "new" leads for the badge. Fetched on mount, on every route
+// change, and whenever LeadsManager reports a change -- a failed fetch
+// (e.g. a non-admin preview) just hides the badge.
+function useNewLeadsCount(pathname: string): number | null {
+  const [count, setCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function refresh() {
+      try {
+        const response = await fetch("/api/dashboard/leads/count", { cache: "no-store" });
+        const body = response.ok ? await response.json() : null;
+        if (!cancelled) {
+          setCount(typeof body?.new === "number" ? body.new : null);
+        }
+      } catch {
+        if (!cancelled) {
+          setCount(null);
+        }
+      }
+    }
+
+    void refresh();
+    window.addEventListener(LEADS_CHANGED_EVENT, refresh);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener(LEADS_CHANGED_EVENT, refresh);
+    };
+  }, [pathname]);
+
+  return count;
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
+  const newLeadsCount = useNewLeadsCount(pathname);
 
   return (
     <aside className="flex min-h-screen w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-100">
@@ -117,6 +165,15 @@ export default function Sidebar() {
               </span>
 
               <span>{item.label}</span>
+
+              {item.href === LEADS_HREF && newLeadsCount ? (
+                <span
+                  className="ml-auto rounded-full bg-emerald-500 px-2 py-0.5 text-[11px] font-bold text-slate-950"
+                  aria-label={`ผู้สนใจใหม่ ${newLeadsCount} ราย`}
+                >
+                  {newLeadsCount > 99 ? "99+" : newLeadsCount}
+                </span>
+              ) : null}
             </Link>
           );
         })}

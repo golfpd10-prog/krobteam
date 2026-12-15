@@ -53,3 +53,6 @@ next-env.d.ts
 # outside Docker -- production uses a host bind mount, see docker-compose.yml).
 # Real tenant-uploaded files, not source -- never meant to be committed.
 /media-storage/
+
+# Archives (site handoff bundles etc.) -- never source, never in the image
+*.zip

@@ -1,8 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 
 import { db } from "@/lib/db";
+import {
+  buildLeadNotificationEmail,
+  leadNotificationRecipients,
+} from "@/lib/lead-notification";
 import { getServiceAllowlist, insertLead, validateLeadSubmission } from "@/lib/leads";
 import { createRateLimiter, getClientKey } from "@/lib/rate-limit";
+import { sendEmail } from "@/lib/resend";
 import { readStudioContent } from "@/lib/website-content";
 
 export const runtime = "nodejs";
@@ -86,8 +91,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true }, { status: 201 });
   }
 
+  let leadId: number;
+
   try {
-    await insertLead(db, result.lead);
+    leadId = await insertLead(db, result.lead);
   } catch (error) {
     console.error(
       "[public/leads] insert failed:",
@@ -95,6 +102,17 @@ export async function POST(request: NextRequest) {
     );
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
+
+  // The lead is already saved; a failed email only logs the lead id.
+  const lead = result.lead;
+  after(async () => {
+    try {
+      const { to, cc } = leadNotificationRecipients(process.env.ALERT_EMAIL_TO);
+      await sendEmail({ to, cc, ...buildLeadNotificationEmail(lead) });
+    } catch {
+      console.error(`[public/leads] notification email failed for lead ${leadId}`);
+    }
+  });
 
   return NextResponse.json({ ok: true }, { status: 201 });
 }

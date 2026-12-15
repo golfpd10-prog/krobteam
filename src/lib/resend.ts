@@ -14,6 +14,9 @@ export class EmailSendError extends Error {}
 
 export async function sendEmail(input: {
   to: string;
+  // Optional, added for lead notifications (2026-12-15); every earlier
+  // caller sends to a single recipient and is unaffected.
+  cc?: string[];
   subject: string;
   html: string;
 }): Promise<void> {
@@ -34,6 +37,7 @@ export async function sendEmail(input: {
     body: JSON.stringify({
       from,
       to: [input.to],
+      ...(input.cc && input.cc.length > 0 ? { cc: input.cc } : {}),
       subject: input.subject,
       html: input.html,
     }),

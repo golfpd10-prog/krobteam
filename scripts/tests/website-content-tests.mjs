@@ -165,7 +165,7 @@ accepts(
   "texts every manifest key filled with its default",
   withStudio({ texts: Object.fromEntries(SITE_TEXT_FIELDS.map((f) => [f.key, f.default])) }),
 );
-assert("manifest has 56 text fields (Phase 1)", SITE_TEXT_FIELDS.length === 56, String(SITE_TEXT_FIELDS.length));
+assert("manifest has 67 text fields (Phase 1 + leads form)", SITE_TEXT_FIELDS.length === 67, String(SITE_TEXT_FIELDS.length));
 assert("manifest no longer has hero.ctaWork", !SITE_TEXT_FIELDS.some((f) => f.key === "hero.ctaWork"));
 
 // ---- stats --------------------------------------------------------------
@@ -227,6 +227,10 @@ rejects("texts removed key hero.ctaWork", withStudio({ texts: { "hero.ctaWork": 
 for (const key of ["hero.ctaPrimary", "results.cta", "why.eyebrow", "why.title", "why.subtitle", "about.eyebrow", "about.title", "testimonials.eyebrow", "testimonials.title", "faq.title", "case.objective", "case.action", "case.result", "consent.text", "consent.more", "consent.accept", "consent.decline"]) {
   accepts(`texts new key ${key}`, withStudio({ texts: { [key]: "x" } }));
 }
+for (const key of ["form.consent", "form.consentLink", "form.submit", "form.sending", "form.success", "form.errorRequired", "form.errorConsent", "form.errorPhone", "form.errorRateLimit", "form.errorFailed", "form.errorNetwork"]) {
+  accepts(`texts leads-form key ${key}`, withStudio({ texts: { [key]: "x" } }));
+}
+rejects("texts form.submit 41 chars", withStudio({ texts: { "form.submit": "x".repeat(41) } }), "form.submit");
 rejects("texts consent.accept 31 chars", withStudio({ texts: { "consent.accept": "x".repeat(31) } }), "consent.accept");
 rejects("texts case.result 41 chars", withStudio({ texts: { "case.result": "x".repeat(41) } }), "case.result");
 

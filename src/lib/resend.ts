@@ -19,7 +19,7 @@ export async function sendEmail(input: {
   cc?: string[];
   subject: string;
   html: string;
-}): Promise<void> {
+}): Promise<{ id: string | null }> {
   const apiKey = process.env.RESEND_API_KEY;
 
   if (!apiKey) {
@@ -52,4 +52,12 @@ export async function sendEmail(input: {
       `Resend API returned ${response.status}: ${bodyText}`,
     );
   }
+
+  // Resend answers { id: "<uuid>" } on success. The id is safe to log (it
+  // holds no recipient or content) and lets a send be traced in Resend's
+  // dashboard; callers that don't need it simply ignore the return value.
+  const body = (await response.json().catch(() => null)) as { id?: unknown } | null;
+  const id = typeof body?.id === "string" && /^[A-Za-z0-9-]{1,100}$/.test(body.id) ? body.id : null;
+
+  return { id };
 }

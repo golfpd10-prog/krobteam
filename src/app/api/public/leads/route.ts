@@ -103,12 +103,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 
-  // The lead is already saved; a failed email only logs the lead id.
+  // The lead is already saved. Logs carry only the lead id and Resend's
+  // message id -- never a recipient, name, phone or brief.
   const lead = result.lead;
   after(async () => {
     try {
       const { to, cc } = leadNotificationRecipients(process.env.ALERT_EMAIL_TO);
-      await sendEmail({ to, cc, ...buildLeadNotificationEmail(lead) });
+      const { id: messageId } = await sendEmail({ to, cc, ...buildLeadNotificationEmail(lead) });
+      console.log(
+        `[public/leads] notification email sent for lead ${leadId} (resend id ${messageId ?? "unknown"})`,
+      );
     } catch {
       console.error(`[public/leads] notification email failed for lead ${leadId}`);
     }

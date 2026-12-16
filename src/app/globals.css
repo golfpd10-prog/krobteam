@@ -104,8 +104,14 @@ select {
   font: inherit;
 }
 
-button {
-  color: inherit;
+/* In @layer base (2026-12-16), not unlayered: an unlayered rule beats every
+   Tailwind utility, so `text-*` classes on <button> were silently ignored and
+   buttons inherited their parent's color (white-on-white labels on the leads
+   filter tabs, "ออกจากระบบ", etc.). Layered, it is only the default. */
+@layer base {
+  button {
+    color: inherit;
+  }
 }
 
 .dashboard-page {

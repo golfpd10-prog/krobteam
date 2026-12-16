@@ -1,0 +1,72 @@
+# Reference copy of /opt/n8n/docker-compose.yml (n8n + n8n-postgres), as
+# deployed on 2026-12-16. That file is not under git.
+# Every secret is replaced with <REDACTED>. The live file reads its values
+# from /opt/n8n/.env, which must never be copied into this repo.
+# Kept here only so the infra setup is documented. Deploys do not use it.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: n8n-postgres
+    restart: unless-stopped
+    # Cap container logs at 3 x 10MB (2026-12-16).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      # Bound to 127.0.0.1 only (not 0.0.0.0) -- lets host-side tooling
+      # (e.g. goblin-web-admin-frontend's .env.local for `npm run dev`
+      # outside Docker) connect at a stable address instead of the
+      # container's bridge-network IP, which changes across restarts and
+      # broke that connection after a VPS reboot. Not reachable from the
+      # public internet.
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: <REDACTED>
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:2.27.4
+    container_name: n8n
+    restart: unless-stopped
+    # Loopback only (2026-12-16): Caddy (n8n.goblinpdai.com -> localhost:5678)
+    # is the only client. WEBHOOK_URL is the https domain, and no workflow,
+    # cron or app calls IP:5678.
+    ports:
+      - "127.0.0.1:5678:5678"
+    # Cap container logs at 3 x 10MB (2026-12-16).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_TYPE: ${DB_TYPE}
+      DB_POSTGRESDB_HOST: ${DB_POSTGRESDB_HOST}
+      DB_POSTGRESDB_PORT: ${DB_POSTGRESDB_PORT}
+      DB_POSTGRESDB_DATABASE: ${DB_POSTGRESDB_DATABASE}
+      DB_POSTGRESDB_USER: ${DB_POSTGRESDB_USER}
+      DB_POSTGRESDB_PASSWORD: <REDACTED>
+
+      N8N_HOST: ${N8N_HOST}
+      N8N_PROTOCOL: ${N8N_PROTOCOL}
+      WEBHOOK_URL: ${WEBHOOK_URL}
+      N8N_PORT: ${N8N_PORT}
+
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE}
+      TZ: ${TZ}
+
+    volumes:
+      - ./data:/home/node/.n8n

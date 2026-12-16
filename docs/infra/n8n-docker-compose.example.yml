@@ -1,5 +1,5 @@
 # Reference copy of /opt/n8n/docker-compose.yml (n8n + n8n-postgres), as
-# deployed on 2026-12-16. That file is not under git.
+# deployed on 2026-12-16 (n8n 2.49.9). That file is not under git.
 # Every secret is replaced with <REDACTED>. The live file reads its values
 # from /opt/n8n/.env, which must never be copied into this repo.
 # Kept here only so the infra setup is documented. Deploys do not use it.
@@ -35,7 +35,8 @@ services:
       retries: 10
 
   n8n:
-    image: n8nio/n8n:2.27.4
+    # Pinned by tag and digest (2026-12-16 upgrade from 2.27.4; digest verified against Docker Hub).
+    image: n8nio/n8n:2.49.9@sha256:ad0b4e4601b7bdc1bcf21aa19532001536e6db37410854a5bd8558351f08eeea
     container_name: n8n
     restart: unless-stopped
     # Loopback only (2026-12-16): Caddy (n8n.goblinpdai.com -> localhost:5678)
@@ -67,6 +68,10 @@ services:
 
       GENERIC_TIMEZONE: ${GENERIC_TIMEZONE}
       TZ: ${TZ}
+
+      # No anonymous usage telemetry to n8n; keep the new-version notice in the editor.
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "true"
 
     volumes:
       - ./data:/home/node/.n8n

@@ -6,7 +6,11 @@ services:
     container_name: goblin-web-admin
     restart: unless-stopped
     ports:
-      - "3001:3001"
+      # Loopback only (2026-12-16): Caddy (localhost:3001) is the only
+      # client; n8n reaches the app over the n8n_default network. Publishing
+      # on 0.0.0.0 let anyone bypass Caddy and spoof X-Forwarded-For (Docker's
+      # DNAT rules skip ufw).
+      - "127.0.0.1:3001:3001"
     environment:
       NODE_ENV: production
       PORT: 3001

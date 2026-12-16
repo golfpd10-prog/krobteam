@@ -81,7 +81,7 @@ export default function OwnerChatWidget({
               type="button"
               onClick={closeChat}
               aria-label="ปิดแชท"
-              className="ml-auto px-2 py-1 text-lg text-owner-muted hover:text-owner-ink"
+              className="ml-auto px-2 py-1 text-lg text-owner-ink-2 hover:text-owner-ink"
             >
               ✕
             </button>

@@ -27,7 +27,7 @@ SAMPLES_PER_SOURCE=3
 TMP=""
 CONTAINER=""
 job_cleanup() {
-  [ -n "$CONTAINER" ] && docker rm -f "$CONTAINER" > /dev/null 2>&1
+  [ -n "$CONTAINER" ] && docker rm -f -v "$CONTAINER" > /dev/null 2>&1
   [ -n "$TMP" ] && rm -rf -- "$TMP"
 }
 
@@ -96,7 +96,7 @@ REPORT+=("DB: $LATEST (${DB_AGE}h old) restored in ${RESTORE_SECONDS}s")
 REPORT+=("    tables backup/live: $B_TABLES/$L_TABLES, rows backup/live: $B_ROWS/$L_ROWS")
 [ -n "$ONLY_LIVE" ] && REPORT+=("    tables only in live (created after the dump?): $ONLY_LIVE")
 [ -n "$DIFFS" ] && REPORT+=("    row count changes since the dump: ${DIFFS%, }")
-docker rm -f "$CONTAINER" > /dev/null; CONTAINER=""
+docker rm -f -v "$CONTAINER" > /dev/null; CONTAINER=""
 if [ "$B_TABLES" -eq 0 ] || [ $(( B_ROWS * 100 )) -lt $(( L_ROWS * MIN_ROW_RATIO_PERCENT )) ] \
    || [ $(( B_TABLES * 100 )) -lt $(( L_TABLES * MIN_ROW_RATIO_PERCENT )) ]; then
   STEP="row counts too far from live ($B_TABLES/$L_TABLES tables, $B_ROWS/$L_ROWS rows)"

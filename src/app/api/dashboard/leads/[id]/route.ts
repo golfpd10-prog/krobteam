@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { recordAuditSafely } from "@/lib/admin-audit";
 import { db } from "@/lib/db";
 import { deleteLead, parseLeadId, updateLead, validateLeadUpdate } from "@/lib/leads";
 import { requireAdminUser } from "@/lib/require-admin";
@@ -33,9 +34,40 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
 
+  // Previous status, only for the audit row's "from" (status values are
+  // not personal data; nothing else about the lead is read here).
+  const previous =
+    result.update.status !== undefined
+      ? await db.query<{ status: string }>(`SELECT status FROM leads WHERE id = $1`, [id])
+      : null;
+
   const lead = await updateLead(db, id, result.update);
   if (!lead) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  // Audit by lead id only -- never the lead's name/phone/brief, and for
+  // notes only the new length, never the text.
+  if (result.update.status !== undefined) {
+    await recordAuditSafely(db, {
+      userId: user.id,
+      action: "lead.status",
+      target: `lead:${id}`,
+      detail: {
+        leadId: id,
+        from: previous?.rows[0]?.status ?? null,
+        to: result.update.status,
+      },
+    });
+  }
+
+  if (result.update.notes !== undefined) {
+    await recordAuditSafely(db, {
+      userId: user.id,
+      action: "lead.notes",
+      target: `lead:${id}`,
+      detail: { leadId: id, length: result.update.notes?.length ?? 0 },
+    });
   }
 
   return NextResponse.json({ lead });
@@ -61,5 +93,11 @@ export async function DELETE(_request: NextRequest, { params }: RouteContext) {
   }
 
   console.log(`[dashboard/leads] lead ${id} deleted by admin user ${user.id}`);
+  await recordAuditSafely(db, {
+    userId: user.id,
+    action: "lead.delete",
+    target: `lead:${id}`,
+    detail: { leadId: id },
+  });
   return NextResponse.json({ ok: true });
 }

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { recordAuditSafely } from "@/lib/admin-audit";
+import { db } from "@/lib/db";
 import { requireAdminUser } from "@/lib/require-admin";
 import {
   BackupNotFoundError,
@@ -42,6 +44,18 @@ export async function POST(request: NextRequest) {
 
   try {
     const result = await restoreBackup(filename);
+
+    await recordAuditSafely(db, {
+      userId: user.id,
+      action: "website.restore",
+      target: "content.js",
+      detail: {
+        restoredFrom: filename,
+        version: result.version,
+        previousVersion: result.previousVersion,
+        backup: result.backup,
+      },
+    });
 
     return NextResponse.json({ version: result.version });
   } catch (error) {

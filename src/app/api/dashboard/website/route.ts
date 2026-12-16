@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { recordAuditSafely } from "@/lib/admin-audit";
+import { db } from "@/lib/db";
 import { requireAdminUser } from "@/lib/require-admin";
 import {
   ContentParseError,
@@ -92,6 +94,17 @@ export async function PUT(request: NextRequest) {
 
   try {
     const result = await writeStudioContent(validation.value, version);
+
+    await recordAuditSafely(db, {
+      userId: user.id,
+      action: "website.save",
+      target: "content.js",
+      detail: {
+        version: result.version,
+        previousVersion: result.previousVersion,
+        backup: result.backup,
+      },
+    });
 
     return NextResponse.json({
       version: result.version,

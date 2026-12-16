@@ -17,7 +17,6 @@ import {
   readdir,
   readFile,
   rename,
-  stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -244,6 +243,9 @@ export type BackupInfo = {
   filename: string;
   timestamp: string;
   sizeBytes: number;
+  // sha256 of the backup's bytes -- the same "version" a save/restore of
+  // that content produced, used to look up who saved it in admin_audit_log.
+  version: string;
 };
 
 function computeVersion(raw: Buffer): string {
@@ -357,15 +359,15 @@ async function atomicWriteSiteFile(
   }
 }
 
-async function backupCurrentContent(raw: Buffer): Promise<void> {
-  await backupSiteFile("content.js", raw, BACKUP_FILENAME_PATTERN);
+async function backupCurrentContent(raw: Buffer): Promise<string> {
+  return backupSiteFile("content.js", raw, BACKUP_FILENAME_PATTERN);
 }
 
 async function backupSiteFile(
   basename: string,
   raw: Buffer,
   pattern: RegExp,
-): Promise<void> {
+): Promise<string> {
   await mkdir(BACKUPS_DIR, { recursive: true, mode: 0o700 });
 
   const filename =
@@ -377,6 +379,8 @@ async function backupSiteFile(
   });
 
   await pruneOldBackups(pattern);
+
+  return filename;
 }
 
 async function pruneOldBackups(pattern: RegExp): Promise<void> {
@@ -465,7 +469,12 @@ async function updateIndexJsonLd(
 export async function writeStudioContent(
   payload: WebsiteContentPayload,
   expectedVersion: string,
-): Promise<{ version: string; jsonLd: JsonLdUpdateResult }> {
+): Promise<{
+  version: string;
+  previousVersion: string;
+  backup: string;
+  jsonLd: JsonLdUpdateResult;
+}> {
   const { raw: currentRaw, version: currentVersion } =
     await readStudioContentRaw();
 
@@ -475,14 +484,19 @@ export async function writeStudioContent(
     );
   }
 
-  await backupCurrentContent(currentRaw);
+  const backup = await backupCurrentContent(currentRaw);
 
   const serialized = serializeContentJs(payload);
   await atomicWriteContentFile(serialized);
 
   const jsonLd = await updateIndexJsonLd(payload.studio);
 
-  return { version: computeVersion(Buffer.from(serialized, "utf8")), jsonLd };
+  return {
+    version: computeVersion(Buffer.from(serialized, "utf8")),
+    previousVersion: currentVersion,
+    backup,
+    jsonLd,
+  };
 }
 
 export async function listBackups(): Promise<BackupInfo[]> {
@@ -495,12 +509,13 @@ export async function listBackups(): Promise<BackupInfo[]> {
       .filter((name) => BACKUP_FILENAME_PATTERN.test(name))
       .map(async (filename) => {
         const match = BACKUP_FILENAME_PATTERN.exec(filename);
-        const stats = await stat(path.join(BACKUPS_DIR, filename));
+        const raw = await readFile(path.join(BACKUPS_DIR, filename));
 
         return {
           filename,
           timestamp: match?.[1] ?? "",
-          sizeBytes: stats.size,
+          sizeBytes: raw.length,
+          version: computeVersion(raw),
         };
       }),
   );
@@ -514,7 +529,7 @@ export async function listBackups(): Promise<BackupInfo[]> {
 // courtesy check.
 export async function restoreBackup(
   filename: string,
-): Promise<{ version: string }> {
+): Promise<{ version: string; previousVersion: string; backup: string }> {
   if (!BACKUP_FILENAME_PATTERN.test(filename)) {
     throw new ContentParseError("ชื่อไฟล์ backup ไม่ถูกต้อง");
   }
@@ -532,15 +547,16 @@ export async function restoreBackup(
   // file in BACKUPS_DIR should fail loudly here, not brick the live site.
   parseContentJs(backupRaw.toString("utf8"));
 
-  const { raw: currentRaw } = await readStudioContentRaw();
+  const { raw: currentRaw, version: previousVersion } =
+    await readStudioContentRaw();
 
   // Safety snapshot of what restore is about to overwrite, so restoring
   // the wrong backup is itself recoverable the same way.
-  await backupCurrentContent(currentRaw);
+  const backup = await backupCurrentContent(currentRaw);
 
   await atomicWriteContentFile(backupRaw);
 
-  return { version: computeVersion(backupRaw) };
+  return { version: computeVersion(backupRaw), previousVersion, backup };
 }
 
 // ---- Validation --------------------------------------------------------

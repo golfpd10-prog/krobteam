@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { recordAuditSafely } from "@/lib/admin-audit";
+import { db } from "@/lib/db";
 import { requireAdminUser } from "@/lib/require-admin";
 import {
   MediaProcessingError,
@@ -58,6 +60,13 @@ export async function POST(request: NextRequest) {
       kind: kindEntry,
       filename: fileEntry.name,
       data,
+    });
+
+    await recordAuditSafely(db, {
+      userId: user.id,
+      action: "website.upload",
+      target: result.url,
+      detail: { kind: kindEntry, url: result.url },
     });
 
     return NextResponse.json(result);

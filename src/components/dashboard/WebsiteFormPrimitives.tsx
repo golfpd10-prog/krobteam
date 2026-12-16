@@ -8,6 +8,9 @@ import { useState } from "react";
 
 export type UploadKind = "image" | "logo" | "video";
 
+// Fired after a successful upload (an admin_audit_log row was written).
+export const WEBSITE_AUDIT_CHANGED_EVENT = "krob:website-audit-changed";
+
 export type UploadResult = {
   url: string;
   poster?: string;
@@ -53,6 +56,9 @@ async function uploadFile(
   if (!response.ok) {
     throw new Error(body.message || body.error || "อัปโหลดไม่สำเร็จ");
   }
+
+  // Lets "ประวัติการแก้ไข" (WebsiteAuditHistory) pick up the new upload row.
+  window.dispatchEvent(new Event(WEBSITE_AUDIT_CHANGED_EVENT));
 
   return body;
 }

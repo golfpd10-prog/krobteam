@@ -28,7 +28,11 @@ import {
   removeAt,
   updateAt,
 } from "@/components/dashboard/WebsiteFormPrimitives";
+import WebsiteAuditHistory, {
+  formatAuditTime,
+} from "@/components/dashboard/WebsiteAuditHistory";
 import ConfirmDialog from "@/components/studio/ConfirmDialog";
+import type { ContentAuthor } from "@/lib/admin-audit";
 import {
   customerNamesToRows,
   customerRowsToFields,
@@ -165,7 +169,12 @@ export default function WebsiteContentForm({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
-  const [backups, setBackups] = useState<BackupInfo[] | null>(null);
+  // savedBy = who saved the content held in this backup; replacedBy = whose
+  // save/restore took the snapshot (both null for pre-audit backups).
+  const [backups, setBackups] = useState<
+    (BackupInfo & { savedBy: ContentAuthor | null; replacedBy: ContentAuthor | null })[] | null
+  >(null);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -290,6 +299,7 @@ export default function WebsiteContentForm({
           : null,
       );
       setSaveState("success");
+      setHistoryRefreshKey((key) => key + 1);
     } catch {
       setValidationErrors(["เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่"]);
       setSaveState("error");
@@ -327,6 +337,7 @@ export default function WebsiteContentForm({
       if (response.ok) {
         await handleReload();
         await handleLoadBackups();
+        setHistoryRefreshKey((key) => key + 1);
       }
     } finally {
       setIsRestoring(false);
@@ -1191,20 +1202,28 @@ export default function WebsiteContentForm({
               {backups.map((backup) => (
                 <div
                   key={backup.filename}
-                  className="flex items-center justify-between py-2"
+                  className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-800">
                       {backup.timestamp}
                     </p>
+                    <p className="text-xs text-slate-600">
+                      {backup.savedBy
+                        ? `save โดย ${backup.savedBy.userEmail ?? "ผู้ใช้ที่ถูกลบแล้ว"} · ${formatAuditTime(backup.savedBy.at)}`
+                        : "ไม่ทราบผู้ save (ก่อนเริ่มเก็บประวัติ)"}
+                    </p>
                     <p className="text-xs text-slate-500">
+                      {backup.replacedBy
+                        ? `สำรองอัตโนมัติก่อน${backup.replacedBy.action === "website.restore" ? "การย้อนกลับ" : "การ save"}ของ ${backup.replacedBy.userEmail ?? "ผู้ใช้ที่ถูกลบแล้ว"} · `
+                        : ""}
                       {Math.round(backup.sizeBytes / 1024)} KB
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setRestoreTarget(backup.filename)}
-                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                    className="self-start text-xs font-semibold text-emerald-700 hover:underline sm:self-auto"
                   >
                     ย้อนกลับไปใช้เวอร์ชันนี้
                   </button>
@@ -1214,6 +1233,8 @@ export default function WebsiteContentForm({
           )}
         </SectionCard>
       ) : null}
+
+      <WebsiteAuditHistory refreshKey={historyRefreshKey} />
 
       {restoreTarget ? (
         <ConfirmDialog

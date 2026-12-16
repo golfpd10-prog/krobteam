@@ -327,7 +327,10 @@ rejects("existing: contactLine javascript:", withStudio({ contactLine: "javascri
   const validated = mod.validateWebsitePayload(payload);
   assert("round-trip payload validates", validated.ok);
 
-  const { version: v2 } = await mod.writeStudioContent(validated.value, originalVersion);
+  const written = await mod.writeStudioContent(validated.value, originalVersion);
+  const v2 = written.version;
+  assert("audit: write returns previousVersion = version it replaced", written.previousVersion === originalVersion);
+  assert("audit: write returns the backup filename it took", /^content\.js\.bak-\d{8}-\d{6}-[0-9a-f]{4}$/.test(written.backup));
   const { payload: reread, version: v3 } = await mod.readStudioContent();
   assert("round-trip: version returned by write matches re-read", v2 === v3);
   assert("round-trip: every field survives (new + legacy + unknown)", isDeepStrictEqual(reread, payload));
@@ -340,6 +343,11 @@ rejects("existing: contactLine javascript:", withStudio({ contactLine: "javascri
   assert("round-trip: previous content.js backed up", backups.length === 1);
   const backupRaw = await readFile(path.join(backupsDir, backups[0]));
   assert("round-trip: backup is byte-identical to the source", backupRaw.equals(await readFile(SOURCE)));
+  assert("audit: returned backup name is the file on disk", backups[0] === written.backup);
+  {
+    const listed = await mod.listBackups();
+    assert("audit: listBackups gives each backup's content version", listed.length === 1 && listed[0].version === originalVersion);
+  }
 
   // Old-shape file written back unchanged still round-trips (no new fields
   // get invented on save).
@@ -347,6 +355,12 @@ rejects("existing: contactLine javascript:", withStudio({ contactLine: "javascri
   const { payload: rereadOld } = await mod.readStudioContent();
   assert("round-trip: old-shape payload writes back without new fields", isDeepStrictEqual(rereadOld, original));
   assert("round-trip: version changes on content change", v4 !== v3);
+
+  // Restore reports what it replaced and its own safety snapshot.
+  const restored = await mod.restoreBackup(written.backup);
+  assert("audit: restore returns version of the restored content", restored.version === originalVersion);
+  assert("audit: restore returns previousVersion it overwrote", restored.previousVersion === v4);
+  assert("audit: restore returns a new safety backup name", restored.backup !== written.backup && /^content\.js\.bak-/.test(restored.backup));
 }
 
 await rm(scratch, { recursive: true, force: true });

@@ -152,9 +152,12 @@ export default function Sidebar({
         className="flex flex-1 flex-col gap-1 px-3 py-5"
       >
         {navigationItems.map((item) => {
+          // "/dashboard" is also the parent path of /dashboard/website and
+          // /dashboard/leads, so it only matches exactly -- otherwise it
+          // stayed highlighted next to whichever of those was open.
           const isActive =
             pathname === item.href ||
-            pathname.startsWith(`${item.href}/`);
+            (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
 
           return (
             <Link

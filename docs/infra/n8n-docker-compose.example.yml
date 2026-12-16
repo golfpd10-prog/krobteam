@@ -38,7 +38,9 @@ services:
     # Pinned by tag and digest (2026-12-16 upgrade from 2.27.4; digest verified against Docker Hub).
     image: n8nio/n8n:2.49.9@sha256:ad0b4e4601b7bdc1bcf21aa19532001536e6db37410854a5bd8558351f08eeea
     container_name: n8n
-    restart: unless-stopped
+    # Stopped on purpose 2026-12-16: no workflow receives traffic. "no" keeps it
+    # down after a reboot. To bring it back, see docs/infra/README.md.
+    restart: "no"
     # Loopback only (2026-12-16): Caddy (n8n.goblinpdai.com -> localhost:5678)
     # is the only client. WEBHOOK_URL is the https domain, and no workflow,
     # cron or app calls IP:5678.

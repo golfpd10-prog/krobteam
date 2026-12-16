@@ -67,6 +67,11 @@ function isPublicPath(pathname: string): boolean {
     pathname === "/api/system/publishing/auto-publish-scheduled-posts" ||
     pathname === "/api/system/marketing/retry-failed-workflows" ||
     pathname === "/api/system/commerce/sync-lazada-orders" ||
+    // TikTok Shop token refresh (6-hourly). Missing from this list from the
+    // day the route was added until 2026-12-16: 470 of 475 cron runs 401'd
+    // here, so the shop's token was never refreshed (fifth instance of the
+    // bug described above).
+    pathname === "/api/system/commerce/refresh-tiktok-shop-token" ||
     // Leads 2-year retention purge (2026-12-16) -- added in the SAME commit
     // as the route, same reasoning as above.
     pathname === "/api/system/leads/purge-expired"

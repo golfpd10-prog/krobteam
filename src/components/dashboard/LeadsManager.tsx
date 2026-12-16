@@ -479,8 +479,8 @@ export default function LeadsManager() {
 
       {loadState !== "error" && data && data.leads.length > 0 ? (
         <div className={loadState === "loading" ? "opacity-60" : undefined} aria-busy={loadState === "loading"}>
-          {/* md and up: table */}
-          <div className="hidden overflow-hidden rounded-2xl bg-white shadow-sm md:block">
+          {/* lg and up: table */}
+          <div className="hidden overflow-hidden rounded-2xl bg-white shadow-sm lg:block">
             <table className="w-full table-fixed text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold text-slate-500">
                 <tr>
@@ -537,8 +537,8 @@ export default function LeadsManager() {
             </table>
           </div>
 
-          {/* below md: cards */}
-          <ul className="space-y-3 md:hidden">
+          {/* below lg (sidebar + table need >= 1024px): cards */}
+          <ul className="space-y-3 lg:hidden">
             {data.leads.map((lead) => {
               const isExpanded = expandedId === lead.id;
               return (

@@ -21,6 +21,16 @@
 set -euo pipefail
 umask 077
 
+# cron's PATH is only /usr/bin:/bin. The verified rclone (1.76+) is in
+# /usr/local/bin. The Ubuntu 1.60 package in /usr/bin gets a spurious 501
+# from R2 after every upload (HEAD ?versionId=...), so it must not be used.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# The R2 token has a client IP filter for the server's IPv4 address. The
+# server prefers IPv6, so every rclone call must go out over IPv4 or R2
+# answers 403. rclone reads this as --bind 0.0.0.0, which forces IPv4.
+export RCLONE_BIND=0.0.0.0
+
 : "${JOB:?JOB must be set before sourcing lib.sh}"
 BACKUP_ENV_FILE="/opt/krobteam-backup.env"
 ALERT_ENV_FILE="/opt/goblin-web-admin-frontend/.env"

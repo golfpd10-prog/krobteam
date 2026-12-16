@@ -9,6 +9,7 @@
 
 - **Secrets:** `/opt/krobteam-backup.env` holds the R2 token (scoped to this bucket only), `BACKUP_DB_PASSPHRASE` and `BACKUP_RCLONE_PASSWORD`. It is mode 600, read via `source`, and **is not backed up by these jobs**. Keep its values in a password manager. Without them nothing here can be decrypted.
 - **Alerts:** any failure emails `ALERT_EMAIL_TO` through Resend, using the key in goblin's `.env`.
+- **Network:** the token has a client IP filter (the server's IPv4), so `lib.sh` sets `RCLONE_BIND=0.0.0.0` and uses rclone from `/usr/local/bin` (1.76.1, signature-verified).
 - **Logs:** everything is written to `/var/log/krobteam-backup.log`, which logrotate rotates.
 
 ## Manual restore (new server)
@@ -17,6 +18,10 @@ Re-create `/opt/krobteam-backup.env` from the password manager. Then:
 
 ```bash
 set -a; . /opt/krobteam-backup.env; set +a
+# rclone 1.76+ (not the Ubuntu 1.60 package). Force IPv4, because the R2
+# token only accepts the server's IPv4 address. On a new server, update
+# the token's IP filter first.
+export RCLONE_BIND=0.0.0.0
 export RCLONE_CONFIG=/dev/null
 export RCLONE_CONFIG_KB_TYPE=s3 RCLONE_CONFIG_KB_PROVIDER=Cloudflare RCLONE_CONFIG_KB_REGION=auto \
   RCLONE_CONFIG_KB_NO_CHECK_BUCKET=true RCLONE_CONFIG_KB_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \

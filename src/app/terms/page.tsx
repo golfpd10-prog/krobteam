@@ -4,7 +4,8 @@ import PublicLegalShell from "@/components/layout/PublicLegalShell";
 
 export const metadata: Metadata = {
   title: "ข้อกำหนดการใช้งาน | KrobTeam",
-  description: "ข้อกำหนดและเงื่อนไขการใช้งานระบบ KrobTeam สำหรับเจ้าของร้านค้า",
+  description:
+    "ข้อกำหนดและเงื่อนไขการใช้งานระบบ KrobTeam สำหรับเจ้าของร้านค้า และการใช้งานเว็บไซต์ krobteam.com",
 };
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
@@ -17,8 +18,15 @@ export default function TermsOfServicePage() {
   return (
     <PublicLegalShell
       title="ข้อกำหนดการใช้งาน (Terms of Service)"
-      updatedAt="27 กรกฎาคม 2569"
+      updatedAt="16 ธันวาคม 2569"
     >
+      <p>
+        บริษัท สุขศรีกิจ จำกัด ดำเนินธุรกิจภายใต้แบรนด์ KrobTeam ทั้งบริการเอเจนซีการตลาดและสร้างแบรนด์
+        และระบบ KrobTeam สำหรับร้านค้า (แพลตฟอร์ม) ข้อกำหนดฉบับนี้ใช้กับการใช้งานระบบ KrobTeam (แพลตฟอร์ม)
+        ส่วนบริการเอเจนซี เป็นไปตามใบเสนอราคาหรือสัญญาที่ตกลงกันในแต่ละงาน
+        และการใช้งานเว็บไซต์ krobteam.com เป็นไปตามข้อ 13
+      </p>
+
       <p>
         ข้อกำหนดฉบับนี้ใช้กับการเข้าถึงและใช้งานระบบ KrobTeam (&quot;ระบบ&quot;,
         &quot;KrobTeam&quot; หรือ &quot;เรา&quot;) โดยเจ้าของร้านค้า ผู้ประกอบการ
@@ -263,7 +271,16 @@ export default function TermsOfServicePage() {
       </section>
 
       <section className="space-y-2">
-        <SectionHeading>13. ติดต่อเรา</SectionHeading>
+        <SectionHeading>13. การใช้งานเว็บไซต์ krobteam.com</SectionHeading>
+        <p>
+          เนื้อหาบนเว็บไซต์ krobteam.com รวมถึงข้อความ รูปภาพ วิดีโอ โลโก้ และผลงานที่นำมาแสดง
+          เป็นผลงานหรือข้อมูลของบริษัทและของลูกค้าของเรา
+          ห้ามคัดลอก ดัดแปลง เผยแพร่ หรือนำไปใช้เพื่อการค้าโดยไม่ได้รับอนุญาตเป็นลายลักษณ์อักษร
+        </p>
+      </section>
+
+      <section className="space-y-2">
+        <SectionHeading>14. ติดต่อเรา</SectionHeading>
         <p>หากมีคำถามเกี่ยวกับข้อกำหนดการใช้งานนี้ ติดต่อเราได้ที่:</p>
         <p>
           บริษัท สุขศรีกิจ จำกัด (Suksrikit Co., Ltd.)

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 
 import {
   createSession,
@@ -6,6 +6,12 @@ import {
   type UserRole,
 } from "@/lib/auth-session";
 import { db } from "@/lib/db";
+import {
+  buildLoginAlertEmail,
+  hashLoginIp,
+  recordLoginIp,
+} from "@/lib/login-ip-alert";
+import { sendEmail } from "@/lib/resend";
 import { createRateLimiter, getClientKey } from "@/lib/rate-limit";
 import { verifyPassword } from "@/lib/password";
 
@@ -21,6 +27,7 @@ type LoginRequestBody = {
 
 type UserRow = {
   id: string;
+  email: string;
   password_hash: string;
   role: UserRole;
   status: string;
@@ -37,6 +44,49 @@ function invalidCredentialsResponse(clientKey: string) {
     },
     { status: 401 },
   );
+}
+
+// Admin-only: email ALERT_EMAIL_TO when an admin logs in from an IP not
+// seen for that account in 30 days (src/lib/login-ip-alert.ts). Runs after
+// the response, so it can never slow down or break the login. Logs carry
+// the user id only -- never the IP, its hash or the email address.
+function scheduleNewIpAlert(request: NextRequest, userId: number, email: string) {
+  const ip = getClientKey(request);
+  const userAgent = request.headers.get("user-agent");
+  const at = new Date();
+
+  after(async () => {
+    try {
+      const ipHash = hashLoginIp(ip, process.env.LOGIN_IP_HASH_SECRET);
+      const alertTo = process.env.ALERT_EMAIL_TO?.trim();
+
+      if (!ipHash || !alertTo) {
+        console.error(
+          `[auth/login] new-IP alert skipped for user ${userId}: ${ipHash ? "ALERT_EMAIL_TO" : "LOGIN_IP_HASH_SECRET or client IP"} unavailable`,
+        );
+        return;
+      }
+
+      const { isNew } = await recordLoginIp(db, userId, ipHash);
+
+      if (!isNew) {
+        return;
+      }
+
+      const { id: messageId } = await sendEmail({
+        to: alertTo,
+        ...buildLoginAlertEmail({ email, ip, userAgent, at }),
+      });
+      console.log(
+        `[auth/login] new-IP alert sent for user ${userId} (resend id ${messageId ?? "unknown"})`,
+      );
+    } catch (error) {
+      console.error(
+        `[auth/login] new-IP alert failed for user ${userId}`,
+        error instanceof Error ? error.name : "unknown error",
+      );
+    }
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -92,7 +142,7 @@ export async function POST(request: NextRequest) {
 
   const result = await db.query<UserRow>(
     `
-      SELECT id, password_hash, role, status, email_verified
+      SELECT id, email, password_hash, role, status, email_verified
       FROM users
       WHERE email = $1
       LIMIT 1;
@@ -135,6 +185,10 @@ export async function POST(request: NextRequest) {
   const { token, expiresAt } = await createSession(
     Number(user.id),
   );
+
+  if (user.role === "admin") {
+    scheduleNewIpAlert(request, Number(user.id), user.email);
+  }
 
   const response = NextResponse.json({
     role: user.role,

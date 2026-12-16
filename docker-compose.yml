@@ -93,6 +93,10 @@ services:
       # RESEND_API_KEY above as the sender). First caller is
       # refresh-tiktok-shop-token/route.ts.
       ALERT_EMAIL_TO: "${ALERT_EMAIL_TO:-}"
+      # HMAC key for admin login IP hashes (src/lib/login-ip-alert.ts,
+      # table admin_login_ips). >= 32 chars; unset = new-IP alert disabled.
+      # Rotating it makes every admin IP look new once (one alert each).
+      LOGIN_IP_HASH_SECRET: "${LOGIN_IP_HASH_SECRET:-}"
       # System alert LINE channel -- src/lib/system-alerts.ts's
       # sendSystemAlertLine(). LINE_CHANNEL_ID/SECRET/ACCESS_TOKEN come
       # from a Messaging API Channel in the LINE Developers Console.

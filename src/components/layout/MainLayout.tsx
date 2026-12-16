@@ -10,7 +10,7 @@ type MainLayoutProps = {
 export default function MainLayout({ children }: MainLayoutProps) {
   return (
     <div className="flex min-h-screen bg-slate-100">
-      <Sidebar />
+      <Sidebar className="hidden md:flex" />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />

@@ -114,12 +114,27 @@ function useNewLeadsCount(pathname: string): number | null {
   return count;
 }
 
-export default function Sidebar() {
+// Two placements (2026-12-16): MainLayout renders it as the static column
+// from md (768px) up -- className "hidden md:flex" -- and AdminMobileNav
+// renders it inside its drawer below md, passing onNavigate so a tapped
+// link closes the drawer.
+export default function Sidebar({
+  className = "flex",
+  onNavigate,
+}: {
+  className?: string;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   const newLeadsCount = useNewLeadsCount(pathname);
 
   return (
-    <aside className="flex min-h-screen w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-100">
+    <aside
+      className={[
+        "min-h-full w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-100 md:min-h-screen",
+        className,
+      ].join(" ")}
+    >
       <div className="flex h-16 items-center border-b border-slate-800 px-6">
         <div>
           <p className="text-lg font-bold tracking-tight">
@@ -146,6 +161,8 @@ export default function Sidebar() {
               key={item.label}
               href={item.href}
               prefetch={false}
+              onClick={onNavigate}
+              aria-current={isActive ? "page" : undefined}
               className={[
                 "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors",
                 isActive

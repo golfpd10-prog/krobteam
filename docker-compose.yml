@@ -5,6 +5,14 @@ services:
       dockerfile: Dockerfile
     container_name: goblin-web-admin
     restart: unless-stopped
+    # Cap container logs at 3 x 10MB (2026-12-16). The json-file default has
+    # no limit, and this keeps the /privacy promise that technical logs are
+    # only temporary.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       # Loopback only (2026-12-16): Caddy (localhost:3001) is the only
       # client; n8n reaches the app over the n8n_default network. Publishing

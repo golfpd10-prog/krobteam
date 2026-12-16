@@ -66,7 +66,10 @@ function isPublicPath(pathname: string): boolean {
     // becoming the fourth instance of the bug described above.
     pathname === "/api/system/publishing/auto-publish-scheduled-posts" ||
     pathname === "/api/system/marketing/retry-failed-workflows" ||
-    pathname === "/api/system/commerce/sync-lazada-orders"
+    pathname === "/api/system/commerce/sync-lazada-orders" ||
+    // Leads 2-year retention purge (2026-12-16) -- added in the SAME commit
+    // as the route, same reasoning as above.
+    pathname === "/api/system/leads/purge-expired"
   );
 }
 

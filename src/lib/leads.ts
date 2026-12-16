@@ -425,3 +425,35 @@ export async function deleteLead(db: Queryable, id: number): Promise<boolean> {
   const result = await db.query(`DELETE FROM leads WHERE id = $1;`, [id]);
   return (result.rowCount ?? 0) > 0;
 }
+
+// ---- Retention purge (2026-12-16) -----------------------------------------
+//
+// /privacy: kept no longer than 2 years from the last contact unless the
+// person became a customer. "Last contact" = updated_at (bumped on every
+// status/notes change); "customer" = status 'won', which is never purged.
+// asOf is only for tests -- production always passes nothing (DB now()).
+export const LEAD_RETENTION_INTERVAL = "2 years";
+
+export async function purgeExpiredLeads(
+  db: Queryable,
+  asOf?: Date,
+): Promise<{ deleted: number; cutoff: string }> {
+  const result = await db.query(
+    `
+      WITH c AS (
+        SELECT COALESCE($1::timestamptz, now()) - $2::interval AS cutoff
+      ), d AS (
+        DELETE FROM leads USING c
+        WHERE leads.updated_at < c.cutoff AND leads.status <> 'won'
+        RETURNING leads.id
+      )
+      SELECT (SELECT count(*) FROM d)::int AS deleted, (SELECT cutoff FROM c) AS cutoff;
+    `,
+    [asOf ?? null, LEAD_RETENTION_INTERVAL],
+  );
+
+  const row = result.rows[0] ?? {};
+  const cutoff = row.cutoff instanceof Date ? row.cutoff.toISOString() : String(row.cutoff);
+
+  return { deleted: Number(row.deleted ?? 0), cutoff };
+}

@@ -292,6 +292,39 @@ assert("delete: again -> false", (await leads.deleteLead(pool, ids[0])) === fals
   assert("delete: row really gone", rows[0].n === 0);
 }
 
+// ---- Retention purge (2 years from updated_at, 'won' kept) ----------------
+{
+  await pool.query("TRUNCATE leads");
+  const mk = async (updatedAt, status = "new") => {
+    const { rows } = await pool.query(
+      `INSERT INTO leads (name, phone, consent_given, consent_at, status, created_at, updated_at)
+       VALUES ('purge test', '0812345678', TRUE, $1, $2, $1, $1) RETURNING id`,
+      [updatedAt, status],
+    );
+    return Number(rows[0].id);
+  };
+  const asOf = new Date("2026-12-16T00:00:00Z");
+  const old = await mk("2024-12-15T23:59:59Z");          // 2y + 1s -> purge
+  const oldLost = await mk("2023-01-01T00:00:00Z", "lost"); // purge
+  const oldWon = await mk("2020-01-01T00:00:00Z", "won");   // customer -> keep
+  const edge = await mk("2024-12-16T00:00:00Z");          // exactly 2y -> keep
+  const fresh = await mk("2026-12-01T00:00:00Z");         // keep
+  const result = await leads.purgeExpiredLeads(pool, asOf);
+  assert("purge: deletes only expired non-won", result.deleted === 2, JSON.stringify(result));
+  assert("purge: cutoff = asOf - 2 years", result.cutoff === "2024-12-16T00:00:00.000Z", result.cutoff);
+  const { rows } = await pool.query("SELECT id FROM leads ORDER BY id");
+  const left = rows.map((r) => Number(r.id));
+  assert("purge: expired rows gone", !left.includes(old) && !left.includes(oldLost));
+  assert("purge: won, boundary and fresh rows kept", [oldWon, edge, fresh].every((id) => left.includes(id)));
+  assert("purge: second run deletes nothing", (await leads.purgeExpiredLeads(pool, asOf)).deleted === 0);
+  // Default = DB now(): today is past 2024-12-16 00:00 + 2y, so the
+  // boundary row now expires too; won and fresh rows still stay.
+  await pool.query("UPDATE leads SET updated_at = now() - interval '2 years' + interval '1 hour' WHERE id = $1", [edge]);
+  const live = await leads.purgeExpiredLeads(pool);
+  const { rows: after } = await pool.query("SELECT id FROM leads");
+  assert("purge: default uses DB now()", live.deleted === 0 && after.length === 3 && Math.abs(Date.parse(live.cutoff) - (Date.now() - 2 * 365.25 * 864e5)) < 3 * 864e5, JSON.stringify(live));
+}
+
 await pool.query("DROP TABLE IF EXISTS leads;");
 await pool.end();
 console.log(`\n${pass} passed, ${fail} failed`);
